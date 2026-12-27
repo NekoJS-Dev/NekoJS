@@ -41,7 +41,8 @@ public class LevelExplosionEventJS extends LevelEventJS {
 
     @Doc("The player who caused the explosion, or null if not a player-source explosion.")
     public Player getPlayer() {
-        return explosion.getDirectSourceEntity() instanceof Player player ? player : null;
+        if (getSourceEntity() instanceof Player player) return player;
+        return getIndirectSourceEntity() instanceof Player owner ? owner : null;
     }
 
     @Doc("The entity the explosion damage is attributed to for credit/knockback (may be null).")

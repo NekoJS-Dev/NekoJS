@@ -81,8 +81,8 @@ public interface PlayerEvents {
                                 FabricStableEventProjections::playerDestroyed);
                     });
 
-    /** Fired when a player earns an advancement. */
-    @Doc("Fired on the server when a player earns an advancement. Only visible in server_scripts.")
+    /// Reports completion of an advancement with display information, even when chat announcements are disabled.
+    @Doc("Fired when a player completes an advancement with display information, regardless of chat announcements.")
     EventBusJS<PlayerAdvancementEventJS, Void> ADVANCEMENT =
             GROUP.server("advancement", PlayerAdvancementEventJS.class, api -> {
                 api.versioned().when(event -> !FabricPlayerEventBindings.isStableAdvancement(event));

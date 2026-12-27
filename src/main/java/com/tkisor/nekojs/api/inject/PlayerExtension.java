@@ -82,7 +82,12 @@ public interface PlayerExtension extends PlayerSpec {
 
     @Override
     default void neko$setXpLevel(int level) {
-        neko$self().experienceLevel = level;
+        Player player = neko$self();
+        if (player instanceof ServerPlayer serverPlayer) {
+            serverPlayer.setExperienceLevels(level);
+        } else {
+            player.experienceLevel = level;
+        }
     }
 
     @Override

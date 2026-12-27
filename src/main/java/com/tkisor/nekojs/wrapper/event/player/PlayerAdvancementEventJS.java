@@ -11,7 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 /// `PlayerEvents.advancement` fires once when a player completes an advancement
 /// with display information. `advancement` is the holder, `id` its registry ID and
 /// `displayName` the title, or `null` if the holder has no display.
-@Doc("Fired when a player earns an advancement (PlayerEvents.advancement).")
+@Doc("Fired when a player completes an advancement with display information (PlayerEvents.advancement).")
 @Doc("event.advancement is the AdvancementHolder; event.id its Identifier; event.displayName the title or null.")
 @Getter
 public class PlayerAdvancementEventJS {
