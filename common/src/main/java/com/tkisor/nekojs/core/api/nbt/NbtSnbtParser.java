@@ -28,7 +28,7 @@ public final class NbtSnbtParser {
     private NbtSnbtParser() {
     }
 
-    private static final char EOF = '\0';
+    private static final int EOF = -1;
 
     private String input;
     private int position;
@@ -52,7 +52,7 @@ public final class NbtSnbtParser {
     private NbtValue parseValue(int depth) {
         if (depth > NbtValue.MAX_DEPTH) throw error("NBT nesting exceeds " + NbtValue.MAX_DEPTH);
         if (++nodes > NbtValue.MAX_NODES) throw error("NBT contains more than " + NbtValue.MAX_NODES + " values");
-        char current = peek();
+        int current = peek();
         if (current == '{') return parseCompound(depth);
         if (current == '[') return listOrArray(depth);
         if (current == '"' || current == '\'') return NbtValue.string(readQuoted(current));
@@ -70,14 +70,13 @@ public final class NbtSnbtParser {
         while (true) {
             skipWhitespace();
             String key = readKey();
-            if (key.isEmpty()) throw error("expected compound key");
             skipWhitespace();
             expect(':');
             skipWhitespace();
             NbtValue value = parseValue(depth + 1);
             entries.put(key, value);
             skipWhitespace();
-            char next = peek();
+            int next = peek();
             if (next == ',') {
                 advance();
                 continue;
@@ -92,9 +91,10 @@ public final class NbtSnbtParser {
 
     private NbtValue listOrArray(int depth) {
         expect('[');
-        // Array prefix: [B; ...] / [I; ...] / [L; ...] (L would become a long array, but NbtValue has no long array type, so it is an error)
+        skipWhitespace();
         if (peekNextNonWhitespace() == ';') {
-            char prefix = Character.toUpperCase(peek());
+            int prefix = Character.toUpperCase(peek());
+            if (prefix == 'L') throw error("SNBT long arrays are not supported");
             if (prefix == 'B' || prefix == 'I') {
                 advance(); // the prefix letter
                 skipWhitespace();
@@ -107,7 +107,6 @@ public final class NbtSnbtParser {
 
     private NbtValue parseList(int depth) {
         List<NbtValue> elements = new ArrayList<>();
-        skipWhitespace();
         if (peek() == ']') {
             advance();
             return NbtValue.list(elements);
@@ -116,7 +115,7 @@ public final class NbtSnbtParser {
             NbtValue element = parseValue(depth + 1);
             elements.add(element);
             skipWhitespace();
-            char next = peek();
+            int next = peek();
             if (next == ',') {
                 advance();
                 skipWhitespace();
@@ -143,7 +142,7 @@ public final class NbtSnbtParser {
             elements.add(value);
             consumeOptionalSuffix(); // allow the trailing B of 1B
             skipWhitespace();
-            char next = peek();
+            int next = peek();
             if (next == ',') {
                 advance();
                 skipWhitespace();
@@ -169,7 +168,7 @@ public final class NbtSnbtParser {
             int value = (int) coerceIntegral(element, Integer.MIN_VALUE, Integer.MAX_VALUE, "int array");
             elements.add(value);
             skipWhitespace();
-            char next = peek();
+            int next = peek();
             if (next == ',') {
                 advance();
                 skipWhitespace();
@@ -186,9 +185,10 @@ public final class NbtSnbtParser {
     /** Parses a bare scalar (a number with a suffix / true / false) or an unquoted string. */
     private NbtValue parsePrimitiveOrString() {
         int start = position;
-        char current = peek();
+        int current = peek();
         while (current != EOF && current != ',' && current != '}' && current != ']'
                 && current != ':' && !Character.isWhitespace(current)) {
+            if (current == '\0') throw error("unexpected NUL in unquoted value");
             advance();
             current = peek();
         }
@@ -211,8 +211,8 @@ public final class NbtSnbtParser {
             String body = token.substring(0, token.length() - 1);
             try {
                 switch (suffix) {
-                    case 'b': return NbtValue.byteValue((byte) Long.parseLong(body));
-                    case 's': return NbtValue.shortValue((short) Long.parseLong(body));
+                    case 'b': return NbtValue.byteValue(Byte.parseByte(body));
+                    case 's': return NbtValue.shortValue(Short.parseShort(body));
                     case 'l': return NbtValue.longValue(Long.parseLong(body));
                     case 'f': return NbtValue.floatValue(Float.parseFloat(body));
                     case 'd': return NbtValue.doubleValue(Double.parseDouble(body));
@@ -220,7 +220,10 @@ public final class NbtSnbtParser {
                         break;
                 }
             } catch (NumberFormatException ignored) {
-                // suffix present but the value does not parse -> treat the token as a plain string
+                // A bare word can end in a suffix letter, but a signed integer must fit its declared width.
+                if ((suffix == 'b' || suffix == 's' || suffix == 'l') && body.matches("[+-]?\\p{javaDigit}+")) {
+                    throw error("integer out of range for suffix '" + suffix + "'");
+                }
             }
         }
         return NbtValue.string(token);
@@ -264,28 +267,30 @@ public final class NbtSnbtParser {
     }
 
     private String readKey() {
-        char current = peek();
+        int current = peek();
         if (current == '"' || current == '\'') return readQuoted(current);
         int start = position;
         while (current != EOF && current != ':' && current != ',' && current != '}'
                 && !Character.isWhitespace(current)) {
+            if (current == '\0') throw error("unexpected NUL in unquoted key");
             advance();
             current = peek();
         }
+        if (start == position) throw error("expected compound key");
         return input.substring(start, position);
     }
 
-    private String readQuoted(char quote) {
+    private String readQuoted(int quote) {
         advance(); // the opening quote
         StringBuilder builder = new StringBuilder();
         while (true) {
-            char current = peek();
+            int current = peek();
             if (current == EOF) throw error("unterminated string");
             if (current == '\\') {
                 advance();
-                char escaped = peek();
+                int escaped = peek();
                 if (escaped == EOF) throw error("unterminated escape");
-                builder.append(unescape(escaped));
+                builder.append(unescape((char) escaped));
                 advance();
                 continue;
             }
@@ -293,7 +298,7 @@ public final class NbtSnbtParser {
                 advance();
                 return builder.toString();
             }
-            builder.append(current);
+            builder.append((char) current);
             advance();
         }
     }
@@ -315,17 +320,17 @@ public final class NbtSnbtParser {
     }
 
     private void consumeOptionalSuffix() {
-        char current = peek();
+        int current = peek();
         if (current == 'b' || current == 'B' || current == 's' || current == 'S') {
             advance();
         }
     }
 
-    private char peek() {
+    private int peek() {
         return position < input.length() ? input.charAt(position) : EOF;
     }
 
-    private char peekNextNonWhitespace() {
+    private int peekNextNonWhitespace() {
         for (int i = position + 1; i < input.length(); i++) {
             if (!Character.isWhitespace(input.charAt(i))) return input.charAt(i);
         }
