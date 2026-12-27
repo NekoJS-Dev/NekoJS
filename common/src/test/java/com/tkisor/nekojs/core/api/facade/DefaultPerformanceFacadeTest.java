@@ -48,6 +48,20 @@ class DefaultPerformanceFacadeTest {
     }
 
     @Test
+    void benchWarmsUpOnceOnlyWhenThereAreMeasuredRuns() {
+        try (Context ctx = Context.newBuilder("js").build()) {
+            Value fn = ctx.eval("js", "globalThis.calls = 0; () => ++globalThis.calls");
+            assertEquals(3, facade.bench(fn, 3).runs());
+            assertEquals(4, ctx.eval("js", "calls").asInt());
+            assertEquals(1, facade.bench(fn, 1).runs());
+            assertEquals(6, ctx.eval("js", "calls").asInt());
+            assertEquals(0, facade.bench(fn, 0).runs());
+            assertEquals(0, facade.bench(fn, -1).runs());
+            assertEquals(6, ctx.eval("js", "calls").asInt());
+        }
+    }
+
+    @Test
     void benchWithZeroRunsReturnsEmptyStat() {
         try (Context ctx = Context.newBuilder("js").allowAllAccess(true).build()) {
             Value fn = ctx.eval("js", "() => {}");

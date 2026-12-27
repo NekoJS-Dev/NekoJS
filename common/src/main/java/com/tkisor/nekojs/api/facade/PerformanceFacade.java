@@ -14,11 +14,8 @@ public interface PerformanceFacade {
     /** Runs {@code fn} once and returns the elapsed milliseconds. */
     double time(Object fn);
 
-    /**
-     * Runs {@code fn} {@code runs} times and returns the statistics (runs/total/mean/min/max).
-     *
-     * <p>Negative {@code runs} is clamped to {@code 0}.
-     */
+    /// Calls `fn` once to warm up, then measures `runs` calls. Only measured calls count toward
+    /// the returned statistics. If `runs <= 0`, skips all calls and returns zero statistics.
     PerfStat bench(Object fn, int runs);
 
     /** Starts a labelled timer; the label is optional. Returns an immutable {@link PerfTimerValue} handle. */

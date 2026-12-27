@@ -723,8 +723,18 @@ Measures how long code takes, with sub-millisecond precision.
 |---|---|
 | `Performance.now()` | The current timestamp in milliseconds, with decimals |
 | `Performance.time(fn)` | Runs `fn` once and returns the time in milliseconds |
-| `Performance.bench(fn, runs)` | Runs `fn` `runs` times and returns `{ runs, total, mean, min, max }` |
+| `Performance.bench(fn, runs)` | Calls `fn` once to warm up, then times `runs` calls and returns `{ runs, total, mean, min, max }` |
 | `Performance.start(label)` | Starts a timer |
+
+The warm-up call has the same side effects as a measured call. For example, three timed runs call the function four times. When `runs <= 0`, `bench` skips the warm-up and all timed calls and returns zeros.
+
+```javascript
+let calls = 0
+const stats = Performance.bench(() => calls++, 3)
+console.info([calls, stats.runs]) // [4, 3]
+Performance.bench(() => calls++, 0)
+console.info(calls) // 4
+```
 
 On a timer, `mark(label)` records a stage, `end()` stops timing, and `report()` returns the time for each stage. `mark` and `end` return a new timer, so assign the result back:
 
