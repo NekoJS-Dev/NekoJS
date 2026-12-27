@@ -185,6 +185,8 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-5008` | Missing recipe filter operand | Supply a filter for `and`, `or` and `not`. A nonempty array must include at least one non-null filter. |
 | `NEKO-5009` | Skipped malformed data pack recipe JSON | Fix the syntax in the named recipe. Minecraft 26.1 and 26.2 keep loading the other recipes. |
 | `NEKO-5010` | Invalid loot pool roll range | Supply both endpoints as `[min, max]`. |
+| `NEKO-5011` | No usable fluids matched | Check the selector and its alternatives. Wildcards and patterns exclude the empty fluid. |
+| `NEKO-5012` | Invalid fluid amount prefix | Use a positive divisor and a finite amount between 1 and 2,147,483,647 mB. |
 | `NEKO-5200` | selected recipe method threw a checked exception; no overload or schema fallback | — |
 | `NEKO-5201` | selected recipe method is inaccessible; invocation rejected | — |
 | `NEKO-5202` | native type adapter acceptance or conversion failed; original cause preserved, not an overload mismatch | — |
