@@ -1,32 +1,23 @@
 package com.tkisor.nekojs.fabric.mixin.client;
 
 import com.tkisor.nekojs.fabric.event.FabricClientEventBindings;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.client.player.LocalPlayer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Fabric client hook for {@code ClientEvents.playerTickPre} and {@code ClientEvents.playerTickPost}
- * at the HEAD and TAIL of {@code LocalPlayer#tick}.
- */
-@Mixin(Player.class)
+/// Publishes the local player's tick without also observing remote players.
+@Mixin(LocalPlayer.class)
 public abstract class MixinLocalPlayerTick {
 
     @Inject(method = "tick()V", at = @At("HEAD"))
     private void nekojs$onTickPre(CallbackInfo ci) {
-        var player = (Player) (Object) this;
-        if (player.level().isClientSide()) {
-            FabricClientEventBindings.postPlayerTickPre(player);
-        }
+        FabricClientEventBindings.postPlayerTickPre((LocalPlayer) (Object) this);
     }
 
     @Inject(method = "tick()V", at = @At("TAIL"))
     private void nekojs$onTickPost(CallbackInfo ci) {
-        var player = (Player) (Object) this;
-        if (player.level().isClientSide()) {
-            FabricClientEventBindings.postPlayerTickPost(player);
-        }
+        FabricClientEventBindings.postPlayerTickPost((LocalPlayer) (Object) this);
     }
 }

@@ -498,15 +498,18 @@ public final class StageWireProtocol {
         Set<NekoId> hiddenItems = new LinkedHashSet<>();
         Map<NekoId, String> lockedNames = new LinkedHashMap<>();
         Map<NekoId, List<String>> requiredStages = new LinkedHashMap<>();
+        Map<NekoId, List<String>> missingStages = new LinkedHashMap<>();
 
         for (WireItemEntry entry : summary.items()) {
             if (!entry.requiredStages().isEmpty()) {
                 requiredStages.put(entry.itemId(), entry.requiredStages());
             }
+            Set<String> missing = new LinkedHashSet<>();
             boolean hidden = false;
             String lockedName = null;
             for (WireItemRule rule : entry.winningRules()) {
                 if (!CompiledStageGateSnapshot.isUnlocked(rule.stage(), rule.scope(), playerView, serverView)) {
+                    missing.add(rule.stage());
                     if (!rule.showInViewer()) {
                         hidden = true;
                     }
@@ -515,6 +518,11 @@ public final class StageWireProtocol {
                     }
                 }
             }
+            // Older senders can supply a stage name without a rule. Preserve their either-side check.
+            for (String stage : entry.requiredStages()) {
+                if (!playerView.has(stage) && !serverView.has(stage)) missing.add(stage);
+            }
+            if (!missing.isEmpty()) missingStages.put(entry.itemId(), List.copyOf(missing));
             if (hidden) {
                 hiddenItems.add(entry.itemId());
             }
@@ -530,7 +538,7 @@ public final class StageWireProtocol {
             }
         }
 
-        mirror.applyVisibilitySnapshot(hiddenItems, hiddenRecipes, lockedNames, requiredStages);
+        mirror.applyVisibilitySnapshot(hiddenItems, hiddenRecipes, lockedNames, requiredStages, missingStages);
     }
 
     private record ClientGateSummary(List<WireItemEntry> items, List<WireRecipeEntry> recipes) {

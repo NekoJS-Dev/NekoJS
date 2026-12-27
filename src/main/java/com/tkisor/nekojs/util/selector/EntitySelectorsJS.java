@@ -9,8 +9,10 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.phys.Vec3;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /// Builds and runs read-only entity queries against a `ServerLevel` for server and test scripts.
 ///
@@ -101,6 +103,16 @@ public class EntitySelectorsJS {
             // Preserve the cause while identifying the failed script entry point.
             throw new IllegalStateException("EntitySelectors.find: entity selector query failed", e);
         }
+    }
+
+    static List<Predicate<Entity>> snapshotPredicates(
+            List<Predicate<Entity>> predicates, boolean includesEntities, EntityType<?> type) {
+        // Vanilla only consults the type index for entity searches. Player
+        // queries need the same restriction in their predicate list.
+        if (includesEntities || type == null) return List.copyOf(predicates);
+        var filters = new ArrayList<>(predicates);
+        filters.add(entity -> entity.getType() == type);
+        return List.copyOf(filters);
     }
 
     /// Creates an entity type tag key without checking whether a data pack defines the tag.

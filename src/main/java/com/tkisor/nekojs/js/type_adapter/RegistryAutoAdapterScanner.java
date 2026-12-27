@@ -1,3 +1,4 @@
+//~ mc_legacy_api
 package com.tkisor.nekojs.js.type_adapter;
 
 import com.tkisor.nekojs.api.JSTypeAdapter;
@@ -17,7 +18,6 @@ import java.lang.reflect.Type;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 /// Scans public static `Registry<T>` and `ResourceKey<Registry<T>>` fields to install
@@ -58,7 +58,7 @@ public final class RegistryAutoAdapterScanner {
         Class<?> valueType = registryValueType(registryType);
         if (valueType == null) return; // Raw generic, or a type argument that is not a Class
         if (Registry.class.isAssignableFrom(valueType)) return; // The root registry and the like
-        if (!covered.add(valueType)) return; // A dedicated adapter already exists (hand-written adapters win)
+        if (covered.contains(valueType)) return;
 
         Registry<?> registryObject;
         try {
@@ -69,7 +69,7 @@ public final class RegistryAutoAdapterScanner {
         }
         if (registryObject == null) return;
 
-        register(registry, registryObject, valueType);
+        if (register(registry, registryObject, valueType)) covered.add(valueType);
     }
 
     @SuppressWarnings("unchecked")
@@ -82,17 +82,9 @@ public final class RegistryAutoAdapterScanner {
         }
     }
 
-    @SuppressWarnings({"unchecked", "rawtypes"})
     private static Registry<?> resolveFromRoot(ResourceKey<?> key) {
-        if (key == null) return null;
-        // REGISTRY is declared as Registry<? extends Registry<?>>: wildcard capture makes the generic call
-        // impossible, so this calls it raw and accepts both return shapes (26.x get returns Optional,
-        // older versions return a nullable object)
-        Object resolved = ((Registry) BuiltInRegistries.REGISTRY).get(key);
-        if (resolved instanceof Optional<?> optional) {
-            return (Registry<?>) optional.orElse(null);
-        }
-        return (Registry<?>) resolved;
+        // getOptional returns registry values on both loaders, including versions where get returns a holder.
+        return key == null ? null : BuiltInRegistries.REGISTRY.getOptional(key.identifier()).orElse(null);
     }
 
     /** Returns the inner {@code Registry<T>} type of {@code ResourceKey<Registry<T>>}; null if the shape differs. */
@@ -106,14 +98,16 @@ public final class RegistryAutoAdapterScanner {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static <T> void register(JSTypeAdapterRegistry registry, Registry<?> registryObject, Class<?> valueType) {
+    private static boolean register(JSTypeAdapterRegistry registry, Registry<?> registryObject, Class<?> valueType) {
         try {
             registry.register(new SimpleRegistryBasedAdapter<>(
                     (Registry) registryObject, (Class) valueType, valueType.getSimpleName()));
             LOGGER.debug("registry auto-adapter: registered {} for {}", valueType.getName(),
                     valueType.getSimpleName());
+            return true;
         } catch (Throwable constructionFailure) {
             LOGGER.debug("registry auto-adapter: failed to construct adapter for {}", valueType, constructionFailure);
+            return false;
         }
     }
 

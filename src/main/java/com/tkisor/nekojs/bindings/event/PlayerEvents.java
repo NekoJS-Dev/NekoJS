@@ -82,8 +82,8 @@ public interface PlayerEvents {
                         .scriptTypes(ScriptType.SERVER);
             });
 
-    /** Fired when a player earns an advancement. */
-    @Doc("Fired when a player earns an advancement.")
+    /// Reports completion of an advancement with display information, even when chat announcements are disabled.
+    @Doc("Fired when a player completes an advancement with display information, regardless of chat announcements.")
     EventBusJS<AdvancementEvent.AdvancementEarnEvent, Void> ADVANCEMENT =
             GROUP.server("advancement", AdvancementEvent.AdvancementEarnEvent.class, api -> {
                 api.versioned();

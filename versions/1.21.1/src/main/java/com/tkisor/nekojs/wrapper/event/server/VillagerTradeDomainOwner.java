@@ -156,13 +156,13 @@ public final class VillagerTradeDomainOwner
         bindServer(server);
         VillagerTradeCandidatePlan plan = new VillagerTradeCandidatePlan(this, state);
         try {
-            ServerEvents.TRADE_DECLARATION.post(new VillagerTradeDeclarationEventJS(plan));
-            ServerEvents.TRADE_RELOAD.post(new VillagerTradeReloadEventJS(plan, state.committedSnapshot()));
+            ServerEvents.TRADE_DECLARATION.postForCollection(new VillagerTradeDeclarationEventJS(plan));
+            ServerEvents.TRADE_RELOAD.postForCollection(new VillagerTradeReloadEventJS(plan, state.committedSnapshot()));
         } catch (Throwable t) {
             rethrowIfFatal(t);
             lastDiagnostics = new Diagnostics(Outcome.COLLECTION_FAILED, "startup-dispatch",
                     0, 0, List.of(), String.valueOf(t));
-            NekoJS.LOGGER.error("VillagerTrades: startup declaration dispatch failed; keeping existing trades", t);
+            NekoJS.LOGGER.error("[NEKO-4057] A startup villager trade callback failed. Keeping existing trades.", t);
             return;
         }
         try {

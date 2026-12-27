@@ -1,4 +1,5 @@
-import { ServerEvents } from "nekojs:event/versioned"
+import { ServerEvents, BlockEvents, EntityEvents } from "nekojs:event/versioned"
+import { EntityEvents as StableEntityEvents } from "nekojs:event/stable"
 
 const schemaRecipeId = "fabric_ci:schema_smelting_result"
 const discoveredRecipeId = "fabric_ci:discovered_smelting_result"
@@ -232,6 +233,39 @@ ServerEvents.started(event => {
   console.info("FABRIC-CI-SMOKE: NBT binary round-trip ok")
 })
 
+let rejectLightning = false
+let blockedBolts = 0
+let admittedBolts = 0
+StableEntityEvents.joinLevel("minecraft:lightning_bolt", event => {
+  if (rejectLightning) blockedBolts++
+  return rejectLightning
+})
+EntityEvents.joinLevel(event => {
+  if (String(event.entity.getType()).includes("lightning_bolt")) admittedBolts++
+})
+
+let tramples = 0
+let protectFarmland = false
+BlockEvents.farmlandTrample(event => {
+  tramples++
+  return protectFarmland
+})
+
+function checkTrample(level, x, cancel) {
+  const cow = level.spawnEntity("minecraft:cow", x, 100, 4)
+  if (cow == null) throw new Error("Could not spawn the farmland test cow")
+  const pos = cow.blockPosition()
+  level.setBlock(x, 100, 4, "minecraft:farmland")
+  const state = level.getBlockState(pos)
+  const before = tramples
+  protectFarmland = cancel
+  state.getBlock().fallOn(level, state, pos, cow, 7)
+  const preserved = String(level.getBlockState(pos).getBlock()) === String(state.getBlock())
+  if (tramples !== before + 1 || preserved !== cancel || cow.getHealth() !== 6) {
+    throw new Error("Unexpected farmland event count, conversion or fall damage for cancel=" + cancel)
+  }
+}
+
 // A loaded chunk is not necessarily tracking entities yet. Pin chunk (0, 0) and wait for it to tick.
 let ticks = 0
 let forced = false
@@ -241,11 +275,24 @@ ServerEvents.tickPost(event => {
   if (ticks < 400 && !level.isPositionTickingWithEntitiesLoaded(0)) return
   try {
     if (ticks >= 400) throw new Error("Timed out waiting for the lightning test chunk")
-    const bolt = level.spawnLightning(0.5, 100.0, 0.5)
-    const spawned = bolt == null ? null : level.getEntity(bolt.getId())
-    if (spawned == null || String(spawned.getUUID()) !== String(bolt.getUUID())) {
-      throw new Error("The lightning bolt was not found in the server level")
+    for (const cancel of [false, true, false]) {
+      rejectLightning = cancel
+      const bolt = level.spawnLightning(0.5, 100.0, 0.5)
+      if (cancel) {
+        if (bolt != null) throw new Error("A rejected lightning bolt returned an entity")
+        continue
+      }
+      const spawned = bolt == null ? null : level.getEntity(bolt.getId())
+      if (spawned == null || String(spawned.getUUID()) !== String(bolt.getUUID())) {
+        throw new Error("The lightning bolt was not found in the server level")
+      }
     }
+    if (blockedBolts !== 1 || admittedBolts !== 2) {
+      throw new Error("Unexpected lightning admissions or cancellations")
+    }
+    checkTrample(level, 4, false)
+    checkTrample(level, 7, true)
+    console.info("FABRIC-CI-SMOKE: farmland conversion and fall damage ok")
     console.info("FABRIC-CI-SMOKE: spawnLightning ok, bolt=true")
   } catch (e) {
     console.info("FABRIC-CI-SMOKE: spawnLightning rejected: " + e)

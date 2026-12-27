@@ -78,6 +78,25 @@ class PostEffectDeclarationLifecycleTest {
     }
 
     @Test
+    void initialCallbackFailureDoesNotInstallItsEarlierDefinitions() throws Exception {
+        harness.writeClientScript("fx.js", """
+                const { ClientEvents } = require('nekojs:event/versioned');
+                ClientEvents.postEffects(event => {
+                  event.register('nekojs:partial', { chainJson: '%s' })
+                  throw new Error('partial-effect-callback')
+                })
+                """.formatted(chainJson("minecraft:post/invert")));
+
+        long before = harness.owner.activeGeneration();
+        harness.loadAndApplyInitialPlan();
+
+        assertEquals(List.of(), PostEffectDeclarationHarness.installedIds());
+        assertEquals(before, harness.owner.activeGeneration());
+        assertEquals(PostEffectDomainOwner.Outcome.RECOVERY_FAILED, harness.owner.lastDiagnostics().outcome());
+        assertTrue(harness.owner.lastDiagnostics().detail().contains("partial-effect-callback"));
+    }
+
+    @Test
     void candidateCollectionStaysInertUntilCommitThenSwapsTheGeneration() throws Exception {
         harness.writeClientScript("fx.js", """
                 const { ClientEvents } = require('nekojs:event/versioned');

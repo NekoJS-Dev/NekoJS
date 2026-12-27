@@ -1,4 +1,6 @@
 {
+  "nekojs.tooltip.stage.requires": "需要阶段：%s",
+  "nekojs.tooltip.stage.locked": "需要解锁阶段",
   "nekojs.command.reloading": "§e[NekoJS] 正在重载脚本...",
   "nekojs.command.test.not_configured": "[NekoJS] 没有设置测试脚本。",
   "nekojs.command.test.incomplete": "[NekoJS] 测试没有运行完。",

@@ -58,7 +58,7 @@ public class ComponentAdapter extends BaseJsTypeAdapter<Component> {
         return convert(text);
     }
 
-    private static Component convert(TextValue value) {
+    static Component convert(TextValue value) {
         if (value instanceof TextValue.Styled styled) {
             Component inner = convert(styled.value());
             if (inner instanceof MutableComponent mutable) {
@@ -75,7 +75,7 @@ public class ComponentAdapter extends BaseJsTypeAdapter<Component> {
         if (value instanceof TextValue.Translatable translatable) {
             Object[] arguments = translatable.arguments().stream().map(ComponentAdapter::convertArgument).toArray();
             if (translatable.fallback() != null) {
-                return Component.translatable(translatable.key(), translatable.fallback(), arguments);
+                return Component.translatableWithFallback(translatable.key(), translatable.fallback(), arguments);
             }
             return Component.translatable(translatable.key(), arguments);
         }

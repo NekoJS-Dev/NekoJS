@@ -54,8 +54,7 @@ public interface LevelExtension extends LevelSpec {
 
             entity.moveTo(x, y, z, entity.getYRot(), entity.getXRot());
             *///?}
-            serverLevel.addFreshEntity(entity);
-            return entity;
+            return serverLevel.addFreshEntity(entity) ? entity : null;
         }
         return null;
     }

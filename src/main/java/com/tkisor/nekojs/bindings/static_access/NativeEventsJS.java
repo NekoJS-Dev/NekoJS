@@ -14,6 +14,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import graal.graalvm.polyglot.Value;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -247,10 +248,10 @@ public class NativeEventsJS implements Binding {
         return null;
     }
 
-    private EventPriority resolvePriority(Object obj) {
+    static EventPriority resolvePriority(Object obj) {
         if (obj instanceof EventPriority p) return p;
         if (obj instanceof String s) {
-            try { return EventPriority.valueOf(s.toUpperCase()); }
+            try { return EventPriority.valueOf(s.toUpperCase(Locale.ROOT)); }
             catch (Exception e) { NekoJS.LOGGER.debug("Unknown priority value: {}", s); }
         }
         if (obj instanceof Value v && v.isString()) return resolvePriority(v.asString());

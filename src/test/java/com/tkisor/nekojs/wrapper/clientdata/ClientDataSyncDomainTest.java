@@ -3,6 +3,9 @@ package com.tkisor.nekojs.wrapper.clientdata;
 import com.tkisor.nekojs.network.ClientDataSyncPacket;
 import com.tkisor.nekojs.network.PlayPacketDispatcher;
 import com.tkisor.nekojs.network.PlayPacketDispatchers;
+import io.netty.buffer.Unpooled;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,11 +32,12 @@ class ClientDataSyncDomainTest {
 
     private static final class RecordingDispatcher implements PlayPacketDispatcher {
         final List<ClientDataSyncPacket> broadcast = new ArrayList<>();
+        final List<ClientDataSyncPacket> direct = new ArrayList<>();
 
         @Override
         public void sendToPlayer(ServerPlayer player,
                                  CustomPacketPayload payload) {
-            throw new UnsupportedOperationException("not used in this fixture");
+            direct.add((ClientDataSyncPacket) payload);
         }
 
         @Override
@@ -94,6 +98,31 @@ class ClientDataSyncDomainTest {
                 () -> ClientDataSyncJS.sync("big-bad", "x".repeat(32_767)),
                 "values serializing over 32768 chars must fail explicitly (not silently dropped)");
         assertEquals(1, dispatcher.broadcast.size(), "rejected oversized values must not be sent");
+    }
+
+    @Test
+    void bothSendPathsEnforceTheExactSerializedWireLimit() {
+        for (int length : List.of(32_767, 32_768)) {
+            String value = "x".repeat(length - 2);
+            ClientDataSyncJS.sync("qa", value);
+            ClientDataSyncJS.syncTo(null, "qa", value);
+            for (var packet : List.of(dispatcher.broadcast.getLast(), dispatcher.direct.getLast())) {
+                assertEquals(length, packet.json().length());
+                var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+                try {
+                    ClientDataSyncPacket.STREAM_CODEC.encode(buf, packet);
+                    assertEquals(packet, ClientDataSyncPacket.STREAM_CODEC.decode(buf));
+                    assertFalse(buf.isReadable());
+                } finally {
+                    buf.release();
+                }
+            }
+        }
+        String tooLong = "x".repeat(32_767);
+        assertThrows(IllegalArgumentException.class, () -> ClientDataSyncJS.sync("qa", tooLong));
+        assertThrows(IllegalArgumentException.class, () -> ClientDataSyncJS.syncTo(null, "qa", tooLong));
+        assertEquals(2, dispatcher.broadcast.size());
+        assertEquals(2, dispatcher.direct.size());
     }
 
     @Test

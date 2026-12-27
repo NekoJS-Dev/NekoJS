@@ -1,11 +1,9 @@
 package com.tkisor.nekojs.wrapper.clientdata;
 
-import com.google.gson.JsonElement;
 import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.network.ClientDataSyncPacket;
 import com.tkisor.nekojs.network.PlayPacketDispatchers;
-import com.tkisor.nekojs.wrapper.clientdata.ClientDataStore;
 import net.minecraft.server.level.ServerPlayer;
 
 /// Server scripts use `ClientData` to send JSON values that clients read with `clientData.get(key)`.
@@ -14,9 +12,6 @@ import net.minecraft.server.level.ServerPlayer;
 @Doc("Server-side API to push key-value data to clients; client scripts read it via clientData.get(key).")
 @Doc("Values must be JSON types (string/number/bool/object/array/null); re-pushed keys overwrite on the client.")
 public final class ClientDataSyncJS {
-
-    /// Maximum character count for one serialized JSON value.
-    private static final int MAX_JSON_CHARS = 32768;
 
     private ClientDataSyncJS() {}
 
@@ -40,13 +35,6 @@ public final class ClientDataSyncJS {
     }
 
     private static ClientDataSyncPacket createPacket(String key, Object value) {
-        JsonElement json = ClientDataStore.toJsonElement(value);
-        String serialized = json.toString();
-        if (serialized.length() > MAX_JSON_CHARS) {
-            throw new IllegalArgumentException(
-                    "client data value for key '" + key + "' serializes to " + serialized.length()
-                            + " chars, over the " + MAX_JSON_CHARS + " limit");
-        }
-        return new ClientDataSyncPacket(key, serialized);
+        return new ClientDataSyncPacket(key, ClientDataStore.toJsonElement(value).toString());
     }
 }

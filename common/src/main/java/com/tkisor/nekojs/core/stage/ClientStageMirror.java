@@ -33,9 +33,10 @@ public final class ClientStageMirror {
             Set<NekoId> hiddenItems,
             Set<NekoId> hiddenRecipes,
             Map<NekoId, String> lockedItemNames,
-            Map<NekoId, List<String>> itemRequiredStages) {
+            Map<NekoId, List<String>> itemRequiredStages,
+            @Nullable Map<NekoId, List<String>> itemMissingStages) {
         static final VisibilitySnapshot EMPTY =
-                new VisibilitySnapshot(Set.of(), Set.of(), Map.of(), Map.of());
+                new VisibilitySnapshot(Set.of(), Set.of(), Map.of(), Map.of(), Map.of());
     }
 
     private final ReentrantLock lock = new ReentrantLock();
@@ -127,6 +128,18 @@ public final class ClientStageMirror {
         return itemId == null ? List.of() : visibility.itemRequiredStages().getOrDefault(itemId, List.of());
     }
 
+    /// Returns the unmet requirements from the same scope evaluation as client visibility.
+    public List<String> missingStagesForItem(@Nullable NekoId itemId) {
+        if (itemId == null) return List.of();
+        var snapshot = visibility;
+        if (snapshot.itemMissingStages() != null) {
+            return snapshot.itemMissingStages().getOrDefault(itemId, List.of());
+        }
+        // Direct name-only snapshots have no scope information.
+        return snapshot.itemRequiredStages().getOrDefault(itemId, List.of()).stream()
+                .filter(stage -> !playerView().has(stage) && !serverView().has(stage)).toList();
+    }
+
     /// Atomically updates hidden items, hidden recipes, and locked item display names from a
     /// client gate visibility packet and notifies viewer refresh listeners once.
     public void applyVisibilitySnapshot(
@@ -143,19 +156,31 @@ public final class ClientStageMirror {
             @Nullable Collection<NekoId> nextHiddenRecipes,
             @Nullable Map<NekoId, String> nextLockedItemNames,
             @Nullable Map<NekoId, List<String>> nextItemStages) {
+        applyVisibilitySnapshot(nextHiddenItems, nextHiddenRecipes, nextLockedItemNames, nextItemStages, null);
+    }
+
+    /// Installs both the complete requirements and the subset currently blocking an item.
+    public void applyVisibilitySnapshot(
+            @Nullable Collection<NekoId> nextHiddenItems,
+            @Nullable Collection<NekoId> nextHiddenRecipes,
+            @Nullable Map<NekoId, String> nextLockedItemNames,
+            @Nullable Map<NekoId, List<String>> nextItemStages,
+            @Nullable Map<NekoId, List<String>> nextMissingStages) {
         Set<NekoId> hiddenItems = copyValidatedIds(nextHiddenItems, "Hidden item ID");
         Set<NekoId> hiddenRecipes = copyValidatedIds(nextHiddenRecipes, "Hidden recipe ID");
         Map<NekoId, String> lockedNames = copyValidatedLockedNames(nextLockedItemNames);
         Map<NekoId, List<String>> itemStages = nextItemStages == null
                 ? null
                 : copyValidatedItemStages(nextItemStages);
+        var missingStages = nextMissingStages == null ? null : copyValidatedItemStages(nextMissingStages);
 
         lock.lock();
         try {
             Map<NekoId, List<String>> effectiveItemStages =
                     itemStages != null ? itemStages : visibility.itemRequiredStages();
             this.visibility = new VisibilitySnapshot(
-                    hiddenItems, hiddenRecipes, lockedNames, effectiveItemStages);
+                    hiddenItems, hiddenRecipes, lockedNames, effectiveItemStages,
+                    itemStages != null ? missingStages : visibility.itemMissingStages());
         } finally {
             lock.unlock();
         }

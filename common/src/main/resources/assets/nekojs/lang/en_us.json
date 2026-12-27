@@ -1,4 +1,6 @@
 {
+  "nekojs.tooltip.stage.requires": "Requires stage: %s",
+  "nekojs.tooltip.stage.locked": "Requires unlocked stage",
   "nekojs.command.reloading": "§e[NekoJS] Reloading scripts...",
   "nekojs.command.test.not_configured": "[NekoJS] No test scripts are set up.",
   "nekojs.command.test.incomplete": "[NekoJS] Tests did not finish running.",

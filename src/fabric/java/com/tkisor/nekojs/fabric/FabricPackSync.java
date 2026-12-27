@@ -83,7 +83,7 @@ public final class FabricPackSync {
                 PackHashListPayload hashes = PackHashListPayload.of(packs);
                 ServerConfigurationNetworking.send(handler, hashes);
                 if (PackSyncServer.shouldSendBundle(packs.size())) {
-                    if (packs.size() <= Long.SIZE && ServerConfigurationNetworking.canSend(handler, PackCacheExchange.Query.TYPE)) {
+                    if (ServerConfigurationNetworking.canSend(handler, PackCacheExchange.Query.TYPE)) {
                         var connection = ((ServerCommonPacketListenerAccessor) handler).nekojs$connection();
                         PackCacheExchange.begin(connection, packs, query -> ServerConfigurationNetworking.send(handler, query));
                         return;

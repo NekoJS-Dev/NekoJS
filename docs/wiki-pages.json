@@ -177,8 +177,8 @@
       "us": "Event reference",
       "legacy": "事件参考.md",
       "legacyDigest": "c4981ab0f0a357d3a49de5ff8472bd180447e5148f6078ca3f792cf32974c3d1",
-      "sourceDigest": "cf874983d94d3e793248101767455d07a15a8edcba859174be8b5ba0f33f6d0d",
-      "translationDigest": "9ed959d54f28ea801de17a9aee1d2f87f5b535c5fe6d062ce963993b77e16c12",
+      "sourceDigest": "cc08a84b5dac75a2908c75e895df737ff7489fde64affc7b8a37bad9754da1a1",
+      "translationDigest": "8cdc6a2abec0bdb566377b5bf08f455bdeb1c54d175a870d2c9687c34d5b7c49",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -212,8 +212,8 @@
       "legacy": "en_us/Error-Reference.md",
       "sourceLocale": "us",
       "legacyDigest": "d655593a3910daa974f0cc8410ad608cb0fb8c8850922ee4fc61314b1ee57e3c",
-      "sourceDigest": "aaa091d49dade98ffb20604f28c08d262b91c480862cb8e0f572f943027841a6",
-      "translationDigest": "99a3304ee14126b397fe133064642cdde6a70ccec3ef3e58d0a805088b3993f9",
+      "sourceDigest": "0526ae71e4bf456083ec6b778a83f90dc2d78d72ed50f481207e7fb1f11efefb",
+      "translationDigest": "bc2352743386458f6c1ffbf3f9b31d610df5d2d3b917ed501eaec7432a154013",
       "translationStatus": "draft",
       "humanReview": "pending"
     },

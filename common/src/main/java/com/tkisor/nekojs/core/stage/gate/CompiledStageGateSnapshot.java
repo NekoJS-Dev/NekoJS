@@ -959,7 +959,7 @@ public final class CompiledStageGateSnapshot {
             }
         }
 
-        appendOutputRecipeStages(itemId, stages);
+        appendOutputRecipeStages(itemId, stages, null);
 
         return stages.isEmpty() ? List.of() : List.copyOf(stages);
     }
@@ -987,17 +987,12 @@ public final class CompiledStageGateSnapshot {
                     }
                     ItemGate gate = entry.rule();
                     requiredStages.add(gate.stage());
-                    if (!gate.showInViewer() || !gate.lockedName().isEmpty()) {
-                        winningRules.add(new WireItemRule(
-                                gate.stage(),
-                                gate.scope(),
-                                gate.showInViewer(),
-                                gate.lockedName()
-                        ));
-                    }
+                    // Visible items without a locked name still need the scope for their tooltip.
+                    winningRules.add(new WireItemRule(
+                            gate.stage(), gate.scope(), gate.showInViewer(), gate.lockedName()));
                 }
             }
-            appendOutputRecipeStages(itemId, requiredStages);
+            appendOutputRecipeStages(itemId, requiredStages, winningRules);
             if (!winningRules.isEmpty() || !requiredStages.isEmpty()) {
                 entries.add(new WireItemEntry(
                         itemId,
@@ -1009,7 +1004,7 @@ public final class CompiledStageGateSnapshot {
         return List.copyOf(entries);
     }
 
-    private void appendOutputRecipeStages(NekoId itemId, Set<String> stages) {
+    private void appendOutputRecipeStages(NekoId itemId, Set<String> stages, @Nullable List<WireItemRule> wireRules) {
         List<CompiledRecipeRule> outputRules = recipeRulesByOutputItem.get(itemId);
         if (!isEmpty(outputRules)) {
             int topRecipePriority = outputRules.getFirst().priority();
@@ -1018,6 +1013,10 @@ public final class CompiledStageGateSnapshot {
                     break;
                 }
                 stages.add(rule.stage());
+                if (wireRules != null) {
+                    // An output gate contributes a requirement but cannot hide or rename the item.
+                    wireRules.add(new WireItemRule(rule.stage(), rule.scope(), true, ""));
+                }
             }
         }
     }

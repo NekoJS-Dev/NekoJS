@@ -107,10 +107,33 @@ class PDataSnapshotBehaviorTest {
     }
 
     @Test
+    void trackingAndClearingUnpublishedIdsNeverAllocateRevisions() {
+        for (int id = 1; id <= 512; id++) {
+            assertNull(PDataSyncService.trackingSnapshot(id, new CompoundTag()));
+            assertNull(PDataSyncService.clearSnapshot(id));
+        }
+        CompoundTag first = new CompoundTag();
+        first.putInt("mana", 5);
+        for (int id = 1; id <= 512; id++) {
+            assertEquals(1, PDataSyncService.trackingSnapshot(id, first).revision());
+        }
+    }
+
+    @Test
     void clearMaintainsMonotonicSequenceUntilServerStop() {
-        assertEquals(1, PDataSyncService.clearSnapshot(9).revision());
-        assertEquals(2, PDataSyncService.clearSnapshot(9).revision());
+        CompoundTag tag = new CompoundTag();
+        tag.putInt("mana", 5);
+        var first = PDataSyncService.trackingSnapshot(9, tag);
+        assertEquals(1, first.revision());
+        var clear = PDataSyncService.clearSnapshot(9);
+        assertEquals(2, clear.revision());
+        PDataSyncService.acceptClientSync(clear);
+        PDataSyncService.acceptClientSync(first);
+        assertFalse(PDataSyncService.hasPendingClientData(9));
+        assertEquals(3, PDataSyncService.trackingSnapshot(9, new CompoundTag()).revision());
+        assertEquals(4, PDataSyncService.trackingSnapshot(9, tag).revision());
         PDataSyncService.resetServerState();
-        assertEquals(1, PDataSyncService.clearSnapshot(9).revision());
+        assertNull(PDataSyncService.clearSnapshot(9));
+        assertEquals(1, PDataSyncService.trackingSnapshot(9, tag).revision());
     }
 }

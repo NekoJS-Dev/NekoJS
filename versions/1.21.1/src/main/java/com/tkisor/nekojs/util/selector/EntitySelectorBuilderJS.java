@@ -25,10 +25,10 @@ import java.util.function.Function;
 /// `usesSelector=false`, so vanilla selector permission checks do not run.
 public class EntitySelectorBuilderJS {
 
-    private int maxResults = 0;
+    private int maxResults = Integer.MAX_VALUE;
     private boolean includesEntities = false;
     private boolean worldLimited = false;
-    private MinMaxBounds.Doubles distance;
+    private MinMaxBounds.Doubles distance = MinMaxBounds.Doubles.ANY;
     private Double x;
     private Double y;
     private Double z;
@@ -269,7 +269,7 @@ public class EntitySelectorBuilderJS {
     public EntitySelector create() {
         AABB aabb;
         if (deltaX == null && deltaY == null && deltaZ == null) {
-            Double maxDistance = maxDistanceOrNull(distance);
+            Double maxDistance = distance.max().orElse(null);
             aabb = maxDistance == null
                     ? null
                     : new AABB(-maxDistance, -maxDistance, -maxDistance,
@@ -285,7 +285,7 @@ public class EntitySelectorBuilderJS {
                 maxResults,
                 includesEntities,
                 worldLimited,
-                List.copyOf(predicates),
+                EntitySelectorsJS.snapshotPredicates(predicates, includesEntities, type),
                 distance,
                 position,
                 aabb,
@@ -295,13 +295,6 @@ public class EntitySelectorBuilderJS {
                 null,
                 type,
                 false);
-    }
-
-    private static Double maxDistanceOrNull(MinMaxBounds.Doubles range) {
-        if (range == null) {
-            return null;
-        }
-        return range.max().orElse(null);
     }
 
     /** Mirrors {@code EntitySelectorParser#createAabb()}: negative delta extends downwards, positive adds +1 padding. */
@@ -334,7 +327,6 @@ public class EntitySelectorBuilderJS {
     /** All players ({@code @a}). */
     public static EntitySelectorBuilderJS allPlayers() {
         var builder = new EntitySelectorBuilderJS();
-        builder.maxResults = Integer.MAX_VALUE;
         builder.includesEntities = false;
         return builder.type("minecraft:player");
     }
@@ -342,7 +334,6 @@ public class EntitySelectorBuilderJS {
     /** All entities (including players, {@code @e}). */
     public static EntitySelectorBuilderJS allEntities() {
         var builder = new EntitySelectorBuilderJS();
-        builder.maxResults = Integer.MAX_VALUE;
         builder.includesEntities = true;
         return builder;
     }

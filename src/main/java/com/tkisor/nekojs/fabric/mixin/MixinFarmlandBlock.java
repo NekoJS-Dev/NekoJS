@@ -12,8 +12,6 @@ import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /// Fabric hook for `BlockEvents.farmlandTrample` inside `FarmlandBlock#fallOn`.
 ///
@@ -22,21 +20,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(FarmlandBlock.class)
 public abstract class MixinFarmlandBlock {
 
-    @Inject(method = "fallOn(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/Entity;D)V",
-            at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/Entity;getBbWidth()F"),
-            cancellable = true)
-    private void nekojs$onTrample(Level level, BlockState state, BlockPos pos, Entity entity,
-                                  double fallDistance, CallbackInfo ci) {
-        if (level.isClientSide()) {
-            return;
-        }
-        if (FabricBlockEventBindingsV2.postFarmlandTrample(
-                level, pos, state, (float) fallDistance, entity)) {
-            ci.cancel();
-        }
-    }
-
     //? if >=26.3 {
     //@WrapOperation(method = "fallOn(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/Entity;D)V",
     //        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/FarmlandBlock;turnToBaseBlock(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)V"),
@@ -44,7 +27,7 @@ public abstract class MixinFarmlandBlock {
     //private void nekojs$convertTrampledFarmland(FarmlandBlock instance, Entity entity, BlockState state,
     //                                            Level level, BlockPos pos, Operation<Void> original,
     //                                            @Local(argsOnly = true) double fallDistance) {
-    //    if (!FabricBlockEventBindingsV2.postStableFarmlandTrample(level, pos, state, (float) fallDistance, entity)) {
+    //    if (!FabricBlockEventBindingsV2.postFarmlandTrample(level, pos, state, (float) fallDistance, entity)) {
     //        original.call(instance, entity, state, level, pos);
     //    }
     //}
@@ -54,7 +37,7 @@ public abstract class MixinFarmlandBlock {
             require = 1, allow = 1)
     private void nekojs$convertTrampledFarmland(Entity entity, BlockState state, Level level, BlockPos pos,
                                                 Operation<Void> original, @Local(argsOnly = true) double fallDistance) {
-        if (!FabricBlockEventBindingsV2.postStableFarmlandTrample(level, pos, state, (float) fallDistance, entity)) {
+        if (!FabricBlockEventBindingsV2.postFarmlandTrample(level, pos, state, (float) fallDistance, entity)) {
             original.call(entity, state, level, pos);
         }
     }

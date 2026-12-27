@@ -224,18 +224,17 @@ public final class FabricBlockEventBindingsV2 {
         }
     }
 
-    /// The versioned hook runs before the entity size check. The stable hook runs only
-    /// after vanilla checks pass, immediately before farmland conversion.
+    /// Dispatch only at the conversion call so cancellation preserves vanilla fall damage.
     ///
     /// @return `true` to cancel trampling and keep the farmland intact
     public static boolean postFarmlandTrample(Level level, BlockPos pos, BlockState state,
                                               float fallDistance, Entity entity) {
-        if (!FARMLAND_TRAMPLE.hasListeners()) {
+        if (level.isClientSide() || !FARMLAND_TRAMPLE.hasListeners()) {
             return false;
         }
         return FARMLAND_TRAMPLE.post(
                 new BlockFarmlandTrampleEventJS(level, pos, state, fallDistance, entity),
-                state.getBlock());
+                state.getBlock()) || postStableFarmlandTrample(level, pos, state, fallDistance, entity);
     }
 
     public static boolean postStableFarmlandTrample(Level level, BlockPos pos, BlockState state,

@@ -33,7 +33,7 @@ public class DamageSourceJS {
     }
 
     public DamageSource generic(Level level) {
-        return level.damageSources().genericKill();
+        return level.damageSources().generic();
     }
 
     public DamageSource magic(Level level) {

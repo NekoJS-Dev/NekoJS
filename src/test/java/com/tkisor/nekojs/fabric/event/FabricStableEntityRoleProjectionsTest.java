@@ -11,6 +11,7 @@ import com.tkisor.nekojs.wrapper.event.entity.LivingDeathEventJS;
 import com.tkisor.nekojs.wrapper.event.entity.LivingDropsEventJS;
 import com.tkisor.nekojs.wrapper.event.item.ItemDroppedEventJS;
 import com.tkisor.nekojs.wrapper.event.item.ItemTooltipEventJS;
+import com.tkisor.nekojs.wrapper.event.level.LevelExplosionEventJS;
 import com.tkisor.nekojs.wrapper.event.player.PlayerCloneEventJS;
 import com.tkisor.nekojs.wrapper.event.player.PlayerEntityInteractEventJS;
 import com.tkisor.nekojs.wrapper.event.player.PlayerRespawnEventJS;
@@ -135,6 +136,24 @@ class FabricStableEntityRoleProjectionsTest {
         assertNull(FabricStableEventProjections.blockSnapshot(null, null, null, null).getActor());
         assertNull(FabricStableEventProjections.itemDropped(new ItemDroppedEventJS(player, ItemStack.EMPTY)).getTarget());
         assertNull(FabricStableEventProjections.itemTooltip(new ItemTooltipEventJS(ItemStack.EMPTY, List.of())).getActor());
+    }
+
+    @Test
+    void explosionPlayerIncludesIndirectOwnersWithoutChangingTheDirectSource() throws Exception {
+        var owner = player(ServerPlayer.class, UUID.randomUUID());
+        var source = entity(ItemEntity.class, FabricStableEventProjections.resolveEntityTypeSelector("minecraft:item"), UUID.randomUUID());
+        var indirect = explosion(source, owner);
+        assertSame(source, indirect.getSourceEntity());
+        assertSame(owner, indirect.getPlayer());
+        assertSame(owner, explosion(owner, null).getPlayer());
+        assertNull(explosion(source, null).getPlayer());
+    }
+
+    private static LevelExplosionEventJS explosion(Entity direct, Entity owner) {
+        return new LevelExplosionEventJS(null, null) {
+            @Override public Entity getSourceEntity() { return direct; }
+            @Override public Entity getIndirectSourceEntity() { return owner; }
+        };
     }
 
     @Test

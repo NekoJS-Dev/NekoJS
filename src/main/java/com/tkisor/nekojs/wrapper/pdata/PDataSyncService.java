@@ -93,7 +93,8 @@ public final class PDataSyncService {
             int id = entity.getId();
             boolean self = entity == player;
             var visible = PDataSyncPolicy.load(entity).visible(data(entity), self);
-            var full = PDataUpdate.prepare(id, revision(id), null, visible).full();
+            var full = trackingSnapshot(id, visible);
+            if (full == null) return;
             PlayPacketDispatchers.get().sendToPlayer(player, full);
             // A watcher can join partway through a throttled batch. The next flush must cover
             // even changes reverted between this snapshot and that flush.
@@ -106,7 +107,10 @@ public final class PDataSyncService {
     }
 
     public static void clearFor(Entity entity, ServerPlayer player) {
-        runOnServer(entity, () -> PlayPacketDispatchers.get().sendToPlayer(player, clearSnapshot(entity.getId())));
+        runOnServer(entity, () -> {
+            var clear = clearSnapshot(entity.getId());
+            if (clear != null) PlayPacketDispatchers.get().sendToPlayer(player, clear);
+        });
     }
 
     private static CompoundTag data(Entity entity) {
@@ -171,19 +175,25 @@ public final class PDataSyncService {
         return update.full().data();
     }
 
-    private static int revision(int id) {
-        return SERVER_REVISIONS.merge(id, 1, Integer::sum);
+    // Tracking and removal also run for entities that never shared any data. Only a
+    // previously published ID can have a stale mirror or a delayed packet to invalidate.
+    static PDataSyncPacket trackingSnapshot(int id, CompoundTag visible) {
+        if (visible.isEmpty()) return clearSnapshot(id);
+        int revision = SERVER_REVISIONS.merge(id, 1, Integer::sum);
+        return PDataUpdate.prepare(id, revision, null, visible).full();
     }
 
     static PDataSyncPacket clearSnapshot(int id) {
-        return new PDataSyncPacket(id, revision(id), new CompoundTag());
+        Integer revision = SERVER_REVISIONS.computeIfPresent(id, (key, old) -> old + 1);
+        return revision == null ? null : new PDataSyncPacket(id, revision, new CompoundTag());
     }
 
     public static void onEntityRemoved(Entity entity) {
         runOnServer(entity, () -> {
             dequeue(entity);
             STATES.remove(entity.getId());
-            PlayPacketDispatchers.get().sendToPlayersTrackingEntityAndSelf(entity, clearSnapshot(entity.getId()));
+            var clear = clearSnapshot(entity.getId());
+            if (clear != null) PlayPacketDispatchers.get().sendToPlayersTrackingEntityAndSelf(entity, clear);
         });
     }
 

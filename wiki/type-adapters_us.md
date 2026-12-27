@@ -243,8 +243,9 @@ This table lists common built-in adapters. It describes the usual forms, not eve
 | `CompoundTag` | A plain JS object | All |
 | `Component` | A string, a `Component`, text built with `Text` | All |
 | `Identifier` (`ResourceLocation` on 1.21.1) | A string | All |
-| `TagKey` | `'namespace:path'`, optionally with `#`, `'registry\|tag'`, `{ type, tag }`; the item registry by default | All |
-| `Holder`, `EntityType`, `MobEffect`, `Potion`, `SoundEvent`, `ParticleType`, `BlockEntityType`, `CreativeModeTab` | A registry ID string | All |
+| `TagKey` | `'namespace:path'` with an optional `#`, `'registry\|tag'` or `{ type, tag }`. Use `item` (default), `block`, `fluid`, `entity` or `biome`. Unknown types are rejected. | All |
+| `Holder` | An ID that matches one built-in registry, such as `'minecraft:stick'`. For dynamic registries such as enchantments, pass a `Holder` directly. | All |
+| `EntityType`, `MobEffect`, `Potion`, `SoundEvent`, `ParticleType`, `BlockEntityType`, `CreativeModeTab` | A registry ID string | All |
 | Other vanilla registry types | A registry ID string (generated automatically) | All |
 | `RecipeFilter` | A filter object; see [Recipe system](recipe-system_us) | All |
 

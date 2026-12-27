@@ -89,13 +89,13 @@ public final class PostEffectDomainOwner implements CandidateDomainCollector, Po
         PostEffectCandidatePlan plan = PostEffectCandidatePlan.beginBatch(
                 this, activeGeneration + 1L, activeIds);
         try {
-            postEffectsBus.post(new PostEffectEventJS(plan));
+            postEffectsBus.postForCollection(new PostEffectEventJS(plan));
         } catch (Throwable dispatchFailure) {
             plan.finish();
             lastDiagnostics = new Diagnostics(Outcome.RECOVERY_FAILED, "initial-dispatch",
                     activeGeneration, 0, 0, List.of(), String.valueOf(dispatchFailure));
-            NekoJS.LOGGER.error("NekoJS post-effect initial dispatch failed; keeping the previous"
-                    + " active generation", dispatchFailure);
+            NekoJS.LOGGER.error("[NEKO-4057] An initial post-effect callback failed. Keeping the previous"
+                    + " active generation.", dispatchFailure);
             return;
         }
         plan.finish();

@@ -166,6 +166,7 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-4077` | Native registry missing in the Fabric registration window | A declared registry was unavailable when Fabric tried to commit. Check its native creation and loader timing |
 | `NEKO-4078` | STARTUP registry entry rejected during native registration | Check the registry, entry ID and cause in the log. For `createCustom`, check what the supplier returns |
 | `NEKO-4079` | Staged STARTUP registry entries left undelivered | The loader did not deliver the staged entries. Staging from a previous boot is discarded |
+| `NEKO-4080` | Unknown tag registry type | Use `item`, `block`, `fluid`, `entity` or `biome`. Omitting the type selects items. |
 | `NEKO-4090` | Mixin preparation/restart required or declaration/library rejected | First check `[mixinjs] enabled` in the engine config (off by default) and fully restart after changing it; also restart after a successful preparation. Otherwise check the cache, loader acceptance, target environment, method descriptor and options. See [MixinJS troubleshooting](mixinjs_us#wiki-mixinjs-troubleshooting) |
 | `NEKO-4091` | Mixin callback authority or bridge ownership rejected | Use a locally trusted candidate and callback file; another running instance cannot take over the bridge |
 | `NEKO-4092` | Native hook bypassed or callback decision discarded | Check the thread, synchronous return value, control object lifetime and type conversion |

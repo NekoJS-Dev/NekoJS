@@ -166,6 +166,7 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-4077` | Native registry missing in the Fabric registration window | Fabric 提交时找不到已声明的注册表。检查原生注册表的创建与加载器时序 |
 | `NEKO-4078` | STARTUP registry entry rejected during native registration | 查看日志中的表键、条目 ID 和原因。使用 `createCustom` 时检查 supplier 返回值 |
 | `NEKO-4079` | Staged STARTUP registry entries left undelivered | 加载器未提交暂存条目。上一次启动留下的暂存数据会被丢弃 |
+| `NEKO-4080` | Unknown tag registry type | 可用类型为 `item`、`block`、`fluid`、`entity` 和 `biome`。省略类型时默认使用物品注册表。 |
 | `NEKO-4090` | Mixin preparation/restart required or declaration/library rejected | 先检查引擎配置 `[mixinjs] enabled`（默认关闭），修改后完整重启；准备成功后也要完整重启。其他情况检查缓存、加载器是否接受、目标环境、方法描述符和选项。见 [MixinJS 故障排查](mixinjs_cn#wiki-mixinjs-troubleshooting) |
 | `NEKO-4091` | Mixin callback authority or bridge ownership rejected | 使用本地可信的候选和回调文件；其他运行中的实例不能接管桥接 |
 | `NEKO-4092` | Native hook bypassed or callback decision discarded | 检查线程、同步返回值、控制对象的有效期和类型转换 |
