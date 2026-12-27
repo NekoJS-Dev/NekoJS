@@ -17,6 +17,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class NeoForgeCatalogOverrideTest {
     @Test
+    void recipeSnippetsUseTheScriptItemFactory() {
+        var snippets = new NeoForgeCatalogPlatformProvider().snippets().stream()
+                .filter(entry -> List.of("recipe-shapeless", "recipe-builder").contains(entry.prefix()))
+                .toList();
+        assertEquals(2, snippets.size());
+        for (var entry : snippets) {
+            assertTrue(entry.body().contains("Item.of("), entry.body());
+            assertFalse(entry.body().contains("ItemJS."), entry.body());
+        }
+    }
+
+    @Test
     void adapterAwareCollectionStillCallsAnExistingNoArgumentOverride() {
         var expected = new RuntimeException("owned provider override");
         var provider = new NeoForgeCatalogPlatformProvider() {
