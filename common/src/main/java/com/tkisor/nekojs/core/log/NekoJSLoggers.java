@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -144,7 +145,6 @@ public final class NekoJSLoggers {
     public static class CollapsingAppender extends AbstractAppender {
         private final Appender delegate;
         private LogEvent lastEvent = null;
-        private String lastCheckStr = null;
         private int duplicateCount = 0;
 
         public CollapsingAppender(String name, Appender delegate) {
@@ -163,18 +163,20 @@ public final class NekoJSLoggers {
         public synchronized void append(LogEvent event) {
             if (isStopped()) return;
             String currentMsg = event.getMessage().getFormattedMessage();
-            Throwable t = event.getThrown();
-
-            String checkStr = currentMsg + (t == null ? "" : t.getClass().getName());
-
-            if (lastCheckStr != null && lastCheckStr.equals(checkStr)) {
+            if (lastEvent != null && lastEvent.getLevel() == event.getLevel()
+                    && Objects.equals(currentMsg, lastEvent.getMessage().getFormattedMessage())
+                    && exceptionType(lastEvent) == exceptionType(event)) {
                 duplicateCount++;
             } else {
                 flush();
                 lastEvent = event.toImmutable();
-                lastCheckStr = checkStr;
                 duplicateCount = 1;
             }
+        }
+
+        private static Class<?> exceptionType(LogEvent event) {
+            Throwable thrown = event.getThrown();
+            return thrown == null ? null : thrown.getClass();
         }
 
         /**
@@ -210,7 +212,6 @@ public final class NekoJSLoggers {
                 }
 
                 lastEvent = null;
-                lastCheckStr = null;
                 duplicateCount = 0;
             }
         }

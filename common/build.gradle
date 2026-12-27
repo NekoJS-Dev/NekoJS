@@ -61,6 +61,7 @@ dependencies {
     testImplementation libs.junit.jupiter
     testImplementation libs.gson
     testImplementation libs.asm
+    testImplementation libs.slf4j.api
     testCompileOnly libs.jetbrains.annotations
     testRuntimeOnly libs.junit.platform.launcher
     // Export the Graal API and remapper SPI; platform nodes select their loader build.
@@ -81,7 +82,6 @@ dependencies {
 
     // 测试运行时 stub：compiler/probe 链上的类引用 gson/log4j 等，游戏内由 MC/NeoForge 提供，
     // 但 common 独立测试时需要在 testRuntimeOnly 提供这些实现，否则 NoClassDefFoundError。
-    testRuntimeOnly libs.slf4j.api
     testRuntimeOnly libs.log4j.api
     testRuntimeOnly libs.log4j.core
     // Exercise production SLF4J diagnostics in standalone tests instead of a NOP logger.
