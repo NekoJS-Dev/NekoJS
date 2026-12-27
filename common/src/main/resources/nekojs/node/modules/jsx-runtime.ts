@@ -1369,7 +1369,11 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
   }
 
   function createSignal<T>(initialValue: T): NekoUiSignal<T> {
-    let value = freezeValue(initialValue, new WeakSet())
+    function freezeSignalValue(input: T) {
+      // A missing store key still needs a signal so its first write can invalidate readers.
+      return input === undefined ? undefined : freezeValue(input, new WeakSet())
+    }
+    let value = freezeSignalValue(initialValue)
     function observingRoots() {
       const roots = new Set(signalObservers.get(signal))
       for (let tracker = activeTracker; tracker != null; tracker = tracker.previous) {
@@ -1383,7 +1387,7 @@ type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
         return value
       },
       set: function (nextValue) {
-        const next = freezeValue(nextValue, new WeakSet())
+        const next = freezeSignalValue(nextValue)
         const liveRoots = observingRoots()
         const offThread = liveRoots.find(root => !ownerThread(root.adapter))
         if (offThread != null) {
