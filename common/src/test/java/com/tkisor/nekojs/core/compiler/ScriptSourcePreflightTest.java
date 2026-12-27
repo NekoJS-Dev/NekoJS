@@ -55,6 +55,21 @@ class ScriptSourcePreflightTest {
     }
 
     @Test
+    void objectMethodsCanShadowOrCaptureCallbackParameters() {
+        var diagnostics = validate(file("object-method-capture"), """
+                PreflightFixture.configure(config => {
+                    const owner = {
+                        shadow(config) { config.local(); },
+                        capture() { config.missing(); }
+                    };
+                });
+                """, true, false);
+        assertEquals(1, diagnostics.size(), diagnostics.toString());
+        assertEquals("event-cb-preflight", diagnostics.getFirst().kind());
+        assertTrue(diagnostics.getFirst().message().contains("missing"), diagnostics.toString());
+    }
+
+    @Test
     void asyncIsContextualAndCallbacksStillReportRealErrors() {
         Path file = file("properties");
         for (String source : List.of(

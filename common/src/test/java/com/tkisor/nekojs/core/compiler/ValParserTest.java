@@ -327,6 +327,28 @@ class ValParserTest {
     }
 
     @Test
+    void shorthandMethodsKeepTheirPropertyKeysParametersAndBodyLocations() {
+        String source = "const owner = /* literal */ { key: 'live', get /* key */ (cb) /* body */ { cb(null, this.key) }, "
+                + "async run(next) { next() }, 'notify'(done) { done() }, *items(emit) { emit() }, "
+                + "get value() { return this.key }, set value(input) { input() } };";
+        var variable = assertInstanceOf(ValNode.VarDecl.class, first(parse(source)));
+        var object = assertInstanceOf(ValNode.Block.class, variable.init());
+        var methods = object.stmts().stream().filter(ValNode.ObjectMethod.class::isInstance)
+                .map(ValNode.ObjectMethod.class::cast).toList();
+        assertEquals(List.of("get", "run", "notify", "items", "value", "value"),
+                methods.stream().map(ValNode.ObjectMethod::key).toList());
+        var method = methods.getFirst();
+        assertEquals(source.indexOf("get"), method.start());
+        assertEquals(source.indexOf(", async"), method.end());
+        assertEquals(List.of("cb"), method.params());
+        var call = assertInstanceOf(ValNode.CallExpr.class, first(method.body()));
+        var callback = assertInstanceOf(ValNode.Identifier.class, call.callee());
+        assertEquals("cb", callback.name());
+        assertEquals(source.indexOf("cb(null"), callback.start());
+        assertEquals("key", assertInstanceOf(ValNode.MemberAccess.class, call.args().getLast()).member());
+    }
+
+    @Test
     void asyncFunctionsRetainTheirParametersBodiesAndOffsets() {
         String source = "const test = async () => {};";
         var initializer = assertInstanceOf(ValNode.VarDecl.class, first(parse(source))).init();

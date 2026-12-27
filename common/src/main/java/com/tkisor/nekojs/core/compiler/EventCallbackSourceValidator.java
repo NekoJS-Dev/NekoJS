@@ -251,6 +251,10 @@ public final class EventCallbackSourceValidator {
             if (!function.name().isEmpty()) local.put(function.name(), new Binding.Unknown());
             for (String name : function.params()) local.put(name, new Binding.Unknown());
             resolveBody(function.body(), local, context);
+        } else if (node instanceof ValNode.ObjectMethod method) {
+            Env local = new Env(env);
+            for (String name : method.params()) local.put(name, new Binding.Unknown());
+            resolveBody(method.body().stmts(), local, context);
         } else if (node != null) {
             resolveExpr(node, env, context);
             node.forEachChild(child -> resolveStatement(child, env, context));

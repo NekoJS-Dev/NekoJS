@@ -102,7 +102,7 @@ public final class GlobalBindingMemberValidator {
     record SourceFacts(Map<String, String> remap, Set<String> declaredNames) {}
 
     private static void collectDeclaredNames(ValNode node, Set<String> out) {
-        if (node == null) return;
+        if (node == null || node instanceof ValNode.ObjectMethod) return;
         if (node instanceof ValNode.VarDecl decl) {
             out.add(decl.name());
         } else if (node instanceof ValNode.FuncDecl fd) {
@@ -150,7 +150,7 @@ public final class GlobalBindingMemberValidator {
     }
 
     private static void collectRemaps(ValNode node, Map<String, String> remap) {
-        if (node == null) return;
+        if (node == null || node instanceof ValNode.ObjectMethod) return;
         if (node instanceof ValNode.VarDecl decl && decl.init() instanceof ValNode.Identifier init) {
             remap.put(decl.name(), init.name());
         }
@@ -160,7 +160,7 @@ public final class GlobalBindingMemberValidator {
     /// Infers local types from initializers using bindings and previously resolved locals.
     private static void collectLocalTypes(ValNode node, Map<String, ScriptBindingSchema.BindingMembers> schema,
                                           Map<String, String> remap, Map<String, Set<Class<?>>> out) {
-        if (node == null) return;
+        if (node == null || node instanceof ValNode.ObjectMethod) return;
         if (node instanceof ValNode.VarDecl decl && decl.init() != null) {
             Set<Class<?>> types = resolveType(decl.init(), schema, remap, out);
             if (types != null && !types.isEmpty()) out.put(decl.name(), types);
@@ -178,6 +178,10 @@ public final class GlobalBindingMemberValidator {
                                    Path file, String source, Set<String> reported,
                                    ScriptBindingSchema.View view) {
         if (node == null) return;
+        if (node instanceof ValNode.ObjectMethod method) {
+            checkObjectMethod(method, schema, remap, localTypes, known, file, source, reported, view);
+            return;
+        }
         if (node instanceof ValNode.MemberAccess access) {
             checkMemberAccess(access, callTarget, schema, remap, localTypes, known, file, source, reported, view);
         }
@@ -187,6 +191,33 @@ public final class GlobalBindingMemberValidator {
         }
         node.forEachChild(child -> checkBlock(child, child == callee, schema, remap, localTypes, known,
                 file, source, reported, view));
+    }
+
+    private static void checkObjectMethod(ValNode.ObjectMethod method,
+                                          Map<String, ScriptBindingSchema.BindingMembers> schema,
+                                          Map<String, String> remap, Map<String, Set<Class<?>>> localTypes,
+                                          Set<String> known, Path file, String source, Set<String> reported,
+                                          ScriptBindingSchema.View view) {
+        // The property key never declares a variable. Each method inherits its surroundings
+        // but keeps its parameters, declarations and inferred aliases private.
+        var locals = new HashSet<>(method.params());
+        collectDeclaredNames(method.body(), locals);
+        if (known != null) {
+            known = new HashSet<>(known);
+            known.addAll(locals);
+        }
+        if (!Collections.disjoint(schema.keySet(), locals)) {
+            schema = new HashMap<>(schema);
+            schema.keySet().removeAll(locals);
+        }
+        var aliases = new HashMap<>(remap);
+        aliases.keySet().removeAll(locals);
+        collectRemaps(method.body(), aliases);
+        var types = new HashMap<>(localTypes);
+        types.keySet().removeAll(locals);
+        collectLocalTypes(method.body(), schema, aliases, types);
+        collectLocalTypes(method.body(), schema, aliases, types);
+        checkBlock(method.body(), false, schema, aliases, types, known, file, source, reported, view);
     }
 
     /**

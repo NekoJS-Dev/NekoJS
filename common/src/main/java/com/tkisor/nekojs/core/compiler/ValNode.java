@@ -13,6 +13,7 @@ public sealed interface ValNode permits
     ValNode.VarDecl,
     ValNode.ArrowFunc,
     ValNode.FuncDecl,
+    ValNode.ObjectMethod,
     ValNode.CallExpr,
     ValNode.Block
 {
@@ -41,6 +42,7 @@ public sealed interface ValNode permits
             case FuncDecl fd -> {
                 for (ValNode s : fd.body()) if (s != null) visitor.accept(s);
             }
+            case ObjectMethod method -> visitor.accept(method.body());
             case CallExpr c -> {
                 if (c.callee() != null) visitor.accept(c.callee());
                 for (ValNode a : c.args()) if (a != null) visitor.accept(a);
@@ -61,6 +63,7 @@ public sealed interface ValNode permits
     record VarDecl(DeclarationKind kind, String name, ValNode init, int start, int end) implements ValNode {}
     record ArrowFunc(List<String> params, List<ValNode> body, int start, int end) implements ValNode {}
     record FuncDecl(String name, List<String> params, List<ValNode> body, int start, int end) implements ValNode {}
+    record ObjectMethod(String key, List<String> params, Block body, int start, int end) implements ValNode {}
     record CallExpr(ValNode callee, List<ValNode> args, int start, int end) implements ValNode {}
     record Block(List<ValNode> stmts, Block parent, Map<String, VarDecl> scope, int start, int end) implements ValNode {}
 }

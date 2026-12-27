@@ -97,6 +97,52 @@ class GlobalBindingMemberValidatorTest {
     }
 
     @Test
+    void shorthandMethodsOnlyIntroduceBindingsInsideTheirOwnBodies() {
+        validate(file("object-method"), """
+                const owner = { key: "live", get(cb) { cb(null, this.key) } }
+                const nested = { inner: { run(arg) { arg(); } } }
+                const factory = () => ({ run(Utils) { Utils.local(); } })
+                function create() { return { run(send) { send(); } }; }
+                console.log({ /* member */ fire /* name */ (done) { done(); } });
+                """);
+        assertTrue(reported.isEmpty(), "Object methods should bind their own parameters: " + reported);
+
+        validate(file("object-method-scope"), """
+                const owner = {
+                    get(cb) { const local = cb; local(); missing(); Utils.serverTel(); },
+                    other() { cb(); local(); },
+                    read: valueCall()
+                };
+                get();
+                """);
+        for (String name : List.of("cb", "local", "get", "missing", "valueCall")) {
+            assertTrue(reported.stream().anyMatch(message -> message.contains("Unknown identifier '" + name + "'")),
+                    name + ": " + reported);
+        }
+        assertTrue(reported.stream().anyMatch(message -> message.contains("no member 'serverTel'")), reported.toString());
+        assertEquals(6, reported.size(), reported.toString());
+    }
+
+    @Test
+    void callsBeforeIndependentBlocksRemainCallsInControlFlowAndFunctionBodies() {
+        for (String source : List.of(
+                "get(cb)\n{ cb() }",
+                "{ get(cb)\n{ cb() } }",
+                "function run() { get(cb)\n{ cb() } }",
+                "if (true) { get(cb)\n{ cb() } }",
+                "for (;;) { get(cb)\n{ cb() } break; }",
+                "const owner = { run() { get(cb)\n{ cb() } } };")) {
+            reported.clear();
+            validate(file("separate-block"), source);
+            assertEquals(2, reported.size(), source + ": " + reported);
+            for (String name : List.of("get", "cb")) {
+                assertTrue(reported.stream().anyMatch(message -> message.contains("Unknown identifier '" + name + "'")),
+                        source + ": " + reported);
+            }
+        }
+    }
+
+    @Test
     void returnedArrayMethodsDoNotBecomeFreeCallsInModuleFunctions() {
         validate(file("returned-array"), """
                 import { ServerEvents } from "nekojs:event/versioned"

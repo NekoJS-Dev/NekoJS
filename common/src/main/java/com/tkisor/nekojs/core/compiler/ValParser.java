@@ -271,7 +271,7 @@ public final class ValParser {
         if (c == '`') { int start = pos; skipTpl(); return new ValNode.Identifier("", start, pos); }
         if (Character.isDigit(c) || (c == '.' && Character.isDigit(peek(1)))) return parseNumberLiteral();
         if (c == '[') return parseBracketContents();
-        if (c == '{') return parseBlock();
+        if (c == '{') return parseBlock(startsObjectLiteral());
         if (c == '(') {
             int start = pos;
             List<String> params = tryArrowParams();
@@ -369,17 +369,74 @@ public final class ValParser {
         return new ValNode.ArrowFunc(params, body, start, pos);
     }
 
+    private boolean startsObjectLiteral() {
+        int previous = NekoSourceLexerBase.previousNonWhitespace(src, n, pos - 1);
+        if (previous >= 0 && (src.charAt(previous) == '/' || containsLineBreak(previous + 1, pos))) {
+            previous = NekoSourceLexerBase.previousNonTrivia(src, n, previous);
+        }
+        if (previous < 0) return false;
+        if ("=([,:?&|".indexOf(src.charAt(previous)) >= 0) return true;
+        int end = previous + 1;
+        while (previous >= 0 && isIdPart(src.charAt(previous))) previous--;
+        return switch (src.substring(previous + 1, end)) {
+            case "return", "yield" -> !containsLineBreak(end, pos);
+            case "await", "throw", "default" -> true;
+            default -> false;
+        };
+    }
+
+    private ValNode.ObjectMethod tryObjectMethod() {
+        int start = pos;
+        if (match("*")) skipWsCmt();
+        String key = readMethodKey();
+        int keyEnd = pos;
+        skipWsCmt();
+        if (peek() != '(' && ("get".equals(key) || "set".equals(key)
+                || "async".equals(key) && !containsLineBreak(keyEnd, pos))) {
+            if ("async".equals(key) && match("*")) skipWsCmt();
+            key = readMethodKey();
+            skipWsCmt();
+        }
+        List<String> params = key == null ? null : tryArrowParams();
+        skipWsCmt();
+        if (params == null || peek() != '{') {
+            pos = start;
+            return null;
+        }
+        ValNode.Block body = parseBlock();
+        return new ValNode.ObjectMethod(key, params, body, start, pos);
+    }
+
+    private String readMethodKey() {
+        if (peek() == '\'' || peek() == '"') return parseStringLiteral().value();
+        return isIdStart(peek()) ? readIdent() : null;
+    }
+
     private ValNode.Block parseBlock() {
+        return parseBlock(false);
+    }
+
+    private ValNode.Block parseBlock(boolean objectLiteral) {
         if (peek() != '{') return null;
         int start = pos; pos++;
         List<ValNode> stmts = new ArrayList<>();
         ValNode.Block block = new ValNode.Block(stmts, null, new LinkedHashMap<>(), start, 0);
+        boolean propertyStart = objectLiteral;
         while (pos < n) {
             skipWsCmt();
             if (pos >= n) break;
             if (peek() == '}') { pos++; break; }
+            if (objectLiteral && match(",")) {
+                propertyStart = true;
+                continue;
+            }
             int before = pos;
-            ValNode s = parseStatement(block); if (s != null) stmts.add(s);
+            // Only property positions admit a method. A call followed by a statement
+            // block in a function or control-flow body must keep its call diagnostics.
+            ValNode s = propertyStart ? tryObjectMethod() : null;
+            propertyStart = false;
+            if (s == null) s = parseStatement(block);
+            if (s != null) stmts.add(s);
             if (pos == before) pos++;
         }
         return new ValNode.Block(stmts, block.parent(), block.scope(), start, pos);
