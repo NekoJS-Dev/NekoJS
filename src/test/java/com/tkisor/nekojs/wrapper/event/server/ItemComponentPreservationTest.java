@@ -85,6 +85,20 @@ class ItemComponentPreservationTest {
         assertTrue(result.onConsumeEffects().isEmpty());
     }
 
+    @Test
+    void invalidOptionsListTheAcceptedKeysInDeclarationOrder() {
+        var mod = new ItemModificationJS();
+        var food = assertThrows(IllegalArgumentException.class,
+                () -> mod.setFood(Map.of("flavor", "apple")));
+        assertEquals("Unknown food option 'flavor': expected one of nutrition, saturation, canAlwaysEat, eatSeconds",
+                food.getMessage());
+
+        var tool = assertThrows(IllegalArgumentException.class,
+                () -> mod.setTool(Map.of("tier", "iron", "miningSpeed", 6)));
+        assertEquals("Unknown tool option 'tier': expected one of miningSpeed, damagePerBlock, canDestroyBlocksInCreative",
+                tool.getMessage());
+    }
+
     private static DataComponentMap apply(ItemModificationJS mod, DataComponentMap base) {
         var builder = DataComponentMap.builder().addAll(base);
         new ModificationDomainOwner().applyItemProperties(builder, base, mod.normalizedProperties());

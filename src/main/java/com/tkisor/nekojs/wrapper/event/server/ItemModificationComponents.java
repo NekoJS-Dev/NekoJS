@@ -18,9 +18,8 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.LinkedHashMap;
+import java.util.Map;
 
 /// Maps food, tool and attack attribute declarations to 26.x item components.
 /// Food controls nutrition while the consumable controls use duration, animation and effects.
@@ -28,8 +27,9 @@ import java.util.LinkedHashMap;
 /// a direct block set because 26.x tracks mining tiers on blocks.
 public final class ItemModificationComponents {
 
-    private static final Set<String> FOOD_KEYS = Set.of("nutrition", "saturation", "canAlwaysEat", "eatSeconds");
-    private static final Set<String> TOOL_KEYS = Set.of("miningSpeed", "damagePerBlock", "canDestroyBlocksInCreative");
+    // Keep diagnostic choices in the same order as the documented options.
+    private static final List<String> FOOD_KEYS = List.of("nutrition", "saturation", "canAlwaysEat", "eatSeconds");
+    private static final List<String> TOOL_KEYS = List.of("miningSpeed", "damagePerBlock", "canDestroyBlocksInCreative");
 
     private ItemModificationComponents() {}
 
@@ -233,7 +233,7 @@ public final class ItemModificationComponents {
         throw new IllegalArgumentException("Invalid " + property + " '" + value + "': expected an object like " + example);
     }
 
-    private static void rejectUnknownKeys(Map<?, ?> map, Set<String> known, String property) {
+    private static void rejectUnknownKeys(Map<?, ?> map, List<String> known, String property) {
         for (Object key : map.keySet()) {
             if (key instanceof String name && !known.contains(name)) {
                 throw new IllegalArgumentException("Unknown " + property + " option '" + name + "': expected one of " + String.join(", ", known));
