@@ -2,7 +2,8 @@
 package com.tkisor.nekojs.network;
 
 import com.tkisor.nekojs.NekoJS;
-import com.tkisor.nekojs.network.ErrorSummaryDTO;
+import io.netty.buffer.ByteBufUtil;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -13,8 +14,13 @@ import java.util.List;
 
 public record ShowErrorListPacket(List<ErrorSummaryDTO> errors, boolean openIfMissing) implements CustomPacketPayload {
 
-    /** Wire strings share one explicit ceiling so long paths/summaries cannot hit UTF's implicit default limit. */
     private static final int STRING_MAX_LENGTH = 262_144;
+    private static final int MAX_PAYLOAD_BYTES = 1 << 20;
+    private static final String TRUNCATED = "[truncated] ";
+
+    public ShowErrorListPacket {
+        errors = List.copyOf(errors);
+    }
 
     public ShowErrorListPacket(List<ErrorSummaryDTO> errors) {
         this(errors, true);
@@ -33,6 +39,10 @@ public record ShowErrorListPacket(List<ErrorSummaryDTO> errors, boolean openIfMi
 
     private static List<ErrorSummaryDTO> readErrors(FriendlyByteBuf buf) {
         int size = buf.readVarInt();
+        // Even an empty record has four length prefixes and two integers.
+        if (size < 0 || size > buf.readableBytes() / 12) {
+            throw new DecoderException("Invalid error snapshot size: " + size);
+        }
         List<ErrorSummaryDTO> list = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             list.add(new ErrorSummaryDTO(
@@ -47,9 +57,42 @@ public record ShowErrorListPacket(List<ErrorSummaryDTO> errors, boolean openIfMi
         return list;
     }
 
+    private static String clipped(String value, int limit) {
+        if (value.length() <= limit) return value;
+        int end = limit - TRUNCATED.length();
+        if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
+        return TRUNCATED + value.substring(0, end);
+    }
+
+    // Bound only the wire copy. A single error often repeats its message in the details.
+    // Reduce the shared ceiling if necessary so later short diagnostics still get through.
+    private List<ErrorSummaryDTO> wireErrors() {
+        var result = new ArrayList<ErrorSummaryDTO>();
+        for (int limit = STRING_MAX_LENGTH; ; limit /= 2) {
+            result.clear();
+            int remaining = MAX_PAYLOAD_BYTES - 6; // Count VarInt and open flag.
+            for (var error : errors) {
+                var item = new ErrorSummaryDTO(clipped(error.id(), limit), clipped(error.path(), limit),
+                        error.line(), error.count(), clipped(error.message(), limit), clipped(error.fullDetails(), limit));
+                // Two integers and at most three bytes for each of the four UTF lengths.
+                remaining -= 20 + ByteBufUtil.utf8Bytes(item.id()) + ByteBufUtil.utf8Bytes(item.path())
+                        + ByteBufUtil.utf8Bytes(item.message()) + ByteBufUtil.utf8Bytes(item.fullDetails());
+                if (remaining < 0) break;
+                result.add(item);
+            }
+            if (remaining >= 0) return result;
+            if (limit / 2 <= TRUNCATED.length()) {
+                int last = result.size() - 1;
+                result.set(last, new ErrorSummaryDTO("...", "", -1, errors.size() - last, TRUNCATED, ""));
+                return result;
+            }
+        }
+    }
+
     public void write(FriendlyByteBuf buf) {
-        buf.writeVarInt(this.errors.size());
-        for (ErrorSummaryDTO e : this.errors) {
+        var snapshot = wireErrors();
+        buf.writeVarInt(snapshot.size());
+        for (ErrorSummaryDTO e : snapshot) {
             buf.writeUtf(e.id(), STRING_MAX_LENGTH);
             buf.writeUtf(e.path(), STRING_MAX_LENGTH);
             buf.writeInt(e.line());

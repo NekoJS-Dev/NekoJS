@@ -1,4 +1,3 @@
-//? if neoforge {
 package com.tkisor.nekojs.network;
 
 import io.netty.buffer.Unpooled;
@@ -7,8 +6,10 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The error panel is read-only: the fullDetails snapshot and the passive-refresh flag must cross the wire unchanged. */
+/// The read-only panel preserves snapshots that fit and labels truncated wire copies.
 class ShowErrorListPacketReadOnlyContractTest {
 
     @Test
@@ -72,8 +73,51 @@ class ShowErrorListPacketReadOnlyContractTest {
             buf.release();
         }
     }
+
+    @Test
+    void detailsAtTheWireCeilingRemainIntactAndOneExtraCharacterIsMarked() {
+        String limit = "d".repeat(262_144);
+        var exact = new ErrorSummaryDTO("a", "a.js", 1, 1, "ok", limit);
+        var over = new ErrorSummaryDTO("b", "b.js", 1, 1, "over", limit + "x");
+        var decoded = roundTrip(List.of(exact, over));
+        assertEquals(exact, decoded.getFirst());
+        assertEquals(262_144, decoded.getLast().fullDetails().length());
+        assertTrue(decoded.getLast().fullDetails().startsWith("[truncated] "));
+    }
+
+    @Test
+    void repeatedOversizedMessagesDoNotHideOtherRecordsOrSplitSurrogatePairs() {
+        var shortError = new ErrorSummaryDTO("a", "a.js", 2, 3, "short", "whole");
+        String longText = "x".repeat(262_144 - "[truncated] ".length() - 1)
+                + "\uD83D\uDE00" + "m".repeat(24_000);
+        var largeError = new ErrorSummaryDTO("b", "b.js", 3, 1, longText, longText);
+        var decoded = roundTrip(List.of(largeError, shortError));
+        assertEquals(shortError, decoded.getLast());
+        assertTrue(decoded.getFirst().message().startsWith("[truncated] "));
+        assertTrue(decoded.getFirst().message().endsWith("x"));
+        assertEquals(decoded.getFirst().message(), decoded.getFirst().fullDetails());
+        assertEquals(longText, largeError.message());
+
+        String unicode = "\u2603".repeat(286_000);
+        var multiByte = new ErrorSummaryDTO("c", "c.js", 4, 1, unicode, unicode);
+        decoded = roundTrip(List.of(multiByte, shortError, multiByte));
+        assertEquals(shortError, decoded.get(1));
+        assertTrue(decoded.getFirst().fullDetails().startsWith("[truncated] "));
+        assertEquals(decoded.getFirst(), decoded.getLast());
+    }
+
+    private static List<ErrorSummaryDTO> roundTrip(List<ErrorSummaryDTO> errors) {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            ShowErrorListPacket.STREAM_CODEC.encode(buf, new ShowErrorListPacket(errors, false));
+            assertTrue(buf.readableBytes() <= 1 << 20);
+            var packet = ShowErrorListPacket.STREAM_CODEC.decode(buf);
+            assertFalse(packet.openIfMissing());
+            assertFalse(buf.isReadable());
+            assertEquals(errors.size(), packet.errors().size());
+            return packet.errors();
+        } finally {
+            buf.release();
+        }
+    }
 }
-//?}
-
-
-
