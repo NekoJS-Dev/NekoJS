@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.world.item.ItemStack;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -34,7 +35,13 @@ public class LootEntryJS {
         LootEntryJS entry = new LootEntryJS(json);
         if (item instanceof String text) {
             if (text.startsWith("#")) {
-                entry.type("minecraft:tag").name(text.substring(1));
+                entry.type("minecraft:tag");
+                //? if >=26.3 {
+                /*json.addProperty("items", text);
+                *///?} else {
+                entry.name(text.substring(1));
+                json.addProperty("expand", true);
+                //?}
             } else {
                 entry.type("minecraft:item").name(text);
             }
@@ -61,14 +68,12 @@ public class LootEntryJS {
         return this;
     }
 
-    /** Points this entry at the given item, tag, or {@link ItemStack}, overwriting {@code type} and {@code name}. */
+    /// Replaces the item or tag while retaining the entry's other properties.
     public LootEntryJS item(Object item) {
         JsonObject other = of(item).toJson();
-        if (other.has("type")) {
-            json.addProperty("type", other.get("type").getAsString());
-        }
-        if (other.has("name")) {
-            json.addProperty("name", other.get("name").getAsString());
+        for (String field : List.of("type", "name", "items", "expand")) {
+            if (other.has(field)) json.add(field, other.get(field));
+            else json.remove(field);
         }
         return this;
     }

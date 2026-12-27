@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.tkisor.nekojs.api.annotation.Doc;
 import com.tkisor.nekojs.api.annotation.Param;
 import com.tkisor.nekojs.api.annotation.Return;
+import graal.graalvm.polyglot.Value;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,12 +26,24 @@ public class LootPoolJS {
         this.json = json;
     }
 
-    /** Sets the roll count to a number or a {@code [min, max]} range array. */
+    /// Sets the roll count to a number or a `[min, max]` range.
     @Doc("Sets how many times this pool rolls.")
     @Param(name = "rolls", value = "a number, or a [min, max] array for a random roll count")
     @Return("this, for chaining")
     public LootPoolJS rolls(Object rolls) {
-        json.add("rolls", LootTableJS.toJsonElement(rolls));
+        JsonElement provider = LootTableJS.toJsonElement(rolls);
+        if (provider.isJsonArray()) {
+            JsonArray bounds = provider.getAsJsonArray();
+            if (bounds.size() != 2) {
+                throw new IllegalArgumentException("[NEKO-5010] Loot pool rolls require a [min, max] range.");
+            }
+            JsonObject uniform = new JsonObject();
+            uniform.addProperty("type", "minecraft:uniform");
+            uniform.add("min", bounds.get(0));
+            uniform.add("max", bounds.get(1));
+            provider = uniform;
+        }
+        json.add("rolls", provider);
         return this;
     }
 
@@ -50,6 +63,8 @@ public class LootPoolJS {
     @Param(name = "entry", value = "item id, '#tag', ItemStack, entry JS object, or a LootEntryJS.of(...) result")
     @Return("this, for chaining")
     public LootPoolJS addEntry(Object entry) {
+        Value callback = LootTableJS.callback(entry);
+        if (callback != null) return addEntry(value -> callback.executeVoid(value));
         entriesArray().add(LootEntryJS.of(entry).toJson());
         return this;
     }

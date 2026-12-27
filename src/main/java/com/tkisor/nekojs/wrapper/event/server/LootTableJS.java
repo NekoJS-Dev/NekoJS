@@ -58,7 +58,9 @@ public class LootTableJS {
     @Param(name = "pool", value = "complete pool JSON as a JS object or JSON string")
     @Return("this, for chaining")
     public LootTableJS addPool(Object pool) {
-        poolsArray().add(LootTableJS.toJsonObject(pool));
+        Value callback = callback(pool);
+        if (callback != null) return addPool(value -> callback.executeVoid(value));
+        poolsArray().add(pool instanceof LootPoolJS built ? built.toJson() : toJsonObject(pool));
         return this;
     }
 
@@ -67,6 +69,7 @@ public class LootTableJS {
     @Return("this, for chaining")
     public LootTableJS addPool(Consumer<LootPoolJS> consumer) {
         JsonObject pool = new JsonObject();
+        pool.add("entries", new JsonArray());
         consumer.accept(new LootPoolJS(pool));
         poolsArray().add(pool);
         return this;
@@ -85,18 +88,22 @@ public class LootTableJS {
         return json.getAsJsonArray("pools");
     }
 
-    /** Converts a JS or Java value (object, array, JSON string, or primitive) into a {@link JsonElement}. */
+    // Graal can select the Object overload for a guest function and wrap it in a map.
+    static Value callback(Object value) {
+        Value candidate = Value.asValue(value);
+        return candidate.canExecute() ? candidate : null;
+    }
+
+    /// Strings supplied at the top level are JSON documents. Nested strings are data.
     static JsonElement toJsonElement(Object value) {
-        if (value instanceof JsonElement element) {
-            return element;
-        }
-        if (value instanceof Value graalValue) {
-            return JsonObjectAdapter.convertValueToJson(graalValue);
-        }
         if (value instanceof String text) {
             return JsonParser.parseString(text);
         }
-        throw new IllegalArgumentException("[NEKO-5001] 无法转换为 JSON — could not convert value to JSON: " + value);
+        try {
+            return JsonObjectAdapter.convertHostValueToJson(value);
+        } catch (IllegalArgumentException failure) {
+            throw new IllegalArgumentException("[NEKO-5001] Could not convert loot value to JSON.", failure);
+        }
     }
 
     /** Converts a JS or Java value into a {@link JsonObject}, throwing if it is not a JSON object. */
