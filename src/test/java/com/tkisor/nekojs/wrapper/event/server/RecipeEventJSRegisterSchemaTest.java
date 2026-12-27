@@ -49,14 +49,13 @@ class RecipeEventJSRegisterSchemaTest {
 
     private IPluginRuntime previousRuntime;
 
-    private static final class EmptyPluginRuntime implements IPluginRuntime {
+    private record TestPluginRuntime(Map<String, RecipeNamespaceEntry> recipeNamespaces) implements IPluginRuntime {
         @Override public Map<String, Binding> bindings(ScriptType type) { return Map.of(); }
         @Override public Map<String, EventGroup> eventGroups() { return Map.of(); }
         @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
         @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
         @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public Map<String, String> nodeModules() { return Map.of(); }
-        @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
         @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
         @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}
@@ -73,7 +72,7 @@ class RecipeEventJSRegisterSchemaTest {
         Field field = NekoRuntimeAccess.class.getDeclaredField("runtime");
         field.setAccessible(true);
         previousRuntime = (IPluginRuntime) field.get(null);
-        NekoRuntimeAccess.set(new EmptyPluginRuntime());
+        NekoRuntimeAccess.set(new TestPluginRuntime(Map.of()));
         resetStorage();
     }
 
@@ -109,6 +108,30 @@ class RecipeEventJSRegisterSchemaTest {
         return failure instanceof PolyglotException polyglot && polyglot.isHostException()
                 ? polyglot.asHostException()
                 : failure;
+    }
+
+    public static final class PressHandler {
+        public String press() {
+            return "press-ok";
+        }
+    }
+
+    @Test
+    void describeTypeAgreesWithHasTypeForHandlersSchemasAndMissingTypes() {
+        var entry = RecipeNamespaceEntry.of("audit", ignored -> new PressHandler(), PressHandler.class);
+        NekoRuntimeAccess.set(new TestPluginRuntime(Map.of("audit", entry)));
+        var event = new RecipeEventJS(new HashMap<>(), null, RecipeTypeDefinitionStorage.nonScript());
+        try (Context ctx = jsContext(event)) {
+            ctx.eval("js", """
+                    event.registerSchema("audit:mixer", { fields: { amount: { kind: "int" } } });
+                    const r = event.recipes;
+                    """);
+            assertTrue(ctx.eval("js", "r.hasType('audit', 'press') && r.describeType('audit', 'press').exists").asBoolean());
+            assertEquals("audit:press", ctx.eval("js", "r.describeType('audit', 'press').type").asString());
+            assertEquals("press-ok", ctx.eval("js", "r.audit.press()").asString());
+            assertTrue(ctx.eval("js", "r.hasType('audit', 'mixer') && r.describeType('audit', 'mixer').exists").asBoolean());
+            assertFalse(ctx.eval("js", "r.hasType('audit', 'missing') || r.describeType('audit', 'missing').exists").asBoolean());
+        }
     }
 
     @Test
