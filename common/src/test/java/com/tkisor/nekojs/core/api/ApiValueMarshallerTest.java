@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.api;
 
 import com.tkisor.nekojs.api.data.NekoId;
+import com.tkisor.nekojs.api.error.ApiErrorCodes;
 import com.tkisor.nekojs.api.surface.ApiEnvironmentSnapshot;
 import com.tkisor.nekojs.api.surface.ApiParameter;
 import com.tkisor.nekojs.api.surface.ApiRuntimeView;
@@ -313,6 +314,30 @@ class ApiValueMarshallerTest {
 
             assertEquals(left, left.getMember("self"));
             assertNotEquals(left, right);
+        }
+    }
+
+    @Test
+    void onlyATieForBestScoreIsAmbiguousInAnySignatureOrder() {
+        var first = new ApiParameter("value", ApiTypeRef.primitive("string"), false, false);
+        var flag = new ApiParameter("flag", ApiTypeRef.primitive("boolean"), true, false);
+        var count = new ApiParameter("count", ApiTypeRef.primitive("number"), true, false);
+        var a = ApiSignature.function(List.of(first, flag), ApiTypeRef.voidType());
+        var b = ApiSignature.function(List.of(first, count), ApiTypeRef.voidType());
+        var c = ApiSignature.function(List.of(first), ApiTypeRef.voidType());
+        var id = ApiSymbolId.parse("member:test.pick");
+        try (var context = Context.newBuilder("js").build()) {
+            var text = context.asValue("hi");
+            for (var order : List.of(List.of(a, b, c), List.of(a, c, b), List.of(b, a, c),
+                    List.of(b, c, a), List.of(c, a, b), List.of(c, b, a))) {
+                var symbol = new ApiSymbol(id, order);
+                assertSame(c, marshaller.selectSignature(symbol, List.of(text)));
+                assertSame(a, marshaller.selectSignature(symbol, List.of(text, context.asValue(true))));
+                assertSame(b, marshaller.selectSignature(symbol, List.of(text, context.asValue(2))));
+            }
+            var tied = new ApiSymbol(id, List.of(a, b));
+            var error = assertThrows(ApiRuntimeException.class, () -> marshaller.selectSignature(tied, List.of(text)));
+            assertEquals(ApiErrorCodes.AMBIGUOUS_CALL, error.code());
         }
     }
 

@@ -1,10 +1,39 @@
 package com.tkisor.nekojs.core.api;
 
+import com.tkisor.nekojs.api.annotation.RemapByPrefix;
 import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BindingValueProxyTest {
+    @RemapByPrefix("ore$")
+    public interface Ore { String ore$mine(); }
+
+    @RemapByPrefix("tool$")
+    public interface Tool { String tool$pick(); }
+
+    public static final class OreFirst implements Ore, Tool {
+        @Override public String ore$mine() { return "mine"; }
+        @Override public String tool$pick() { return "pick"; }
+    }
+
+    public static final class ToolFirst implements Tool, Ore {
+        @Override public String ore$mine() { return "mine"; }
+        @Override public String tool$pick() { return "pick"; }
+    }
+
+    @Test
+    void overriddenMethodsUseTheMatchingInterfacePrefixRegardlessOfOrder() {
+        try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
+            for (Object value : new Object[]{new OreFirst(), new ToolFirst()}) {
+                context.getBindings("js").putMember("api",
+                        new BindingValueProxy(context.asValue(value), value.getClass(), false));
+                assertEquals("mine:pick", context.eval("js", "api.mine() + ':' + api.pick()").asString());
+                assertFalse(context.eval("js", "'ore$mine' in api || 'tool$pick' in api").asBoolean());
+            }
+        }
+    }
+
     public interface PublicView {
         String greet(String name);
         int getCount();

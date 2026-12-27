@@ -371,6 +371,41 @@ class NekoTypeScriptJsxRuntimeTest {
     }
 
     @Test
+    void emptyStoreSupportsReactiveReadsAndWritesOfDynamicKeys() throws Exception {
+        boot(new SandboxConfig(false, false, false, false, true, true, true, true,
+                SandboxConfig.PACK_SYNC_OFF, false, false));
+        write("store.tsx", """
+                import { UI } from 'nekojs/jsx-runtime';
+                const state = UI.createStore<Record<string, unknown>>({});
+                const previous = UI.createStore({x: 0});
+                const renders = [];
+                const host = {
+                    isOwnerThread: () => true, enqueue: () => false, supportsPrimitive: () => true,
+                    measureText: text => ({ width: text.length * 6, height: 9 }),
+                    reportDiagnostic() {}, layout() {},
+                    begin: () => ({
+                        create: () => ({}), update() {}, order() {}, remove() {}, commit() {}, rollback() {}
+                    })
+                };
+                const root = UI.createRoot(() => {
+                    renders.push(String(state.get('fresh')));
+                    return <row />;
+                }, host);
+                state.set('x', 12);
+                state.set('fresh', 7);
+                state.update('n', n => n === undefined ? 1 : 0);
+                previous.set('x', 12);
+                export const proof = [state.get('x'), previous.get('x'), state.snapshot().n, renders.join(',')];
+                root.close();
+                """);
+        Value result = asValue(host.loadEntry("./server_scripts/src/store.tsx")).getMember("proof");
+        assertEquals(12, result.getArrayElement(0).asInt());
+        assertEquals(12, result.getArrayElement(1).asInt());
+        assertEquals(1, result.getArrayElement(2).asInt());
+        assertEquals("undefined,7", result.getArrayElement(3).asString());
+    }
+
+    @Test
     void automaticRuntimeCommitsOptionalAndNestedChildrenInOrder() throws Exception {
         boot(new SandboxConfig(false, false, false, false, true, true, true, true,
                 SandboxConfig.PACK_SYNC_OFF, false, false));

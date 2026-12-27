@@ -1,6 +1,5 @@
 package com.tkisor.nekojs.api.surface;
 
-import java.util.Comparator;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -22,11 +21,17 @@ import java.util.regex.Pattern;
 public record ApiVersion(int major, int minor, int patch, String prerelease, String build)
         implements Comparable<ApiVersion> {
 
-    /** Rejects negative version components. {@link #parse(String)} never produces one, but direct
-     * construction can. */
+    /// Rejects negative version components and leading zeros in numeric prerelease identifiers.
     public ApiVersion {
         if (major < 0 || minor < 0 || patch < 0) {
             throw new IllegalArgumentException("negative version component: " + major + "." + minor + "." + patch);
+        }
+        if (prerelease != null) {
+            for (String identifier : prerelease.split("\\.")) {
+                if (identifier.length() > 1 && identifier.charAt(0) == '0' && isNumeric(identifier)) {
+                    throw new IllegalArgumentException("invalid numeric prerelease identifier: " + identifier);
+                }
+            }
         }
     }
 
@@ -74,7 +79,9 @@ public record ApiVersion(int major, int minor, int patch, String prerelease, Str
             boolean aNum = isNumeric(aParts[i]);
             boolean bNum = isNumeric(bParts[i]);
             if (aNum && bNum) {
-                int c = Long.compare(Long.parseLong(aParts[i]), Long.parseLong(bParts[i]));
+                // Numeric identifiers have no leading zeros or fixed maximum width.
+                int c = Integer.compare(aParts[i].length(), bParts[i].length());
+                if (c == 0) c = aParts[i].compareTo(bParts[i]);
                 if (c != 0) return c;
             } else if (aNum) {
                 return -1; // numeric < alphanumeric

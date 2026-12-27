@@ -60,19 +60,24 @@ public final class ApiValueMarshaller {
 
         ApiSignature selected = null;
         int selectedScore = -1;
+        boolean ambiguous = false;
         for (ApiSignature signature : symbol.signatures()) {
             int score = signatureScore(signature, rawArgs);
             if (score > selectedScore) {
                 selected = signature;
                 selectedScore = score;
+                ambiguous = false;
             } else if (score >= 0 && score == selectedScore) {
-                throw new ApiRuntimeException(
-                        ApiErrorCodes.AMBIGUOUS_CALL,
-                        "Multiple signatures match " + symbol.id(),
-                        symbol.id().value(), null, null, null, null);
+                ambiguous = true;
             }
         }
 
+        if (ambiguous) {
+            throw new ApiRuntimeException(
+                    ApiErrorCodes.AMBIGUOUS_CALL,
+                    "Multiple signatures match " + symbol.id(),
+                    symbol.id().value(), null, null, null, null);
+        }
         if (selected != null) {
             return selected;
         }

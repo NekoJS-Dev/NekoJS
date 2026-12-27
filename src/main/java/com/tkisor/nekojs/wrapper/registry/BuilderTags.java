@@ -1,6 +1,7 @@
 //~ mc_legacy_api
 package com.tkisor.nekojs.wrapper.registry;
 
+import com.tkisor.nekojs.api.annotation.HideFromJS;
 import net.minecraft.core.Registry;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -9,6 +10,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 
 /**
  * Pending tag set for registering builders ({@code .tag(...)}).
@@ -36,6 +38,26 @@ public final class BuilderTags {
     }
 
     private static final Set<PendingTag> PENDING = new LinkedHashSet<>();
+    private static final ThreadLocal<Set<PendingTag>> STAGED = new ThreadLocal<>();
+
+    /// Publish tags only after the definition has been accepted. A nested registration
+    /// owns its own tags and can succeed even if its caller subsequently fails.
+    @HideFromJS
+    public static <T> T collectRegistration(Supplier<T> registration) {
+        Set<PendingTag> parent = STAGED.get();
+        Set<PendingTag> staged = new LinkedHashSet<>();
+        STAGED.set(staged);
+        try {
+            T result = registration.get();
+            synchronized (PENDING) {
+                PENDING.addAll(staged);
+            }
+            return result;
+        } finally {
+            if (parent == null) STAGED.remove();
+            else STAGED.set(parent);
+        }
+    }
 
     /**
      * Records a pending tag. A duplicate triple is recorded once (a builder calling {@code .tag(...)} twice has no
@@ -46,8 +68,14 @@ public final class BuilderTags {
         if (registryKey == null || tagId == null || targetId == null) {
             return;
         }
-        synchronized (BuilderTags.PENDING) {
-            PENDING.add(new PendingTag(registryKey, tagId, targetId));
+        var tag = new PendingTag(registryKey, tagId, targetId);
+        Set<PendingTag> staged = STAGED.get();
+        if (staged != null) {
+            staged.add(tag);
+            return;
+        }
+        synchronized (PENDING) {
+            PENDING.add(tag);
         }
     }
 

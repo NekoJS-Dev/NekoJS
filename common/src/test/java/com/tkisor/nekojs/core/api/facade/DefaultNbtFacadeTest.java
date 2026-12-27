@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.api.facade;
 
 import com.tkisor.nekojs.api.data.NbtValue;
+import com.tkisor.nekojs.api.error.ApiErrorCodes;
 import com.tkisor.nekojs.api.error.ApiInvocationException;
 import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DefaultNbtFacadeTest {
     private final DefaultNbtFacade nbt = new DefaultNbtFacade(
@@ -75,6 +77,48 @@ class DefaultNbtFacadeTest {
         assertEquals(NbtValue.Kind.LONG, compound.values().get("l").kind());
         assertEquals(NbtValue.Kind.FLOAT, compound.values().get("f").kind());
         assertEquals(NbtValue.Kind.DOUBLE, compound.values().get("d").kind());
+    }
+
+    @Test
+    void parseValidatesIntegerSuffixesBeforeNarrowing() {
+        assertEquals("{a:-128b,b:127b,c:-32768s,d:32767s}",
+                nbt.toSnbt(nbt.parse("{a:-128b,b:+127B,c:-32768S,d:32767s}")));
+        assertEquals("[B;-128B,127B]", nbt.toSnbt(nbt.parse("[B;-128,127b]")));
+        for (String invalid : List.of("128b", "-129B", "32768s", "-32769S",
+                "999999999999999999999b", "[B;128]", "[B;256b]", "[B;-129B]", "[I;32768s]")) {
+            var error = assertThrows(ApiInvocationException.class, () -> nbt.parse("{x:" + invalid + "}"), invalid);
+            assertEquals(ApiErrorCodes.INVALID_NBT, error.code());
+            assertTrue(error.getMessage().contains("out of range"), error.getMessage());
+        }
+        assertEquals(NbtValue.string("herb"), nbt.parse("herb"));
+    }
+
+    @Test
+    void parseRejectsUnsupportedLongArraysWithoutConvertingThemToLists() {
+        for (String input : List.of("[L;]", "[L;1L]", "[L;1L,2L]", "[ l ; 1 ]")) {
+            var error = assertThrows(ApiInvocationException.class, () -> nbt.parse(input), input);
+            assertEquals(ApiErrorCodes.INVALID_NBT, error.code());
+            assertTrue(error.getMessage().contains("long array"), error.getMessage());
+        }
+        assertEquals("[I;1]", nbt.toSnbt(nbt.parse("[I;1]")));
+        assertEquals("[1l,2l]", nbt.toSnbt(nbt.parse("[1L,2L]")));
+    }
+
+    @Test
+    void parseDistinguishesEmptyQuotedKeysFromMissingKeys() {
+        var value = nbt.fromObject(Map.of("", 1, "outer", Map.of("", 2)));
+        assertEquals(value, nbt.parse(nbt.toSnbt(value)));
+        assertEquals("{\"\":1}", nbt.toSnbt(nbt.parse("{'':1}")));
+        assertThrows(ApiInvocationException.class, () -> nbt.parse("{:1}"));
+    }
+
+    @Test
+    void parsePreservesQuotedNulAndRejectsNulOutsideStrings() {
+        var value = nbt.fromObject(Map.of("a\0b", "x\0y"));
+        assertEquals(value, nbt.parse(nbt.toSnbt(value)));
+        for (String input : List.of("{}\0", "{}\0x", "1\0x", "{a\0b:1}", "{s:\"\0")) {
+            assertThrows(ApiInvocationException.class, () -> nbt.parse(input), input);
+        }
     }
 
     @Test

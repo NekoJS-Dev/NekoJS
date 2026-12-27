@@ -3,6 +3,8 @@ package com.tkisor.nekojs.api.ui;
 import graal.graalvm.polyglot.Value;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -243,6 +245,31 @@ public final class InspectorSnapshots {
                 readNodes(require(node, "children")));
     }
 
+    static Map<String, Object> freezeStyle(Map<String, Object> style) {
+        return freezeMap(style, Collections.newSetFromMap(new IdentityHashMap<>()));
+    }
+
+    private static Map<String, Object> freezeMap(Map<?, ?> map, Set<Object> ancestors) {
+        if (!ancestors.add(map)) throw malformed("cyclic style map");
+        Map<String, Object> result = new LinkedHashMap<>();
+        map.forEach((key, item) -> result.put(String.valueOf(key), freezeValue(item, ancestors)));
+        ancestors.remove(map);
+        return Collections.unmodifiableMap(result);
+    }
+
+    private static Object freezeValue(Object value, Set<Object> ancestors) {
+        if (value instanceof Value guest) value = new GuestReader(guest).plain();
+        if (value instanceof Map<?, ?> map) return freezeMap(map, ancestors);
+        if (value instanceof List<?> list) {
+            if (!ancestors.add(list)) throw malformed("cyclic style list");
+            List<Object> result = new ArrayList<>(list.size());
+            for (Object item : list) result.add(freezeValue(item, ancestors));
+            ancestors.remove(list);
+            return Collections.unmodifiableList(result);
+        }
+        return value;
+    }
+
     private static InspectorNode.Rect readRect(Reader node, String name) {
         Reader rect = require(node, name);
         return new InspectorNode.Rect(
@@ -377,9 +404,9 @@ public final class InspectorSnapshots {
         @Override public boolean isNumber() { return value instanceof Number; }
         @Override public double asDouble() { return ((Number) value).doubleValue(); }
         @Override public boolean hasMember(String name) { return value instanceof Map<?, ?> map && map.containsKey(name); }
-        @Override public Reader member(String name) { return new HostReader(((Map<?, ?>) value).get(name)); }
+        @Override public Reader member(String name) { return Reader.of(((Map<?, ?>) value).get(name)); }
         @Override public long arraySize() { return ((List<?>) value).size(); }
-        @Override public Reader element(long index) { return new HostReader(((List<?>) value).get((int) index)); }
+        @Override public Reader element(long index) { return Reader.of(((List<?>) value).get((int) index)); }
 
         @Override public Map<String, Object> plainMap() {
             if (!isObject()) throw malformed("expected an object");

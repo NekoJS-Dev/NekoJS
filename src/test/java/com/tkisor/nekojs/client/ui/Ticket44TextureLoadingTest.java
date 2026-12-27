@@ -1,7 +1,11 @@
 package com.tkisor.nekojs.client.ui;
 
+import com.tkisor.nekojs.api.ui.FontAdapter;
+import com.tkisor.nekojs.api.ui.ResourceStatus;
+import com.tkisor.nekojs.api.ui.TextLayouter;
 import com.tkisor.nekojs.api.ui.UiDiagnostic;
 import com.tkisor.nekojs.api.ui.UiErrorCodes;
+import net.minecraft.client.gui.font.FontOption;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.resources.Resource;
@@ -13,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -301,6 +306,45 @@ class Ticket44TextureLoadingTest {
             assertEquals("demo:font/custom.json", resolver.resolveFont("demo:custom").resolvedPath());
             assertEquals("demo:textures/gui/panel.png", MinecraftUiResourceResolver.textureLocation(
                     UiResourceId.parse("demo:textures/gui/panel.png").orElseThrow()).toString());
+        }
+    }
+
+    @Test
+    void fontOptionsInvalidateProviderStatusAndMeasurementsWithoutRetiringTextures() throws Exception {
+        for (var filter : Map.of(FontOption.UNIFORM, "uniform", FontOption.JAPANESE_VARIANTS, "jp").entrySet()) {
+            var options = EnumSet.noneOf(FontOption.class);
+            var resources = new MemoryResources();
+            resources.add("demo:font/conditional.json", """
+                    {"providers":[{"type":"reference","id":"demo:missing","filter":{"%s":true}}]}
+                    """.formatted(filter.getValue()).getBytes(StandardCharsets.UTF_8));
+            resources.add("demo:textures/gui/panel.png", pngHeader(32, 16));
+            var backend = new RecordingBackend();
+            var cache = new UiTextLayoutCache();
+            var font = new FontAdapter() {
+                @Override public int stringWidth(String text) { return text.length() * (options.isEmpty() ? 4 : 7); }
+                @Override public int lineHeight() { return 9; }
+                @Override public int ascent() { return 7; }
+            };
+            try (var resolver = new MinecraftUiResourceResolver(resources, backend, () -> 1, () -> options)) {
+                String id = "demo:conditional";
+                var texture = resolver.texture("demo:gui/panel");
+                assertEquals(ResourceStatus.State.RESOLVED, resolver.resolveFont(id).state());
+                long revision = resolver.textLayoutRevision();
+                assertEquals(16, cache.layout(font, id, "text", 9, 100, false, TextLayouter.Truncation.OFF, revision).width());
+                options.add(filter.getKey());
+                assertEquals(ResourceStatus.State.INVALID, resolver.resolveFont(id).state());
+                assertEquals(revision + 1, resolver.textLayoutRevision());
+                assertEquals(28, cache.layout(font, id, "text", 9, 100, false, TextLayouter.Truncation.OFF,
+                        resolver.textLayoutRevision()).width());
+                assertFalse(resolver.refresh());
+                options.clear();
+                assertTrue(resolver.refresh());
+                assertEquals(ResourceStatus.State.RESOLVED, resolver.resolveFont(id).state());
+                resolver.commitPrepared();
+                assertSame(texture, resolver.texture("demo:gui/panel"));
+                assertTrue(backend.released.isEmpty());
+                assertEquals(1, backend.uploads);
+            }
         }
     }
 

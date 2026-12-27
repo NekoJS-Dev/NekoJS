@@ -7,8 +7,8 @@ public final class DashboardScroll {
         return (int) Math.min(requested, Math.max(0, contentHeight - viewportHeight));
     }
     public void move(double delta, int contentHeight, int viewportHeight) {
-        requested = Math.max(0, Math.min(Math.max(0, contentHeight - viewportHeight),
-                offset(contentHeight, viewportHeight) + delta));
+        int maximum = Math.max(0, contentHeight - viewportHeight);
+        requested = Math.clamp(Math.min(requested, maximum) + delta, 0, maximum);
     }
     public void to(double offset) { requested = Math.max(0, offset); }
 }

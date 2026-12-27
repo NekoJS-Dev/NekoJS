@@ -723,8 +723,18 @@ ServerEvents.started(event => {
 |---|---|
 | `Performance.now()` | 当前时间戳，单位毫秒，带小数 |
 | `Performance.time(fn)` | 运行一次 `fn`，返回耗时（毫秒） |
-| `Performance.bench(fn, runs)` | 运行 `runs` 次，返回 `{ runs, total, mean, min, max }` |
+| `Performance.bench(fn, runs)` | 先调用一次 `fn` 预热，再计时运行 `runs` 次，返回 `{ runs, total, mean, min, max }` |
 | `Performance.start(label)` | 开始一个计时器 |
+
+预热也会产生副作用。例如，计时 3 次实际会调用函数 4 次。当 `runs <= 0` 时，`bench` 跳过预热和计时，不调用函数，返回的统计值均为 0。
+
+```javascript
+let calls = 0
+const stats = Performance.bench(() => calls++, 3)
+console.info([calls, stats.runs]) // [4, 3]
+Performance.bench(() => calls++, 0)
+console.info(calls) // 4
+```
 
 计时器的 `mark(label)` 记录一个阶段，`end()` 停止计时，`report()` 返回各阶段耗时。`mark` 和 `end` 会返回新的计时器，要把结果重新赋值：
 

@@ -1877,11 +1877,11 @@
     probe.remove();
 
     renderBadges();
-    if (!keepSelection || !boxes.has(state.selected)) state.selected = null;
-    matches = null;
-    document.getElementById('search').value = '';
-    document.getElementById('searchCount').textContent = '';
-    applyView();
+    if (state.selected && (!keepSelection || !boxes.has(state.selected))) {
+      state.selected = null;
+      setHash(null);
+    }
+    clearSearch();
     renderPanel();
     fit();
   }
@@ -1894,12 +1894,10 @@
     var cur = superId;
     while (cur) { stack.unshift(cur); cur = PARENT_OF.get(cur); }
     state.scopeStack = stack;
-    state.selected = null;
     renderScope(false);
   }
   function jumpStack(depth) {
     state.scopeStack = state.scopeStack.slice(0, depth);
-    state.selected = null;
     renderScope(false);
   }
 
@@ -2379,8 +2377,9 @@
     var cand = [];
     edgeEls.forEach(function (r) {
       if (!r.meta) return;
-      if (dir > 0 && r.meta.from === id && navigable(r.meta.to)) cand.push(r.meta.to);
-      if (dir < 0 && r.meta.to === id && navigable(r.meta.from)) cand.push(r.meta.from);
+      var both = r.meta.kind === 'bidirectional';
+      if ((dir > 0 || both) && r.meta.from === id && navigable(r.meta.to)) cand.push(r.meta.to);
+      if ((dir < 0 || both) && r.meta.to === id && navigable(r.meta.from)) cand.push(r.meta.from);
     });
     cand.sort(function (a, b) { return boxes.get(a).y - boxes.get(b).y || boxes.get(a).x - boxes.get(b).x; });
     if (cand.length) select(cand[0], { center: true });

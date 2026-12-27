@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.wrapper.registry.gen;
 //~ mc_legacy_api
 
+import com.tkisor.nekojs.wrapper.registry.BuilderTags;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import graal.graalvm.polyglot.proxy.ProxyObject;
@@ -72,22 +73,26 @@ public final class RegistryEventJS implements ProxyObject {
             throw new IllegalArgumentException("[NEKO-4075] Expected create(id, callback) or create(id, typeName, callback)");
         }
         Identifier id = parseId(args[0], "create");
-        String typeName = null;
+        String typeName;
         if (args.length == 3) {
             if (!args[1].isString()) {
                 throw new IllegalArgumentException("[NEKO-4075] create expects a string type name");
             }
             typeName = args[1].asString();
+        } else {
+            typeName = null;
         }
         Value callback = args[args.length - 1];
         if (!callback.canExecute()) {
             throw new IllegalArgumentException("[NEKO-4075] create expects a builder callback as the last argument");
         }
-        RegistryObjectBuilder<?> builder = factory(typeName).apply(id);
-        // Pass only the script surface to configuration. Staging freezes the definition after it succeeds.
-        callback.executeVoid(BuilderSurface.of(builder));
-        repository.add(registry, builder, typeName == null ? "<default>" : typeName, "create:" + registryName());
-        return BuilderSurface.of(builder);
+        return BuilderTags.collectRegistration(() -> {
+            RegistryObjectBuilder<?> builder = factory(typeName).apply(id);
+            BuilderSurface surface = BuilderSurface.of(builder);
+            callback.executeVoid(surface);
+            repository.add(registry, builder, typeName == null ? "<default>" : typeName, "create:" + registryName());
+            return surface;
+        });
     }
 
     private Object createCustomEntry(Value... args) {

@@ -27,6 +27,42 @@ class DashboardViewTest {
     }
     private Capture paint(DashboardView v) { var c=new Capture();v.paint(c,-1,-1);return c; }
 
+    @Test void smallWheelStepsAccumulateBothWaysAndRespectReflow() {
+        for (double step : new double[]{0.25, -0.25, 1, -1}) {
+            var scroll = new DashboardScroll();
+            scroll.to(10);
+            for (int i = 0; i < 8; i++) scroll.move(step, 100, 20);
+            assertEquals((int) (10 + 8 * step), scroll.offset(100, 20));
+        }
+        var scroll = new DashboardScroll();
+        scroll.to(30.75);
+        assertEquals(20, scroll.offset(40, 20));
+        scroll.move(0.25, 100, 20);
+        assertEquals(31, scroll.offset(100, 20));
+        scroll.move(-1, 40, 20);
+        assertEquals(19, scroll.offset(40, 20));
+    }
+    @Test void fractionalScrollRoundTripsInListDetailsAndDialog() {
+        var model = new ErrorDashboardModel();
+        var errors = new ArrayList<ErrorSummaryDTO>();
+        for (int i = 0; i < 20; i++) errors.add(error(i, "raw ".repeat(1000)));
+        model.update(errors);
+        var v = view(model, 427, 240);
+        checkFractionalScroll(v, v.layout().list());
+        checkFractionalScroll(v, v.layout().details());
+        v.dialog("Title", "long message ".repeat(500));
+        checkFractionalScroll(v, v.layout().details());
+    }
+    private void checkFractionalScroll(DashboardView v, DashboardLayout.Rect area) {
+        int x = area.x() + 5, y = area.y() + 5;
+        v.scroll(x, y, 10);
+        var before = paint(v).draws;
+        for (int i = 0; i < 8; i++) v.scroll(x, y, 0.25);
+        assertNotEquals(before, paint(v).draws);
+        for (int i = 0; i < 8; i++) v.scroll(x, y, -0.25);
+        assertEquals(before, paint(v).draws);
+    }
+
     @Test void collapseResizeAndRefreshRetainSearchSelectionAndFolds() {
         var model=new ErrorDashboardModel();String raw="RAW_SENTINEL\n    at STACK_SENTINEL";
         model.update(List.of(error(0,raw),error(1,"other")));

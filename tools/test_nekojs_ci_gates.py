@@ -315,14 +315,40 @@ class WorkflowShellTest(unittest.TestCase):
                 ("process failure", "", markers, 17, 17),
             ]:
                 with self.subTest(label=label):
-                    nested.write_text(log, encoding="utf-8", newline="\n")
                     stub = root / "gradlew"
-                    stub.write_text(f"#!/usr/bin/env bash\nprintf '%s' '{console}'\nexit {status}\n",
+                    stub.write_text(f"#!/usr/bin/env bash\nprintf '%s' '{console}'\n"
+                                    f"printf '%s' '{log}' > '{nested.relative_to(root).as_posix()}'\nexit {status}\n",
                                     encoding="utf-8", newline="\n")
                     stub.chmod(0o755)
                     result = subprocess.run([self.bash, "--noprofile", "--norc", script.as_posix(), node], cwd=root,
                                             capture_output=True, text=True, timeout=30)
                     self.assertEqual(expected, result.returncode, result.stderr + result.stdout)
+
+    def test_smoke_ignores_old_rotated_and_appended_log_evidence(self):
+        script = Path(__file__).with_name("fabric-runtime-smoke.sh").resolve()
+        node = "26.4.0-fabric"
+        markers = "".join("FABRIC-CI-SMOKE: " + label + "\n" for label in [
+            "startup bindings ok", "recipe input filters ok", "recipe JSON schema ok", "server started",
+            "NBT binary round-trip ok", "spawnLightning ok, bolt=true", "shutdown requested"])
+        fault = "Critical injection failed\n"
+        for historical, current, expected in [(markers, "", 1), (fault, markers, 0), (markers, fault, 1)]:
+            with self.subTest(expected=expected, current=current), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                logs = root / "versions" / node / "run-server/logs/nekojs"
+                (logs / "old").mkdir(parents=True)
+                for name in ("old/previous.log", "static.log", "append.log", "rotate.log"):
+                    (logs / name).write_text(historical, encoding="utf-8", newline="\n")
+                stub = root / "gradlew"
+                stub.write_text("#!/usr/bin/env bash\nset -e\n"
+                                f"cd '{logs.relative_to(root).as_posix()}'\n"
+                                "mv rotate.log old/rotate.log\n"
+                                f"printf 'new line\\n%s' '{current}' >> append.log\n",
+                                encoding="utf-8", newline="\n")
+                stub.chmod(0o755)
+                result = subprocess.run([self.bash, "--noprofile", "--norc", script.as_posix(), node],
+                                        cwd=root, capture_output=True, text=True, timeout=30)
+                self.assertEqual(expected, result.returncode, result.stderr + result.stdout)
+                self.assertEqual(historical, (logs / "old/rotate.log").read_text(encoding="utf-8"))
 
     def test_smoke_timeout_is_a_failure(self):
         script = Path(__file__).with_name("fabric-runtime-smoke.sh").resolve()
