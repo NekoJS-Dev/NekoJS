@@ -8,8 +8,8 @@ import com.tkisor.nekojs.resource.RecipeSourceReader;
 import com.mojang.serialization.JsonOps;
 //? if >=26.3 {
 /*import com.mojang.serialization.Lifecycle;
-import com.tkisor.nekojs.resource.RecipeTypeDefinitionResources;
 *///?}
+import com.tkisor.nekojs.resource.RecipeTypeDefinitionResources;
 import com.tkisor.nekojs.NekoJS;
 //? if fabric {
 /*import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
@@ -79,10 +79,9 @@ import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
 
 /** Mixin hooking {@code RecipeManager} reload to apply NekoJS recipe additions, removals, and edits. */
 @Mixin(RecipeManager.class)
+public abstract class RecipeManagerMixin implements IRecipeManagerExtension, CandidateRecipeReplay, RecipeTypeDefinitionResources.RecipeSourceCache {
 //? if >=26.3 {
-/*public abstract class RecipeManagerMixin implements IRecipeManagerExtension, CandidateRecipeReplay, RecipeTypeDefinitionResources.RecipeSourceCache {
-
-    @Mutable @Final @Shadow private RecipeMap recipes;
+/*    @Mutable @Final @Shadow private RecipeMap recipes;
     @Mutable @Final @Shadow private Collection<RecipeHolder<?>> learnableRecipes;
     @Unique private HolderLookup.Provider nekojs$registries;
 
@@ -113,8 +112,6 @@ import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
         return RecipeMap.create(registry);
     }
 *///?} else {
-public abstract class RecipeManagerMixin implements IRecipeManagerExtension, CandidateRecipeReplay {
-
     @Final @Shadow private HolderLookup.Provider registries;
     @Shadow private RecipeMap recipes;
 
@@ -178,6 +175,12 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
     @Unique
     private boolean nekojs$sourceJsonsValid = true;
 
+    @Unique
+    @Override
+    @HideFromJS
+    public void nekojs$publishJsonTypes() {
+        if (this.nekojs$sourceJsonsValid) RecipeTypeDefinitionResources.publishJsonTypes(this.nekojs$baseJsons.values());
+    }
 
 //? if >=26.3 {
 /*    @Unique

@@ -37,10 +37,7 @@ public class RecipeSchemaBinding {
         return all;
     }
 
-    /**
-     * JSON catalog: the types declared in mod jar recipe JSON. There is no schema field, so
-     * this list is for lookup only.
-     */
+    /// Lists the serializer paths found for this namespace in the current server packs' recipe JSON.
     public List<String> jsonTypes(String namespace) {
         return new ArrayList<>(RecipeJsonTypeCatalog.types(namespace));
     }

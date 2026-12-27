@@ -22,6 +22,7 @@ import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
 import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
 import com.tkisor.nekojs.api.recipe.IRecipeManagerExtension;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.resource.RecipeTypeDefinitionResources;
 import com.tkisor.nekojs.stage.CandidateRecipeReplay;
 import com.tkisor.nekojs.stage.StageDomainOwner;
 import com.tkisor.nekojs.wrapper.event.server.RecipeEventJS;
@@ -53,7 +54,7 @@ import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
 
 /** Mixin into {@link RecipeManager} that caches raw recipe JSON and applies script recipe modifications on reload. */
 @Mixin(RecipeManager.class)
-public abstract class RecipeManagerMixin extends ContextAwareReloadListener implements IRecipeManagerExtension, CandidateRecipeReplay {
+public abstract class RecipeManagerMixin extends ContextAwareReloadListener implements IRecipeManagerExtension, CandidateRecipeReplay, RecipeTypeDefinitionResources.RecipeSourceCache {
 
     @Final @Shadow private HolderLookup.Provider registries;
     @Shadow private Map<ResourceLocation, RecipeHolder<?>> byName;
@@ -106,6 +107,13 @@ public abstract class RecipeManagerMixin extends ContextAwareReloadListener impl
     private void nekojs$cacheRawJsons(Map<ResourceLocation, JsonElement> jsons, ResourceManager manager, ProfilerFiller profiler, CallbackInfo ci) {
         // Capture native decisions while NeoForge still supplies this reload's condition context.
         this.nekojs$sources.capture(jsons, this.byName.keySet(), makeConditionalOps());
+    }
+
+    @Unique
+    @Override
+    @HideFromJS
+    public void nekojs$publishJsonTypes() {
+        RecipeTypeDefinitionResources.publishJsonTypes(this.nekojs$sources.recipes().values());
     }
 
     @Unique

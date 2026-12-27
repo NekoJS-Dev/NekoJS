@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.resource;
 
 import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.api.recipe.RecipeJsonTypeCatalog;
 import com.tkisor.nekojs.core.pack.PackDependencyPlan;
 import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackResourceState;
@@ -91,6 +92,7 @@ public final class ScriptPackDataManager {
 
     public static synchronized void reset() {
         RESOURCE_STATE.reset();
+        RecipeJsonTypeCatalog.setCatalog(null);
     }
 
     /**
