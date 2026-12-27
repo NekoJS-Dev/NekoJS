@@ -64,7 +64,13 @@ public final class NekoNodeFS {
     public synchronized void writeFile(String path, String data, String encoding, boolean append, boolean exclusive) throws IOException {
         Path target = resolveWrite(path);
         createParentDirectories(target);
-        Files.write(target, NekoNodeBuffer.encode(data, encoding), openOptions(append, exclusive));
+        OpenOption[] options = openOptions(append, exclusive);
+        if (NekoNodeBuffer.isBinaryEncoding(encoding)) {
+            Files.write(target, NekoNodeBuffer.encode(data, encoding), options);
+        } else {
+            // Keep the charset writer's error reporting for malformed or unmappable text.
+            Files.writeString(target, data == null ? "" : data, NekoNodeBuffer.charset(encoding), options);
+        }
     }
 
     public synchronized void writeFileBuffer(String path, NekoNodeBuffer data, boolean append, boolean exclusive) throws IOException {

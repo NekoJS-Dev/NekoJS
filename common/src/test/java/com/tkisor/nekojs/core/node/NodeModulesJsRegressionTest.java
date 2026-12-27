@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.node;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -16,6 +17,8 @@ import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -33,8 +36,8 @@ class NodeModulesJsRegressionTest {
     }
 
     private static final class Installed implements AutoCloseable {
-        final Context context = Context.newBuilder("js").allowAllAccess(true).build();
-        final NekoNodeRuntime runtime = install(context);
+        final Context context;
+        final NekoNodeRuntime runtime;
         final List<String> failures = new ArrayList<>();
         final List<String> marks = new ArrayList<>();
 
@@ -53,6 +56,24 @@ class NodeModulesJsRegressionTest {
         }
 
         Installed() {
+            this(false);
+        }
+
+        Installed(boolean sandboxInterop) {
+            Context.Builder builder = Context.newBuilder("js");
+            if (sandboxInterop) {
+                builder.allowExperimentalOptions(true)
+                        .allowHostAccess(new NekoSharedHostAccess(List.of()).get())
+                        .option("js.foreign-object-prototype", "true")
+                        .option("js.nashorn-compat", "true")
+                        .option("js.ecmascript-version", "latest")
+                        .option("js.strict", "true")
+                        .option("js.v8-compat", "true");
+            } else {
+                builder.allowAllAccess(true);
+            }
+            context = builder.build();
+            runtime = install(context);
             context.getBindings("js").putMember("__out", failures);
             context.getBindings("js").putMember("__marks", marks);
         }
@@ -154,6 +175,9 @@ class NodeModulesJsRegressionTest {
                     a.set('self', a)
                     b.set('self', b)
                     strict.deepEqual(a, b)
+                    const embedded = new Map([['self', b]])
+                    check(fails(() => strict.deepEqual(a, embedded)), 'different cycle depths')
+                    check(fails(() => strict.deepEqual(embedded, a)), 'symmetric cycle comparison')
                     const ex = new RangeError('wrong')
                     const throwing = () => { throw ex }
                     assert.throws(throwing, error => error === ex)
@@ -288,16 +312,17 @@ class NodeModulesJsRegressionTest {
         }
     }
 
-    @Test
-    void binaryOperationsPreserveBytesViewsAndCopies() throws InterruptedException {
-        try (Installed installed = new Installed()) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void binaryOperationsPreserveBytesViewsAndCopies(boolean sandboxInterop) throws InterruptedException {
+        try (Installed installed = new Installed(sandboxInterop)) {
             installed.checkAsync("""
                     const { Buffer, Blob } = req('node:buffer')
                     const low = Buffer.from([0x7f]), high = Buffer.from([0x80]), last = Buffer.from([0xff])
                     check(Buffer.compare(high, low) === 1 && low.compare(high) === -1, 'unsigned compare')
                     check(last.compare(low) === 1 && last.compare(last) === 0, 'normalized comparison')
                     for (const [text, encoding, size] of [['cafebabe', 'hex', 4], ['YWJj', 'base64', 3],
-                            ['--8', 'base64url', 2], ['日', 'utf8', 3]]) {
+                            ['--8', 'base64url', 2], ['\u65e5', 'utf8', 3]]) {
                       check(Buffer.byteLength(text, encoding) === size && Buffer.from(text, encoding).length === size, encoding)
                     }
                     const original = Buffer.from([5, 6, 7])
@@ -318,14 +343,16 @@ class NodeModulesJsRegressionTest {
                     saved[0] = 33
                     check(new Uint8Array(await blob.arrayBuffer())[0] === 16, 'independent arrayBuffer results')
                     check(await new Blob(['éA']).slice(2, 3).text() === 'A', 'byte slice')
-                    check(new Uint8Array(await new Blob([blob, view]).arrayBuffer()).join() === '16,255,44', 'nested blob')
+                    const nested = new Uint8Array(await new Blob([blob, view]).arrayBuffer())
+                    check(nested.length === 3 && nested[0] === 16 && nested[1] === 255 && nested[2] === 44, 'nested blob')
                     """);
         }
     }
 
-    @Test
-    void fsPreservesBinaryDataAndReportsEachResultOnce() throws InterruptedException {
-        try (Installed installed = new Installed()) {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fsPreservesBinaryDataAndReportsEachResultOnce(boolean sandboxInterop) throws InterruptedException {
+        try (Installed installed = new Installed(sandboxInterop)) {
             installed.checkAsync("""
                     const fs = req('node:fs')
                     const dir = 'nekojs/node-fs-binary-' + Date.now(), file = dir + '/data'

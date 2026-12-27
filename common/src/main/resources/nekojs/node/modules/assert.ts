@@ -96,11 +96,11 @@
   }
 
   function deepStrictEqual(actual: unknown, expected: unknown, message?: string): void {
-    if (!isDeepStrictEqualValues(actual, expected, new WeakMap())) fail(actual, expected, message, 'deepStrictEqual')
+    if (!isDeepStrictEqualValues(actual, expected, activePairs())) fail(actual, expected, message, 'deepStrictEqual')
   }
 
   function notDeepStrictEqual(actual: unknown, expected: unknown, message?: string): void {
-    if (isDeepStrictEqualValues(actual, expected, new WeakMap())) fail(actual, expected, message, 'notDeepStrictEqual')
+    if (isDeepStrictEqualValues(actual, expected, activePairs())) fail(actual, expected, message, 'notDeepStrictEqual')
   }
 
   function notDeepEqual(actual: unknown, expected: unknown, message?: string): void {
@@ -126,8 +126,12 @@
     return !!counterparts && counterparts.indexOf(b) >= 0
   }
 
-  type NekoActivePairs = WeakMap<object, object>
+  interface NekoActivePairs { left: WeakMap<object, object>; right: WeakMap<object, object> }
   type NekoCollection = Map<unknown, unknown> | Set<unknown>
+
+  function activePairs(): NekoActivePairs {
+    return { left: new WeakMap(), right: new WeakMap() }
+  }
 
   function equalCollection(a: NekoCollection, b: NekoCollection, seen: NekoActivePairs): boolean {
     if (a.size !== b.size) return false
@@ -154,13 +158,15 @@
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
     if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false
     if (Array.isArray(a) !== Array.isArray(b)) return false
-    if (seen.has(a)) return seen.get(a) === b
-    seen.set(a, b)
+    if (seen.left.has(a) || seen.right.has(b)) return seen.left.get(a) === b && seen.right.get(b) === a
+    seen.left.set(a, b)
+    seen.right.set(b, a)
     try {
       return equalContents(a, b, seen)
     } finally {
       // A failed candidate must not make the next unordered comparison succeed.
-      seen.delete(a)
+      seen.left.delete(a)
+      seen.right.delete(b)
     }
   }
 

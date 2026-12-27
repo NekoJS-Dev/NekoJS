@@ -1293,8 +1293,18 @@ public final class NekoEsmParser {
     private int skipLiteralCommentOrProperty(int i, char c) {
         if (c != '.') return skipLiteralOrComment(i, c);
         if (NekoSourceLexerBase.isSpreadOperator(code, length, i)) return i + 3;
+        if (endsDecimalLiteral(i)) return i;
         int name = NekoSourceLexerBase.skipCommentOrWhitespace(code, length, i + 1);
         return name < length && isIdentifierStart(code.charAt(name)) ? readIdentifierEnd(name + 1) : i;
+    }
+
+    // A decimal literal may end in a dot immediately before a new module statement.
+    private boolean endsDecimalLiteral(int dot) {
+        if (dot == 0 || !Character.isDigit(code.charAt(dot - 1))) return false;
+        int before = dot - 2;
+        while (before >= 0 && (Character.isDigit(code.charAt(before)) || code.charAt(before) == '_')) before--;
+        return code.charAt(before + 1) != '_'
+                && (before < 0 || !isIdentifierPart(code.charAt(before)) && code.charAt(before) != '.');
     }
 
     private int skipLiteralOrComment(int i, char c) {

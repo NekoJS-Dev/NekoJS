@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.RandomAccessFile;
+import java.nio.charset.UnmappableCharacterException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -31,6 +32,23 @@ class NekoNodeFSTest {
     void cleanup() throws IOException {
         if (oversizedFile != null) {
             Files.deleteIfExists(oversizedFile);
+        }
+    }
+
+    @Test
+    void encodedBytesAndTextUseTheirOwnFileWriters() throws IOException {
+        Path root = NekoJSPaths.get().root();
+        Files.createDirectories(root);
+        Path file = Files.createTempFile(root, "node-encoding-", ".txt");
+        try {
+            String name = file.toString();
+            fs.writeFile(name, "caf\u00e9", "utf8", false, false);
+            assertEquals("caf\u00e9", fs.readFileString(name, "utf8"));
+            assertThrows(UnmappableCharacterException.class, () -> fs.writeFile(name, "\u00e9", "ascii", false, false));
+            fs.writeFile(name, "wyg_", "base64url", false, false);
+            assertEquals("c3283f", fs.readFileString(name, "hex"));
+        } finally {
+            Files.deleteIfExists(file);
         }
     }
 

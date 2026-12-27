@@ -24,6 +24,16 @@ class NekoEsmParserRegexTest {
     }
 
     @Test
+    void decimalPointsCannotHideTheNextModuleStatement() {
+        for (String expression : new String[]{"1.", "1_234.", "obj2.\nexport", "_1.export", "1.2.import"}) {
+            String code = "const x = " + expression + "\nexport { x }";
+            var ast = new NekoEsmParser(Path.of("test.js"), code).parse();
+            assertEquals(1, ast.exports().size(), code);
+            assertEquals(code.lastIndexOf("export"), ast.exports().getFirst().span().start(), code);
+        }
+    }
+
+    @Test
     void looksLikeRegexStartAfterCloseBrace() {
         String s = "}/x/";
         assertTrue(NekoSourceLexerBase.looksLikeRegexStart(s, s.length(), 1));

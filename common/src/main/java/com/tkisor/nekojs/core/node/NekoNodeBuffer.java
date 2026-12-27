@@ -363,6 +363,13 @@ public final class NekoNodeBuffer {
         return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
     }
 
+    static boolean isBinaryEncoding(String encoding) {
+        return switch (normalizeEncoding(encoding)) {
+            case "hex", "base64", "base64url" -> true;
+            default -> false;
+        };
+    }
+
     static Charset charset(String encoding) {
         return switch (normalizeEncoding(encoding)) {
             case "utf8", "utf-8" -> StandardCharsets.UTF_8;

@@ -26,12 +26,15 @@ class NekoNodeOSTest {
         }
         if ("amd64".equals(System.getProperty("os.arch"))) assertEquals("x64", os.arch());
         assertEquals(System.getProperty("os.version"), os.release());
-        if ("Linux".equals(System.getProperty("os.name")) && Files.isReadable(Path.of("/proc/uptime"))) {
+        boolean linux = "Linux".equals(System.getProperty("os.name"));
+        if (linux && Files.isReadable(Path.of("/proc/uptime"))) {
             double observed = os.uptime();
             double expected = Double.parseDouble(Files.readString(Path.of("/proc/uptime")).split(" ", 2)[0]);
             assertEquals(expected, observed, 5.0);
-            Path version = Path.of("/proc/sys/kernel/version");
-            if (Files.isReadable(version)) assertEquals(Files.readString(version).strip(), os.version());
+        }
+        Path version = Path.of("/proc/sys/kernel/version");
+        if (linux && Files.isReadable(version)) {
+            assertEquals(Files.readString(version).strip(), os.version());
         } else {
             assertTrue(os.version().contains(System.getProperty("os.name")));
         }
