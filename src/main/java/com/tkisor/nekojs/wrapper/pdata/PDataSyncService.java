@@ -51,8 +51,11 @@ public final class PDataSyncService {
     /// Joining, changing dimensions or changing visibility must bypass ordinary throttling.
     public static void refresh(Entity entity) {
         runOnServer(entity, () -> {
-            STATES.remove(entity.getId());
-            markDirty(entity);
+            int id = entity.getId();
+            STATES.remove(id);
+            // A fresh player with no data needs no initial clear. Do not dequeue an explicit
+            // script write that is already waiting for the next flush.
+            if (SERVER_REVISIONS.containsKey(id) || !data(entity).isEmpty()) markDirty(entity);
         });
     }
 
