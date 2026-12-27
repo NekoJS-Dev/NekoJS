@@ -27,7 +27,7 @@ import java.util.function.Predicate;
 /// Built selectors use `usesSelector=false` and do not trigger vanilla selector permission checks.
 public class EntitySelectorBuilderJS {
 
-    private int maxResults = 0;
+    private int maxResults = Integer.MAX_VALUE;
     private boolean includesEntities = false;
     private boolean worldLimited = false;
     private Object distance;
@@ -286,7 +286,7 @@ public class EntitySelectorBuilderJS {
                 maxResults,
                 includesEntities,
                 worldLimited,
-                List.copyOf(predicates),
+                EntitySelectorsJS.snapshotPredicates(predicates, includesEntities, type),
                 distance,
                 position,
                 aabb,
@@ -326,7 +326,6 @@ public class EntitySelectorBuilderJS {
     /** All players ({@code @a}). */
     public static EntitySelectorBuilderJS allPlayers() {
         var builder = new EntitySelectorBuilderJS();
-        builder.maxResults = Integer.MAX_VALUE;
         builder.includesEntities = false;
         return builder.type("minecraft:player");
     }
@@ -334,7 +333,6 @@ public class EntitySelectorBuilderJS {
     /** All entities (including players, {@code @e}). */
     public static EntitySelectorBuilderJS allEntities() {
         var builder = new EntitySelectorBuilderJS();
-        builder.maxResults = Integer.MAX_VALUE;
         builder.includesEntities = true;
         return builder;
     }

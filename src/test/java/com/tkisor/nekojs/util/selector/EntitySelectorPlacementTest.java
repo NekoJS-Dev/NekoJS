@@ -8,9 +8,24 @@ import java.lang.reflect.Field;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class EntitySelectorPlacementTest {
+
+    @Test
+    void unconfiguredSelectorsKeepAllPlayersUntilLimited() {
+        var selectors = new EntitySelectorsJS();
+        var defaults = selectors.builder().create();
+        assertFalse(defaults.includesEntities());
+        assertFalse(defaults.isWorldLimited());
+        assertEquals(Integer.MAX_VALUE, defaults.getMaxResults());
+        assertEquals(Integer.MAX_VALUE, selectors.create(b -> b.distanceBelow(13)).getMaxResults());
+        assertEquals(1, selectors.builder().limit(1).create().getMaxResults());
+        assertEquals(2, selectors.create(b -> b.limit(2)).getMaxResults());
+        assertThrows(IllegalArgumentException.class, () -> selectors.builder().limit(0));
+    }
 
     @Test
     void builderChangesDoNotMoveExistingSelectors() throws ReflectiveOperationException {
