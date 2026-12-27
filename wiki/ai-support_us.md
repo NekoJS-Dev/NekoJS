@@ -155,7 +155,7 @@ Your AI tool starts the standalone `authoring-stdio` helper on demand. It reads 
 You can start the helper with this command. Replace both paths with the absolute paths to your JAR and game directory.
 
 ```sh
-java -jar D:/Tools/nekojs-1.2.0-beta-1-authoring-stdio.jar --game-dir D:/Games/MyModpackInstance
+java -jar D:/Tools/nekojs-1.2.0-beta-2-authoring-stdio.jar --game-dir D:/Games/MyModpackInstance
 ```
 
 For a client that uses `mcpServers`, configure the same launch arguments.
@@ -167,7 +167,7 @@ For a client that uses `mcpServers`, configure the same launch arguments.
       "command": "java",
       "args": [
         "-jar",
-        "D:/Tools/nekojs-1.2.0-beta-1-authoring-stdio.jar",
+        "D:/Tools/nekojs-1.2.0-beta-2-authoring-stdio.jar",
         "--game-dir",
         "D:/Games/MyModpackInstance"
       ]

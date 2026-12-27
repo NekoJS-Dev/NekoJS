@@ -14,7 +14,7 @@ event.count({ output: { match: Item.of("minecraft:stick"), exact: true } });
 ```
 
 - **Accepted filter forms**: recipe ID strings, `"*"` (all), `"-"` (none), JS `RegExp` or `/pattern/flags` strings (Java `Pattern.find` with `dixmsuU` flags), predicates `match => boolean`, arrays (OR), and filter objects (fields within one object are AND; unknown keys throw an error).
-- **Logical combinators**: `{ and: [...] }` (empty matches all), `{ or: [...] }` (empty matches none), and `{ not: filter }` (note: these are distinct from the MCP query API's `all`/`any`/`some`).
+- **Logical combinators**: `{ and: [...] }` (empty matches all), `{ or: [...] }` (empty matches none), and `{ not: filter }`. A null operand in any of these three fields is invalid; it never means "ignore this condition". Use an explicit filter instead. These operators differ from the MCP query API's `all`/`any`/`some`.
 - **`type` vs. `recipeType`**: `type` matches the exact **serializer ID** (e.g. `minecraft:crafting_shaped`), whereas `recipeType` matches the broader **recipe category** (e.g. `minecraft:crafting`). Bare IDs default to `minecraft:`.
 - **Predicates**: receive a read-only `match` context (`match.recipe` exposes `getOrCreateId()`, `getMod()`, `getType()`, `getGroup()`) and must return a boolean. Do not store `match` or predicates across reloads.
 - **`input` / `output` matching**: accepts `Ingredient` / `ItemStack` values, item or `#namespace:tag` strings, arrays, and stack objects with components. Count is ignored; `{ match: stack }` checks the item and specified component patch, while `{ match: stack, exact: true }` compares all components (supported on standard shaped, shapeless, single-item, and cooking recipes).
@@ -26,7 +26,7 @@ Both NeoForge and Fabric load custom JSON recipe schemas from `nekojs/data/<name
 
 - `fields` maps named parameters to recipe JSON paths, `constructors` defines positional argument lists, and optional `type` overrides the target serializer ID.
 - After adding or editing a schema, run vanilla `/reload` and then `/nekojs probe` to regenerate `.d.ts` completions.
-- Both loaders discover recipe schemas from registered serializers. On Fabric, inspect `RecipeSchema.describe(namespace, type)` in a recipe event before assuming a positional signature. Modded fields inferred from serializer keys accept JSON values. A single object passed to a discovered Fabric recipe is raw JSON. Use positional arguments for typed conversion. Pass a complete recipe object if no schema or native handler is available. Typed `fluid_stack`, `fluid_ingredient` and `sized_fluid_ingredient` fields remain NeoForge-only.
+- Both loaders discover recipe schemas from registered serializers. On Fabric, inspect `RecipeSchema.describe(namespace, type)` in a recipe event before assuming a positional signature. Standard record codecs can expose typed fields, including ingredients, item stacks, primitives, lists, and optional values. For fields whose types the scanner cannot infer, pass JSON and let the recipe serializer validate it. A single object passed to a discovered Fabric recipe is raw JSON. Use positional arguments for typed conversion. Pass a complete recipe object if no schema or native handler is available. Typed `fluid_stack`, `fluid_ingredient` and `sized_fluid_ingredient` fields remain NeoForge-only.
 
 ## NekuJS addon (NeoForge 1.21.1) and `.d.ts` signatures
 

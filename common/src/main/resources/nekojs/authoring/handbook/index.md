@@ -16,6 +16,7 @@ Offline reference bundled with NekoJS. Use it together with the current instance
 | Import stable/version helpers or plugin module exports | [API modules](api-modules.md) |
 | Call helpers or pass item strings | [Bindings and adapters](bindings-and-adapters.md) |
 | Save nested PData and control entity sync | [Persistent data](bindings-and-adapters.md#persistent-data-pdata) |
+| Upgrade scripts from beta-1 | [Beta-2 changes for pack authors](beta-2.md) |
 | Change recipes or tags | [Recipes and tags](recipes-and-tags.md) |
 | Register content | [Registry builders](registry-builders.md) |
 | Work in a script pack | [Script packs](script-packs.md) |

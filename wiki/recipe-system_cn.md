@@ -325,11 +325,11 @@ schema 描述一种配方有哪些字段。NeoForge 以及四个 Fabric 版本�
 
 有了 schema，就可以按位置传参、检查必填字段，`replaceInput` / `replaceOutput` 能认出这些字段，`/nekojs probe` 也能给出补全。
 
-NeoForge 和 1.2.0-beta-1 之后的 Fabric 开发版会自动扫描已注册的配方序列化器。两个加载器都允许用 JSON 文件新增或覆盖 schema。使用已发布的 Fabric 1.2.0-beta-1 时，没有原生处理方法的配方仍需手写 schema 或传入完整的配方 JSON。
+从 1.2.0-beta-2 起，NeoForge 和 Fabric 都会自动扫描已注册的配方序列化器。两个加载器都允许用 JSON 文件新增或覆盖 schema。如果还在使用 Fabric 1.2.0-beta-1，没有原生处理方法的配方仍需手写 schema 或传入完整的配方 JSON。
 
-在 Fabric 开发版的 `ServerEvents.recipes` 回调中，可以用 `RecipeSchema.describe("minecraft", "smelting")` 查看字段和参数顺序。例如，`event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` 用闪长岩烧出石头，经验值为 0.25，耗时 97 tick。若只传产物和原料，熔炼默认给 0.1 经验，耗时 200 tick。
+在 Fabric beta-2 的 `ServerEvents.recipes` 回调中，可以用 `RecipeSchema.describe("minecraft", "smelting")` 查看字段和参数顺序。例如，`event.recipes.minecraft.smelting("minecraft:stone", "minecraft:diorite", 0.25, 97)` 用闪长岩烧出石头，经验值为 0.25，耗时 97 tick。若只传产物和原料，熔炼默认给 0.1 经验，耗时 200 tick。
 
-在这版开发代码中，两个加载器共用原版有序合成、无序合成、熔炼、高炉、烟熏、营火烹饪和切石的字段定义。其他配方会读取序列化器列出的字段名。对于标准的 `RecordCodecBuilder`，扫描器可以识别必填字段、可选字段、基础类型、列表、原料和物品堆。NeoForge 还可以识别内置的流体字段。
+在 beta-2 中，两个加载器共用原版有序合成、无序合成、熔炼、高炉、烟熏、营火烹饪和切石的字段定义。其他配方会读取序列化器列出的字段名。对于标准的 `RecordCodecBuilder`，扫描器可以识别必填字段、可选字段、基础类型、列表、原料和物品堆。NeoForge 还可以识别内置的流体字段。
 
 例如，模组的 `example:mill` 用 `fieldOf` 声明了字符串 `feedstock` 和 `result`，并用 `Codec.INT.optionalFieldOf("cost", 10)` 声明能耗。输出参数排在前面，因此可以写 `event.recipes.example.mill("flour", "grain")`，由模组补上默认能耗 10。也可以传入第三个参数覆盖能耗。用 `RecipeSchema.describe("example", "mill").constructors` 查看实际支持的参数组合，再运行 `/nekojs probe` 更新编辑器补全。
 
@@ -404,7 +404,7 @@ NeoForge 和 1.2.0-beta-1 之后的 Fabric 开发版会自动扫描已注册的�
 
 同一种配方可能有多个 schema 来源，后面的覆盖前面的：
 
-1. 自动扫描生成的 schema（NeoForge 和 beta-1 之后的 Fabric 开发版）。
+1. 自动扫描生成的 schema（NeoForge，以及从 beta-2 起的 Fabric）。
 2. 插件注册的 schema。
 3. 你写的 `recipe_types/*.json`。
 4. 在本轮配方事件中通过 `event.registerSchema(...)` 注册的 schema。
@@ -453,7 +453,7 @@ NekuJS 是一个单独下载的插件，可以让 NekoJS 使用原本为 KubeJS 
 | 流体字段（`.fluid(...)` 等） | ✅ | ✅ | ❌ |
 | 合成后保留或损耗原料 | ✅ | ❌ | ✅ |
 | `recipe_types` JSON schema | ✅ | ✅ | ✅ |
-| 自动扫描生成 schema | ✅ | ✅ | ✅ 开发版，beta-1 不支持 |
+| 自动扫描生成 schema | ✅ | ✅ | ✅ 自 beta-2 起 |
 | NekuJS 兼容插件 | ❌ | ✅ | ❌ |
 
 在 Fabric 上，没有可用 schema 和原生处理方法的配方类型，仍需传入一个包含全部配方字段的 JSON 对象。`event.recipes.minecraft.crafting_shaped` 和 `event.recipes.minecraft.crafting_shapeless` 等原生处理方法不受影响。

@@ -155,7 +155,7 @@ ServerEvents.recipes(event => {
 可用以下命令启动。请把 JAR 和游戏目录换成实际的绝对路径。
 
 ```sh
-java -jar D:/Tools/nekojs-1.2.0-beta-1-authoring-stdio.jar --game-dir D:/Games/MyModpackInstance
+java -jar D:/Tools/nekojs-1.2.0-beta-2-authoring-stdio.jar --game-dir D:/Games/MyModpackInstance
 ```
 
 使用 `mcpServers` 的客户端可以直接配置相同的启动参数。
@@ -167,7 +167,7 @@ java -jar D:/Tools/nekojs-1.2.0-beta-1-authoring-stdio.jar --game-dir D:/Games/M
       "command": "java",
       "args": [
         "-jar",
-        "D:/Tools/nekojs-1.2.0-beta-1-authoring-stdio.jar",
+        "D:/Tools/nekojs-1.2.0-beta-2-authoring-stdio.jar",
         "--game-dir",
         "D:/Games/MyModpackInstance"
       ]

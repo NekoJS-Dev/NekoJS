@@ -33,7 +33,7 @@ The NeoForge column applies to 1.21.1 and all four NeoForge 26.x nodes; the Fabr
 |---|---|---|
 | Changing recipes (`ServerEvents.recipes`) | ✅ | ✅ |
 | [JSON recipe schemas](recipe-system_us#wiki-recipe-schema-json) (`recipe_types`) and `event.registerSchema` | ✅ | ✅ |
-| Automatic recipe schema discovery | ✅ | ❌ in beta-1. Available in [later development builds](recipe-system_us#wiki-recipe-schema-json) |
+| Automatic recipe schema discovery | ✅ | ❌ in beta-1; [available since beta-2](recipe-system_us#wiki-recipe-schema-json) |
 | Startup registration of items, blocks and entities (`StartupEvents.registry`) | ✅ | ✅ Core builders; excludes NeoForge-only types/members |
 | Changing tags (`ServerEvents.tags`) and builder tags | ✅ | ✅ |
 | Changing existing item and block properties (`ItemEvents.modification`, `BlockEvents.modification`) | ✅ | ✅ |

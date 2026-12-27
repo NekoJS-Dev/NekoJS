@@ -51,8 +51,8 @@
       "us": "Platforms and compatibility",
       "legacy": "平台与兼容性.md",
       "legacyDigest": "b697e861f3ba37e7fc14b880530feb5e0a731bfc5c29a7932ec26faafc79a702",
-      "sourceDigest": "5571d0647272b4ca939a83131533231ac38f3a9ef4879be83dfeee5acdd88e18",
-      "translationDigest": "6085c91c2bb9336aad6482b4c05fd99d5454f4581744d47e370b55819fff54f4",
+      "sourceDigest": "2359c4d23303d21163b4126e4fce5b9bc91183cda730af6c675dfb1dcbd3fbba",
+      "translationDigest": "5d6b5f0f5a8cb9785e252ee16ef659a7b8c7bc743b818b2c9a780c14dd632b92",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -189,8 +189,8 @@
       "us": "AI-assisted authoring",
       "translationStatus": "draft",
       "humanReview": "pending",
-      "sourceDigest": "c992f5142b7195886312d4b24faea396d5163f2790b0b50a14591c10c30f5f99",
-      "translationDigest": "e9dfd179fe8d5a1cc3ec04b13a510795e9463f96b176284763c0c28197a05d4d"
+      "sourceDigest": "a35f8084712c99364a0ee4409d78b5b47eeab3732ff88b65d5562c4e09cc39b0",
+      "translationDigest": "fd290f7846e2ac8b7697c3fc865169ecd69ef39e7bd99de6fe5e3b24778a1488"
     },
     {
       "id": "commands",
@@ -235,8 +235,8 @@
       "us": "Recipe system",
       "legacy": "配方系统.md",
       "legacyDigest": "0b2b7b0b0a0ba172772be0500acb67de680f2b31aec02b079cbc417da267cd70",
-      "sourceDigest": "e3a64c0e32eccc0e02afac05c523929ae2e59b94bc62de3569164afd076c9152",
-      "translationDigest": "000ec06381f6b068601f52486d2b2219491ccb705e092de3bfe35597140e86e1",
+      "sourceDigest": "b6a3b34bd341e11cf6f279ae6209b5bc174b8dfe8cd5ba7d04b2346c50395073",
+      "translationDigest": "b35824e8073854c83a4a0b22768c2634112293a787af836685a6b587a16d301e",
       "translationStatus": "draft",
       "humanReview": "pending"
     },

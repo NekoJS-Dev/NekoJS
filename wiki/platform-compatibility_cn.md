@@ -33,7 +33,7 @@ NeoForge 列适用于 1.21.1 和全部四个 26.x NeoForge 节点；Fabric 列�
 |---|---|---|
 | 修改配方（`ServerEvents.recipes`） | ✅ | ✅ |
 | [JSON 配方 schema](recipe-system_cn#wiki-recipe-schema-json)（`recipe_types`）及 `event.registerSchema` | ✅ | ✅ |
-| 自动扫描生成配方 schema | ✅ | ❌ beta-1，后续[开发版已支持](recipe-system_cn#wiki-recipe-schema-json) |
+| 自动扫描生成配方 schema | ✅ | ❌ beta-1；[beta-2 起支持](recipe-system_cn#wiki-recipe-schema-json) |
 | 启动时注册物品、方块、实体（`StartupEvents.registry`） | ✅ | ✅ 核心 builder；不含 NeoForge 专属类型/成员 |
 | 修改标签（`ServerEvents.tags`）及 builder 标签 | ✅ | ✅ |
 | 修改已有物品、方块属性（`ItemEvents.modification`、`BlockEvents.modification`） | ✅ | ✅ |
