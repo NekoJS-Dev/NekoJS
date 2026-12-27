@@ -140,6 +140,97 @@ class NekoPythonRuntimeTest {
     }
 
     @Test
+    void defaultsUseTheDefinitionScopeAndKeepMutableValuesBetweenCalls() throws Exception {
+        write("defaults.py", """
+                n = 4
+                def choose(k=n):
+                    return k
+                def bag(items=[]):
+                    items.append(1)
+                    return len(items)
+                f = lambda k=n: k
+                class Box:
+                    def read(self, k=n, **kwargs):
+                        return k
+                n = 9
+                chosen = choose()
+                first = bag()
+                second = bag()
+                explicit = choose(6)
+                lambda_value = f()
+                method = Box().read()
+                keyword = Box().read(k=12)
+                """);
+        Value exports = asValue(host.loadEntry("./server_scripts/src/defaults.py"));
+        assertEquals(4, exports.getMember("chosen").asInt());
+        assertEquals(1, exports.getMember("first").asInt());
+        assertEquals(2, exports.getMember("second").asInt());
+        assertEquals(6, exports.getMember("explicit").asInt());
+        assertEquals(4, exports.getMember("lambda_value").asInt());
+        assertEquals(4, exports.getMember("method").asInt());
+        assertEquals(12, exports.getMember("keyword").asInt());
+    }
+
+    @Test
+    void defaultExpressionsRunOncePerDefinitionEvenWhenAnArgumentIsSupplied() throws Exception {
+        write("factories.py", """
+                calls = []
+                def fresh():
+                    calls.append(1)
+                    return []
+                def factory():
+                    def count(items=fresh()):
+                        items.append(1)
+                        return len(items)
+                    return count
+                one = factory()
+                two = factory()
+                definitions = len(calls)
+                explicit = one([1, 2])
+                first = one()
+                second = one()
+                other = two()
+                total = len(calls)
+                """);
+        Value exports = asValue(host.loadEntry("./server_scripts/src/factories.py"));
+        assertEquals(2, exports.getMember("definitions").asInt());
+        assertEquals(3, exports.getMember("explicit").asInt());
+        assertEquals(1, exports.getMember("first").asInt());
+        assertEquals(2, exports.getMember("second").asInt());
+        assertEquals(1, exports.getMember("other").asInt());
+        assertEquals(2, exports.getMember("total").asInt());
+    }
+
+    @Test
+    void missingRemoveAndIndexRaiseValueErrorWhileFindReturnsMinusOne() throws Exception {
+        write("search.py", """
+                xs = [4]
+                missing = []
+                try:
+                    xs.remove(3)
+                except ValueError:
+                    missing.append(1)
+                try:
+                    'abc'.index('z')
+                except ValueError:
+                    missing.append(2)
+                caught = len(missing)
+                removed = xs.remove(4)
+                remaining = len(xs)
+                zero = 'abc'.index('a')
+                position = 'abc'.index('b')
+                result = 'abc'.find('z')
+                """);
+        Value exports = asValue(host.loadEntry("./server_scripts/src/search.py"));
+        assertEquals(2, exports.getMember("caught").asInt());
+        assertTrue(exports.getMember("removed").isNull());
+        assertEquals(0, exports.getMember("remaining").asInt());
+        assertEquals(0, exports.getMember("zero").asInt());
+        assertEquals(1, exports.getMember("position").asInt());
+        assertEquals(-1, exports.getMember("result").asInt());
+    }
+
+    @Test
     void pythonModulesImportEachOtherThroughTheSharedResolver() throws Exception {
         write("mathlib.py", "def double(n):\n"
                 + "    return n * 2\n"
