@@ -1,5 +1,12 @@
 package com.tkisor.nekojs.wrapper.clientdata;
 
+import com.tkisor.nekojs.api.data.NekoId;
+import com.tkisor.nekojs.api.stage.StableStageGatesEvent;
+import com.tkisor.nekojs.api.stage.StageScope;
+import com.tkisor.nekojs.core.stage.ClientStageMirror;
+import com.tkisor.nekojs.core.stage.gate.CompiledStageGateSnapshot;
+import com.tkisor.nekojs.core.stage.gate.StageRegistryAccess;
+import com.tkisor.nekojs.core.stage.gate.StageWireProtocol;
 import com.tkisor.nekojs.network.ClientDataSyncPacket;
 import com.tkisor.nekojs.network.PlayPacketDispatcher;
 import com.tkisor.nekojs.network.PlayPacketDispatchers;
@@ -13,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import java.util.LinkedHashMap;
@@ -123,6 +131,37 @@ class ClientDataSyncDomainTest {
         assertThrows(IllegalArgumentException.class, () -> ClientDataSyncJS.syncTo(null, "qa", tooLong));
         assertEquals(2, dispatcher.broadcast.size());
         assertEquals(2, dispatcher.direct.size());
+    }
+
+    @Test
+    void scopedStageSnapshotsHaveASeparateWireBudgetWithoutIncreasingTheScriptLimit() {
+        var gates = new StableStageGatesEvent();
+        for (int i = 0; i < 500; i++) {
+            gates.item(NekoId.of("demo", "rule_" + i), "phase1")
+                    .item(NekoId.of("demo", "item_" + i)).scope(StageScope.SERVER).showInViewer();
+        }
+        var snapshot = CompiledStageGateSnapshot.compile(
+                gates.buildDeclarations(), Set.of(), Map.of(), StageRegistryAccess.PERMISSIVE);
+        String json = StageWireProtocol.encodeFullSync(Set.of("phase1"), Map.of(), Set.of(), Map.of(), snapshot);
+        var packet = new ClientDataSyncPacket(StageWireProtocol.CHANNEL_KEY, json);
+        var buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
+        var mirror = new ClientStageMirror();
+        try {
+            ClientDataSyncPacket.STREAM_CODEC.encode(buf, packet);
+            var decoded = ClientDataSyncPacket.STREAM_CODEC.decode(buf);
+            assertEquals(packet, decoded);
+            StageWireProtocol.applyOnClient(decoded.json(), mirror);
+            assertEquals(500, mirror.itemRequiredStages().size());
+            assertEquals(List.of("phase1"), mirror.missingStagesForItem(NekoId.of("demo", "item_499")));
+        } finally {
+            StageWireProtocol.clearCachedSummary(mirror);
+            buf.release();
+        }
+        assertThrows(IllegalArgumentException.class, () -> ClientDataSyncJS.sync(
+                StageWireProtocol.CHANNEL_KEY, "x".repeat(32_767)));
+        assertThrows(IllegalArgumentException.class, () -> new ClientDataSyncPacket(
+                StageWireProtocol.CHANNEL_KEY, "x".repeat(262_145)));
+        assertTrue(dispatcher.broadcast.isEmpty());
     }
 
     @Test
