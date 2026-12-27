@@ -276,24 +276,23 @@ public final class JavaMemberIndex {
 
         // Reflection reports the host class for injected methods. Check its interfaces for
         // @RemapByPrefix so generated declarations use the same names as the runtime.
-        RemapByPrefix classPrefix = findRemapByPrefixOnClassOrInterfaces(member.getDeclaringClass());
-        if (classPrefix != null) {
-            String stripped = findAndRemovePrefix(original, classPrefix.value());
-            if (stripped != null) return stripped;
-        }
-
-        return fallThroughMarker;
+        String stripped = stripTypePrefix(member.getDeclaringClass(), original);
+        return stripped != null ? stripped : fallThroughMarker;
     }
 
-    /** Look up {@code @RemapByPrefix} on the class and its direct/indirect interfaces (depth-first; returns on first hit). */
-    private static @Nullable RemapByPrefix findRemapByPrefixOnClassOrInterfaces(Class<?> cls) {
+    private static @Nullable String stripTypePrefix(Class<?> cls, String name) {
         RemapByPrefix direct = cls.getAnnotation(RemapByPrefix.class);
-        if (direct != null) return direct;
-        for (Class<?> iface : cls.getInterfaces()) {
-            RemapByPrefix found = findRemapByPrefixOnClassOrInterfaces(iface);
-            if (found != null) return found;
+        if (direct != null) {
+            String stripped = findAndRemovePrefix(name, direct.value());
+            if (stripped != null) return stripped;
         }
-        return null;
+        // Prefer the longest matching inherited prefix independently of interface order.
+        String best = null;
+        for (Class<?> iface : cls.getInterfaces()) {
+            String stripped = stripTypePrefix(iface, name);
+            if (stripped != null && (best == null || stripped.length() < best.length())) best = stripped;
+        }
+        return best;
     }
 
     // ==================== Internal primitives ====================
