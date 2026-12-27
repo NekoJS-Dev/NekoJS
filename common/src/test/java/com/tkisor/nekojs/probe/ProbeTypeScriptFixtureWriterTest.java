@@ -77,8 +77,17 @@ class ProbeTypeScriptFixtureWriterTest {
                         List.of(new ApiParameter("input", ApiTypeRef.primitive("string"), false, false)),
                         ApiTypeRef.primitive("string"))));
 
+        ApiTypeRef text = ApiTypeRef.primitive("string");
+        ApiTypeRef box = ApiTypeRef.symbol(ApiSymbolId.parse("type:Box"), List.of(text));
+        ApiSymbol getBox = new ApiSymbol(ApiSymbolId.parse("global:GetBox"),
+                List.of(ApiSignature.function(List.of(), box)));
+        ApiTypeRef callback = ApiTypeRef.callback(ApiSignature.function(List.of(), text));
+        ApiTypeRef nullable = ApiTypeRef.union(List.of(callback, ApiTypeRef.primitive("null")));
+        ApiSymbol getCallback = new ApiSymbol(ApiSymbolId.parse("global:GetCallback"),
+                List.of(ApiSignature.function(List.of(), nullable)));
+
         ApiSurfaceSnapshot surface = new ApiSurfaceSnapshot(
-                List.of(overloaded, withCallback, stable),
+                List.of(overloaded, withCallback, stable, getBox, getCallback),
                 serverEnv());
 
         ApiEnvironmentSnapshot env = new ApiEnvironmentSnapshot(serverEnv(), surface);
