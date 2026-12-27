@@ -5,6 +5,33 @@ const discoveredRecipeId = "fabric_ci:discovered_smelting_result"
 const disabledRecipeId = "fabric_ci:condition_disabled"
 
 ServerEvents.recipes(event => {
+  if (!Array.from(RecipeSchema.jsonTypes("minecraft")).includes("crafting_shaped")
+      || RecipeSchema.jsonTypes("absent_ci_namespace").size() !== 0) {
+    throw new Error("RecipeSchema did not discover the active recipe serializers")
+  }
+  const ordinary = Item.of("minecraft:iron_sword")
+  const sword = ordinary.copy()
+  sword.setGlint(true)
+  const extra = sword.copy()
+  extra.setUnbreakable(true)
+  const ingot = Item.of("minecraft:iron_ingot")
+  if (!ingot.strictNBT().test(ingot) || !ingot.weakNBT().test(ingot)) {
+    throw new Error("An unmodified item must match its own component ingredient")
+  }
+  for (const exact of [sword.strictNBT(), sword.weakNBT()]) {
+    if (exact.test(ordinary) || !exact.test(sword) || exact.test(extra)) {
+      throw new Error("Fabric stack ingredients must match the exact component set")
+    }
+    const combined = Ingredient.any(exact).or("minecraft:paper")
+    if (combined.test(ordinary) || !combined.test(sword) || combined.test(extra)
+        || !combined.test(Item.of("minecraft:paper")) || combined.test(Item.of("minecraft:stone"))) {
+      throw new Error("An alternative erased a stack ingredient predicate")
+    }
+    const encoded = String(event.serializeIngredient(combined.unwrap()))
+    if (!encoded.includes("nekojs:exact_stack")) {
+      throw new Error("An encoded ingredient lost its stack predicate")
+    }
+  }
   if (event.getJson(disabledRecipeId) != null) {
     throw new Error("Fabric exposed a disabled datapack recipe to scripts")
   }

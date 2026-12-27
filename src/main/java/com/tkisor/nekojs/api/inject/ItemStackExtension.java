@@ -25,6 +25,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.enchantment.Enchantment;
 //? if >=26 {
+import com.tkisor.nekojs.platform.compat.ExactStackIngredient;
 import net.minecraft.util.Unit;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 //?} else {
@@ -35,8 +36,7 @@ import net.neoforged.neoforge.common.crafting.DataComponentIngredient;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 //?}
 //? if fabric {
-/*import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
-import net.fabricmc.fabric.api.recipe.v1.ingredient.DefaultCustomIngredients;*/
+/*import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;*/
 //?}
 import java.util.List;
 
@@ -190,20 +190,18 @@ public interface ItemStackExtension extends ItemStackSpec {
     }
 
     private Ingredient componentIngredient(boolean strict) {
-        //? if neoforge && >=26 {
-        return DataComponentIngredient.of(strict, self().getComponentsPatch().split().added(), HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(self().getItem())));
+        //? if >=26 {
+        //? if neoforge {
+        if (!strict) return DataComponentIngredient.of(false, self().getComponentsPatch(), self().typeHolder());
         //?}
-        //? if neoforge && <26 {
+        return ExactStackIngredient.of(self());
+        //?} else {
         /*DataComponentMap.Builder components = DataComponentMap.builder();
         for (var entry : self().getComponentsPatch().entrySet()) {
             entry.getValue().ifPresent(value -> setComponent(components, entry.getKey(), value));
         }
         return DataComponentIngredient.of(strict, components.build(), HolderSet.direct(BuiltInRegistries.ITEM.wrapAsHolder(self().getItem())));
         *///?}
-        /* Fabric has no strict distinction: DefaultCustomIngredients.components matches the whole stack's components exactly */
-        //? if fabric {
-        /*return DefaultCustomIngredients.components(self());*/
-        //?}
     }
 
     //? if neoforge && <26 {

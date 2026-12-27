@@ -4,9 +4,7 @@ import com.mojang.datafixers.util.Either;
 import com.tkisor.nekojs.NekoJS;
 import com.tkisor.nekojs.api.data.NekoId;
 import com.tkisor.nekojs.api.data.ValueConversionException;
-//? if neoforge {
 import com.tkisor.nekojs.api.inject.ItemStackExtension;
-//?}
 import com.tkisor.nekojs.holder.NamespaceHolderSet;
 import com.tkisor.nekojs.holder.PredicateHolderSet;
 import com.tkisor.nekojs.holder.RegexHolderSet;
@@ -29,7 +27,9 @@ import net.neoforged.neoforge.common.crafting.CompoundIngredient;
 import net.neoforged.neoforge.common.crafting.DifferenceIngredient;
 import net.neoforged.neoforge.common.crafting.IntersectionIngredient;
 import net.neoforged.neoforge.registries.holdersets.AnyHolderSet;
-//?}
+//?} else {
+/*import net.fabricmc.fabric.api.recipe.v1.ingredient.DefaultCustomIngredients;
+*///?}
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -38,7 +38,6 @@ import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public final class IngredientResolver {
@@ -154,13 +153,7 @@ public final class IngredientResolver {
 
     public static Ingredient fromStack(ItemStack stack) {
         if (stack == null || stack.isEmpty()) return emptyIngredient();
-//? if neoforge {
         return ((ItemStackExtension) (Object) stack).neko$asIngredient();
-//?} else {
-/*        // fabric has no ItemStackExtension injection: degrade to a plain item (dropping data components); the fabric
-        // side of 26.x component ingredients lands with the ItemStackExtension port batch (see docs/fabric-port-status.md)
-        return Ingredient.of(stack.getItem());
-*///?}
     }
 
     public static Ingredient fromIngredient(Ingredient ingredient) {
@@ -188,11 +181,7 @@ public final class IngredientResolver {
 //? if neoforge {
         return DifferenceIngredient.of(wildcard(), excluded);
 //?} else {
-/*        // fabric has no DifferenceIngredient: wildcard snapshot minus the excluded match set (equivalent at the expansion level)
-        @SuppressWarnings("deprecation")
-        var excludedItems = excluded.items().map(Holder::value).collect(Collectors.toSet());
-        return ingredientOfItems(ITEM_LOOKUP.listElements().map(Holder::value)
-                .filter(item -> !excludedItems.contains(item)));
+/*        return DefaultCustomIngredients.difference(wildcard(), excluded);
 *///?}
     }
 
@@ -264,14 +253,7 @@ public final class IngredientResolver {
             Ingredient ing = fromValue(value.getArrayElement(i));
             if (!ing.isEmpty()) list.add(ing);
         }
-        if (list.isEmpty()) return emptyIngredient();
-        if (list.size() == 1) return list.get(0);
-//? if neoforge {
-        return new CompoundIngredient(list).toVanilla();
-//?} else {
-/*        // fabric has no CompoundIngredient: the expansion merge of combine (the neutral method below) is equivalent
         return combine(list);
-*///?}
     }
 
     private static Ingredient intersection(Value value) {
@@ -284,7 +266,7 @@ public final class IngredientResolver {
 //? if neoforge {
             result = (result == null) ? ing : IntersectionIngredient.of(result, ing);
 //?} else {
-/*            result = (result == null) ? ing : intersectItems(result, ing);
+/*            result = (result == null) ? ing : DefaultCustomIngredients.all(result, ing);
 *///?}
         }
         return result == null ? emptyIngredient() : result;
@@ -303,22 +285,16 @@ public final class IngredientResolver {
 *///?}
     }
 
-    /** Intersection of the match sets of two ingredients (a snapshot; the neoforge side uses IntersectionIngredient, see intersection). */
-    @SuppressWarnings("deprecation")
-    private static Ingredient intersectItems(Ingredient a, Ingredient b) {
-        var set = b.items().map(Holder::value).collect(Collectors.toSet());
-        return ingredientOfItems(a.items().map(Holder::value).filter(set::contains));
-    }
-
-    // ===================== Legacy combine used by IngredientJS.or() (kept compatible) =====================
-
-    @SuppressWarnings("deprecation")
+    /// Preserve each alternative's predicate and codec, including stack component requirements.
     public static Ingredient combine(List<Ingredient> alternatives) {
         List<Ingredient> present = alternatives.stream().filter(i -> i != null && !i.isEmpty()).toList();
         if (present.isEmpty()) return emptyIngredient();
         if (present.size() == 1) return present.getFirst();
-        // Unlike getValues(), items() expands custom ingredients.
-        return ingredientOfItems(present.stream().flatMap(Ingredient::items).map(Holder::value));
+//? if neoforge {
+        return new CompoundIngredient(present).toVanilla();
+//?} else {
+/*        return DefaultCustomIngredients.any(present.toArray(Ingredient[]::new));
+*///?}
     }
 
     private static String normalizeRaw(String raw) {
