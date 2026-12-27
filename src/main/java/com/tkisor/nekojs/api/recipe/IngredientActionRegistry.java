@@ -127,11 +127,11 @@ public final class IngredientActionRegistry {
                 if (!copy.isDamageableItem()) {
                     yield copy;
                 }
-                int newDamage = copy.getDamageValue() + Math.max(1, action.amount());
+                long newDamage = (long) copy.getDamageValue() + Math.max(1, action.amount());
                 if (newDamage >= copy.getMaxDamage()) {
                     yield ItemStack.EMPTY;
                 }
-                copy.setDamageValue(newDamage);
+                copy.setDamageValue((int) newDamage);
                 yield copy;
             }
         };

@@ -75,6 +75,14 @@ class IngredientActionRegistryTest {
     }
 
     @Test
+    void damageActionCannotOverflowAndRepairAWornTool() {
+        IngredientActionRegistry.record(recipeId, new IngredientActionRegistry.Action(
+                IngredientActionRegistry.Kind.DAMAGE, Ingredient.of(Items.IRON_PICKAXE), Integer.MAX_VALUE, ItemStack.EMPTY));
+
+        assertTrue(damageRemainder(1).isEmpty(), "Excess damage must consume the tool even if the sum exceeds int range");
+    }
+
+    @Test
     void unbreakableMatchedItemIsKeptIntactByDamageAction() {
         Item plain = Items.STONE;
         IngredientActionRegistry.record(recipeId, new IngredientActionRegistry.Action(
