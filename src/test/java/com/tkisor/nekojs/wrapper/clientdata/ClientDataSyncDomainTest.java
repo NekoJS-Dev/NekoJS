@@ -127,8 +127,10 @@ class ClientDataSyncDomainTest {
             }
         }
         String tooLong = "x".repeat(32_767);
-        assertThrows(IllegalArgumentException.class, () -> ClientDataSyncJS.sync("qa", tooLong));
-        assertThrows(IllegalArgumentException.class, () -> ClientDataSyncJS.syncTo(null, "qa", tooLong));
+        var broadcast = assertThrows(IllegalArgumentException.class, () -> ClientDataSyncJS.sync("qa", tooLong));
+        var direct = assertThrows(IllegalArgumentException.class, () -> ClientDataSyncJS.syncTo(null, "qa", tooLong));
+        assertTrue(broadcast.getMessage().contains("[NEKO-3019]"));
+        assertEquals(broadcast.getMessage(), direct.getMessage());
         assertEquals(2, dispatcher.broadcast.size());
         assertEquals(2, dispatcher.direct.size());
     }

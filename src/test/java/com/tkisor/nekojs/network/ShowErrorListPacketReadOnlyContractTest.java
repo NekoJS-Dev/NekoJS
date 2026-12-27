@@ -1,16 +1,36 @@
 package com.tkisor.nekojs.network;
 
 import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// The read-only panel preserves snapshots that fit and labels truncated wire copies.
 class ShowErrorListPacketReadOnlyContractTest {
+
+    @Test
+    void invalidRecordCountsAndMissingFlagsFailBeforeDecodingEntries() {
+        for (int count : List.of(-1, 0, 1, Integer.MAX_VALUE)) {
+            var buf = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                buf.writeVarInt(count);
+                if (count == 1) buf.writeZero(12);
+                if (count < 0 || count > 1) buf.writeBoolean(true);
+                var error = assertThrows(DecoderException.class, () -> ShowErrorListPacket.STREAM_CODEC.decode(buf));
+                assertTrue(error.getMessage().contains("[NEKO-3018]"));
+            } finally {
+                buf.release();
+            }
+        }
+        var empty = new ErrorSummaryDTO("", "", 0, 0, "", "");
+        assertEquals(List.of(empty), roundTrip(List.of(empty)));
+    }
 
     @Test
     void emptySnapshotKeepsExplicitOpenAndPassiveRefreshDistinct() {

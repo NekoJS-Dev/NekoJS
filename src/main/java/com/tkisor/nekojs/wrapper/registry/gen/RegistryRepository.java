@@ -56,13 +56,13 @@ public final class RegistryRepository {
         var additional = additionalByRegistry.get(registry);
         Additional conflict = additional == null ? null : additional.get(builder.id);
         if (conflict != null) {
-            throw new IllegalStateException("Duplicate registration '" + builder.id + "' in registry '" + name(registry)
+            throw new IllegalStateException("[NEKO-4075] Duplicate registration '" + builder.id + "' in registry '" + name(registry)
                     + "' (main entry from " + origin + " collides with an additional object of '" + conflict.source() + "')");
         }
         var builders = byRegistry.get(registry);
         Entry previous = builders == null ? null : builders.get(builder.id);
         if (previous != null) {
-            throw new IllegalStateException("Duplicate registration '" + builder.id + "' in registry '" + name(registry)
+            throw new IllegalStateException("[NEKO-4075] Duplicate registration '" + builder.id + "' in registry '" + name(registry)
                     + "' (first from " + previous.origin() + ", second from " + origin + ")");
         }
         builder.freezeDefinition();
@@ -83,13 +83,13 @@ public final class RegistryRepository {
             ResourceKey<? extends Registry<?>> registry, Identifier id, Supplier<?> supplier, Identifier source) {
         LinkedHashMap<Identifier, Entry> builders = byRegistry.get(registry);
         if (builders != null && builders.containsKey(id)) {
-            throw new IllegalStateException("Duplicate registration '" + id + "' in registry '" + name(registry)
+            throw new IllegalStateException("[NEKO-4075] Duplicate registration '" + id + "' in registry '" + name(registry)
                     + "' (additional object of '" + source + "' collides with a main entry)");
         }
         Objects.requireNonNull(id, "id");
         var entries = additionalByRegistry.computeIfAbsent(registry, key -> new LinkedHashMap<>());
         if (entries.putIfAbsent(id, new Additional(registry, id, supplier, source)) != null) {
-            throw new IllegalStateException("Duplicate registration '" + id + "' in registry '" + name(registry)
+            throw new IllegalStateException("[NEKO-4075] Duplicate registration '" + id + "' in registry '" + name(registry)
                     + "' (additional object of '" + source + "' collides with another additional object)");
         }
     }

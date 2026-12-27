@@ -48,7 +48,7 @@ class RegistryRepositoryTest {
             Runnable addDerived = () -> repository.addAdditional(Registries.ITEM, id, LAZY, id);
             (derivedFirst ? addDerived : addMain).run();
             var failure = assertThrows(IllegalStateException.class, (derivedFirst ? addMain : addDerived)::run);
-            assertTrue(failure.getMessage().contains("Duplicate registration 'test:tool' in registry 'minecraft:item'"));
+            assertTrue(failure.getMessage().contains("[NEKO-4075] Duplicate registration 'test:tool' in registry 'minecraft:item'"));
             assertEquals(derivedFirst, repository.undrained().isEmpty());
             assertEquals(!derivedFirst, repository.undeliveredAdditional().isEmpty());
             repository.add(Registries.BLOCK, main);

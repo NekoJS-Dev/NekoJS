@@ -91,7 +91,9 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-3014` | malformed dynamic registry message or reply dropped | 无效动态注册表消息或回执已丢弃 |
 | `NEKO-3015` | dynamic registry sync reply could not be sent | 动态注册表同步回执发送失败 |
 | `NEKO-3016` | client script pack distribution rejected | 检查客户端文件路径与依赖，使用 sign-client 重签客户端内容 |
-| `NEKO-3017` | script pack cache negotiation failed | 同步超时或缓存内容在同步期间发生变化。请重新连接，若问题持续请检查服务器和客户端日志 |
+| `NEKO-3017` | script pack cache negotiation failed | 同步超时或缓存内容在同步期间发生变化。请重新连接，若问题持续请检查服务器和客户端日志。每次最多同步 64 个脚本包，每条客户端资源路径最长 512 个字符。 |
+| `NEKO-3018` | Invalid error snapshot size | 错误条目数量与收到的数据长度不符。请核对两端的模组版本。 |
+| `NEKO-3019` | Client data value exceeds its JSON limit | 脚本发送的值序列化为 JSON 后最多为 32,768 个字符。内部阶段快照上限为 262,144 个字符。 |
 
 <a id="wiki-section-7"></a>
 ## 注册与绑定
@@ -161,12 +163,13 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-4071` | Stage customization or gate declaration rejected | 阶段定制或门禁规则 ID 重复、临时阶段 tick 非正数、作用域或目标未知、目标集合为空、区域/生长阶段/等级范围无效，或构建器已关闭 |
 | `NEKO-4072` | Stage persistence read or write failed | `<world>/nekojs/stages/` 下的阶段存档 JSON 损坏、结构无效或读写失败 |
 | `NEKO-4074` | STARTUP registry selector rejected | 选择器无效，或注册表在当前 Minecraft 版本和加载器组合中未开放 |
-| `NEKO-4075` | STARTUP registry event operation rejected | 检查条目 ID、类型名、末尾构建回调或 supplier。事件对象只读 |
+| `NEKO-4075` | STARTUP registry event operation rejected | 检查条目 ID、类型名、末尾构建回调或 supplier。事件对象只读。同一注册表中的主条目和派生条目不能重用同一个 ID。 |
 | `NEKO-4076` | STARTUP registry builder factory missing | 所选表没有默认构建器，或指定的命名构建器不属于此表 |
 | `NEKO-4077` | Native registry missing in the Fabric registration window | Fabric 提交时找不到已声明的注册表。检查原生注册表的创建与加载器时序 |
 | `NEKO-4078` | STARTUP registry entry rejected during native registration | 查看日志中的表键、条目 ID 和原因。使用 `createCustom` 时检查 supplier 返回值 |
 | `NEKO-4079` | Staged STARTUP registry entries left undelivered | 加载器未提交暂存条目。上一次启动留下的暂存数据会被丢弃 |
 | `NEKO-4080` | Unknown tag registry type | 可用类型为 `item`、`block`、`fluid`、`entity` 和 `biome`。省略类型时默认使用物品注册表。 |
+| `NEKO-4081` | Leading zero in numeric prerelease identifier | 去掉数字标识符的前导零，例如把 `rc.09` 改为 `rc.9`。 |
 | `NEKO-4090` | Mixin preparation/restart required or declaration/library rejected | 先检查引擎配置 `[mixinjs] enabled`（默认关闭），修改后完整重启；准备成功后也要完整重启。其他情况检查缓存、加载器是否接受、目标环境、方法描述符和选项。见 [MixinJS 故障排查](mixinjs_cn#wiki-mixinjs-troubleshooting) |
 | `NEKO-4091` | Mixin callback authority or bridge ownership rejected | 使用本地可信的候选和回调文件；其他运行中的实例不能接管桥接 |
 | `NEKO-4092` | Native hook bypassed or callback decision discarded | 检查线程、同步返回值、控制对象的有效期和类型转换 |

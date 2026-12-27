@@ -176,7 +176,8 @@ class ApiSurfaceModelTest {
 
     @Test
     void prereleaseNumericIdentifiersRejectLeadingZerosAndHaveNoLongLimit() {
-        assertThrows(IllegalArgumentException.class, () -> ApiVersion.parse("1.0.0-rc.09"));
+        var invalid = assertThrows(IllegalArgumentException.class, () -> ApiVersion.parse("1.0.0-rc.09"));
+        assertTrue(invalid.getMessage().contains("[NEKO-4081]"));
         assertThrows(IllegalArgumentException.class, () -> new ApiVersion(1, 0, 0, "00", null));
         assertEquals("1.0.0-rc.0.000abc+09", ApiVersion.parse("1.0.0-rc.0.000abc+09").toString());
         ApiVersion large = ApiVersion.parse("1.0.0-9223372036854775808");

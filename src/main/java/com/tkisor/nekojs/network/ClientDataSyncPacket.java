@@ -36,7 +36,7 @@ public record ClientDataSyncPacket(String key, String json) implements CustomPac
     private static void checkLength(String key, String json, int limit) {
         if (json.length() > limit) {
             throw new IllegalArgumentException(
-                    "client data value for key '" + key + "' serializes to " + json.length()
+                    "[NEKO-3019] Client data value for key '" + key + "' serializes to " + json.length()
                             + " chars, over the " + limit + " limit");
         }
     }

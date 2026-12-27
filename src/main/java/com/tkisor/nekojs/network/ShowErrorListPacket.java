@@ -39,9 +39,10 @@ public record ShowErrorListPacket(List<ErrorSummaryDTO> errors, boolean openIfMi
 
     private static List<ErrorSummaryDTO> readErrors(FriendlyByteBuf buf) {
         int size = buf.readVarInt();
-        // Even an empty record has four length prefixes and two integers.
-        if (size < 0 || size > buf.readableBytes() / 12) {
-            throw new DecoderException("Invalid error snapshot size: " + size);
+        // Each record needs four length prefixes and two integers. Leave room for the final flag.
+        int remaining = buf.readableBytes();
+        if (size < 0 || remaining == 0 || size > (remaining - 1) / 12) {
+            throw new DecoderException("[NEKO-3018] Invalid error snapshot size: " + size);
         }
         List<ErrorSummaryDTO> list = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {

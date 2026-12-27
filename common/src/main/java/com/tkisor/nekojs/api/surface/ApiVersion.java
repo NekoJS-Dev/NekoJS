@@ -29,7 +29,7 @@ public record ApiVersion(int major, int minor, int patch, String prerelease, Str
         if (prerelease != null) {
             for (String identifier : prerelease.split("\\.")) {
                 if (identifier.length() > 1 && identifier.charAt(0) == '0' && isNumeric(identifier)) {
-                    throw new IllegalArgumentException("invalid numeric prerelease identifier: " + identifier);
+                    throw new IllegalArgumentException("[NEKO-4081] Leading zero in numeric prerelease identifier: " + identifier);
                 }
             }
         }

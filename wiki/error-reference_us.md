@@ -91,7 +91,9 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-3014` | malformed dynamic registry message or reply dropped | — |
 | `NEKO-3015` | dynamic registry sync reply could not be sent | — |
 | `NEKO-3016` | client script pack distribution rejected | Check client file paths and dependencies, then sign the client content again with sign-client |
-| `NEKO-3017` | script pack cache negotiation failed | The exchange timed out or the cache changed during sync. Reconnect and check both logs if the issue persists. |
+| `NEKO-3017` | script pack cache negotiation failed | The exchange timed out or the cache changed during sync. Reconnect and check both logs if the issue persists. Each transfer supports up to 64 packs and each client resource path up to 512 characters. |
+| `NEKO-3018` | Invalid error snapshot size | The error count is inconsistent with the packet length. Check the mod versions on both ends. |
+| `NEKO-3019` | Client data value exceeds its JSON limit | Script values are limited to 32,768 characters after JSON serialization. Internal stage snapshots allow up to 262,144 characters. |
 
 <a id="wiki-section-7"></a>
 ## Registration and bindings
@@ -161,12 +163,13 @@ NekoJS does not stop a script for running too long. An infinite loop or an `awai
 | `NEKO-4071` | Stage customization or gate declaration rejected | Duplicate customization or gate rule ID, non-positive temporary ticks, unknown scope or target, empty target set, invalid region/age/level bounds, or a closed builder |
 | `NEKO-4072` | Stage persistence read or write failed | Corrupt JSON, invalid stage file schema or I/O failure under `<world>/nekojs/stages/` |
 | `NEKO-4074` | STARTUP registry selector rejected | The selector is invalid or the registry is not open on this Minecraft version and loader |
-| `NEKO-4075` | STARTUP registry event operation rejected | Check the entry ID, type name, final builder callback or supplier. The Event Object is read-only |
+| `NEKO-4075` | STARTUP registry event operation rejected | Check the entry ID, type name, final builder callback or supplier. The Event Object is read-only. Main and derived entries in one registry must have distinct IDs. |
 | `NEKO-4076` | STARTUP registry builder factory missing | The selected registry has no default builder, or the named builder is unavailable for that registry |
 | `NEKO-4077` | Native registry missing in the Fabric registration window | A declared registry was unavailable when Fabric tried to commit. Check its native creation and loader timing |
 | `NEKO-4078` | STARTUP registry entry rejected during native registration | Check the registry, entry ID and cause in the log. For `createCustom`, check what the supplier returns |
 | `NEKO-4079` | Staged STARTUP registry entries left undelivered | The loader did not deliver the staged entries. Staging from a previous boot is discarded |
 | `NEKO-4080` | Unknown tag registry type | Use `item`, `block`, `fluid`, `entity` or `biome`. Omitting the type selects items. |
+| `NEKO-4081` | Leading zero in numeric prerelease identifier | Remove the leading zero from a numeric identifier. For example, change `rc.09` to `rc.9`. |
 | `NEKO-4090` | Mixin preparation/restart required or declaration/library rejected | First check `[mixinjs] enabled` in the engine config (off by default) and fully restart after changing it; also restart after a successful preparation. Otherwise check the cache, loader acceptance, target environment, method descriptor and options. See [MixinJS troubleshooting](mixinjs_us#wiki-mixinjs-troubleshooting) |
 | `NEKO-4091` | Mixin callback authority or bridge ownership rejected | Use a locally trusted candidate and callback file; another running instance cannot take over the bridge |
 | `NEKO-4092` | Native hook bypassed or callback decision discarded | Check the thread, synchronous return value, control object lifetime and type conversion |
