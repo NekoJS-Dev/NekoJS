@@ -34,7 +34,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
@@ -596,19 +595,7 @@ public final class StageGateEnforcer {
         ClientStageMirror mirror = ClientStageMirror.SHARED;
         boolean hidden = mirror.isItemHidden(id);
         String lockedName = mirror.lockedItemName(id);
-        List<String> requiredStages = mirror.requiredStagesForItem(id);
-        if (!hidden && (lockedName == null || lockedName.isBlank()) && requiredStages.isEmpty()) {
-            return;
-        }
-
-        StageReadView playerView = mirror.playerView();
-        StageReadView serverView = mirror.serverView();
-        List<String> missingStages = new ArrayList<>();
-        for (String stage : requiredStages) {
-            if (!playerView.has(stage) && !serverView.has(stage)) {
-                missingStages.add(stage);
-            }
-        }
+        List<String> missingStages = mirror.missingStagesForItem(id);
 
         boolean isLocked = hidden || (lockedName != null && !lockedName.isBlank()) || !missingStages.isEmpty();
         if (!isLocked) {
@@ -621,12 +608,13 @@ public final class StageGateEnforcer {
 
         if (!missingStages.isEmpty()) {
             tooltipLines.add(
-                    Component.literal("Requires stage: ")
+                    Component.translatableWithFallback("nekojs.tooltip.stage.requires", "Requires stage: %s",
+                                    Component.literal(String.join(", ", missingStages)).withStyle(ChatFormatting.RED))
                             .withStyle(ChatFormatting.GOLD)
-                            .append(Component.literal(String.join(", ", missingStages)).withStyle(ChatFormatting.RED))
             );
         } else {
-            tooltipLines.add(Component.literal("Requires unlocked stage").withStyle(ChatFormatting.RED));
+            tooltipLines.add(Component.translatableWithFallback("nekojs.tooltip.stage.locked", "Requires unlocked stage")
+                    .withStyle(ChatFormatting.RED));
         }
     }
 

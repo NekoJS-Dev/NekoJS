@@ -286,6 +286,28 @@ class StageCandidatePlanAndWireTest {
     }
 
     @Test
+    void sameStageAcrossScopesKeepsItsNameAndReevaluatesAfterDeltas() {
+        var mirror = newIsolatedMirror();
+        var item = NekoId.of("minecraft", "beacon");
+        var gates = new StableStageGatesEvent();
+        gates.item(NekoId.of("test", "p"), "phase1").item(item).scope(StageScope.PLAYER).showInViewer();
+        gates.item(NekoId.of("test", "s"), "phase1").item(item).scope(StageScope.SERVER).showInViewer();
+        var snapshot = CompiledStageGateSnapshot.compile(
+                gates.buildDeclarations(), Set.of(), Map.of(), StageRegistryAccess.PERMISSIVE);
+        StageWireProtocol.applyOnClient(StageWireProtocol.encodeFullSync(
+                Set.of(), Map.of(), Set.of(), Map.of(), snapshot), mirror);
+        assertEquals(List.of("phase1"), mirror.missingStagesForItem(item));
+        StageWireProtocol.applyOnClient(StageWireProtocol.encodeDelta("player", "add", "phase1", 0L), mirror);
+        assertEquals(List.of("phase1"), mirror.missingStagesForItem(item));
+        StageWireProtocol.applyOnClient(StageWireProtocol.encodeDelta("server", "add", "phase1", 0L), mirror);
+        assertTrue(mirror.missingStagesForItem(item).isEmpty());
+        assertEquals(List.of("phase1"), mirror.requiredStagesForItem(item));
+        StageWireProtocol.applyOnClient(StageWireProtocol.encodeDelta("player", "remove", "phase1", 0L), mirror);
+        assertEquals(List.of("phase1"), mirror.missingStagesForItem(item));
+        assertFalse(mirror.isItemHidden(item));
+    }
+
+    @Test
     void wireProtocolSyncsFullDeltasAndGateSummariesUpdatingClientMirrorAndViewerListeners() {
         NekoId diamondSword = NekoId.of("minecraft", "diamond_sword");
         NekoId netherStar = NekoId.of("minecraft", "nether_star");
