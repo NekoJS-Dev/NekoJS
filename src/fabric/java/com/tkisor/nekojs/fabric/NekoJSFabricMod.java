@@ -14,6 +14,7 @@ import com.tkisor.nekojs.fabric.event.FabricEntityEventBindings;
 import com.tkisor.nekojs.fabric.event.FabricLevelEventBindings;
 import com.tkisor.nekojs.fabric.event.FabricPlayerEventBindings;
 import com.tkisor.nekojs.fabric.event.FabricServerEventBindings;
+import com.tkisor.nekojs.platform.compat.ExactStackIngredient;
 import com.tkisor.nekojs.platform.MinecraftIdCompat;
 import com.tkisor.nekojs.platform.FabricPlatform;
 import com.tkisor.nekojs.platform.NekoIdCompat;
@@ -85,6 +86,7 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
                 Platform.instance().isClient());
         // Registration epoch for a new boot: discard and report anything left over from the previous one.
         FabricRegistryAdapter.beginBoot();
+        ExactStackIngredient.register();
 
         FabricBlockEventBindings.register();
         FabricEntityEventBindings.register();

@@ -206,21 +206,9 @@ public final class IngredientResolver {
         return Ingredient.of(items);
     }
 
-    // ===================== Legacy combine used by IngredientJS.or() (kept for compatibility) =====================
-
+    /// Preserve each alternative's predicate and codec, including stack component requirements.
     public static Ingredient combine(List<Ingredient> alternatives) {
-        List<Ingredient> present = alternatives.stream().filter(i -> i != null).toList();
-        if (present.isEmpty()) return Ingredient.of();
-        if (present.size() == 1) return present.getFirst();
-        List<Holder<Item>> holders = new ArrayList<>();
-        for (Ingredient ingredient : present) {
-            // Use getItems() here because getValues() does not expand custom ingredients.
-            for (ItemStack stack : ingredient.getItems()) {
-                if (!stack.isEmpty()) holders.add(stack.getItemHolder());
-            }
-        }
-        if (holders.isEmpty()) return Ingredient.of();
-        return Ingredient.of(holders.stream().map(Holder::value).toArray(Item[]::new));
+        return CompoundIngredient.of(alternatives.stream().filter(i -> i != null && !i.isEmpty()).toArray(Ingredient[]::new));
     }
 
     public static String normalizeItemId(String raw) {

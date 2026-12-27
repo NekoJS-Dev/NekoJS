@@ -6,6 +6,9 @@ import com.tkisor.nekojs.bindings.event.GoalEvents;
 import com.tkisor.nekojs.bindings.static_access.ScriptEventsJS;
 import com.tkisor.nekojs.client.NekoJSClient;
 import com.tkisor.nekojs.command.NekoJSArgumentTypes;
+//? if >=26 {
+import com.tkisor.nekojs.platform.compat.ExactStackIngredient;
+//?}
 import com.tkisor.nekojs.command.NekoJSCommands;
 import com.tkisor.nekojs.core.NeoForgePluginLoader;
 import com.tkisor.nekojs.core.NeoForgeRuntimeBootstrap;
@@ -80,6 +83,9 @@ public class NekoJSMod extends NekoJS {
         // Custom argument types must map to wire infos before any client command sync
         // (AddressArgument in /nekojs trust); console dispatch alone never exercises it.
         NekoJSArgumentTypes.register(modEventBus);
+        //? if >=26 {
+        ExactStackIngredient.register(modEventBus);
+        //?}
         registerEventListeners(modEventBus);
         // Registration epoch for the new startup: discard and diagnose residue from the previous round
         RegistryEventAdapter.beginBoot();
