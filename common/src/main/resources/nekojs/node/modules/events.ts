@@ -1,4 +1,8 @@
 ;(function () {
+  interface NekoEventsHost {
+    __nekoNodeDefine(ids: string[], value: unknown): void
+  }
+
   type NekoEventListener = (...args: unknown[]) => void
 
   /** 与 Node 一致的 events.errorMonitor：仅监听 error 事件而不阻止抛出。 */
@@ -138,9 +142,12 @@
   function on(emitter: EventEmitter, name: string | symbol): AsyncIterableIterator<unknown[]> {
     const queued: unknown[][] = []
     const waiting: NekoEventWaiter[] = []
-    const done = { done: true, value: undefined }
     let closed = false
     let failure: { error: unknown } | undefined
+
+    function done(): IteratorResult<unknown[]> {
+      return { done: true, value: undefined }
+    }
 
     function push(...args: unknown[]): void {
       if (closed) return
@@ -154,7 +161,7 @@
       closed = true
       emitter.off(name, push)
       if (name !== 'error') emitter.off('error', fail)
-      for (const waiter of waiting) waiter.resolve(done)
+      for (const waiter of waiting) waiter.resolve(done())
       waiting.length = 0
     }
 
@@ -170,21 +177,22 @@
     if (name !== 'error') emitter.on('error', fail)
     return {
       [Symbol.asyncIterator]() { return this },
-      next() {
-        if (queued.length) return Promise.resolve({ done: false, value: queued.shift() })
+      next(): Promise<IteratorResult<unknown[]>> {
+        const args = queued.shift()
+        if (args) return Promise.resolve({ done: false, value: args })
         if (failure) {
           const error = failure.error
           failure = undefined
           return Promise.reject(error)
         }
-        if (closed) return Promise.resolve(done)
+        if (closed) return Promise.resolve(done())
         return new Promise((resolve, reject) => waiting.push({ resolve, reject }))
       },
       return() {
         close()
         queued.length = 0
         failure = undefined
-        return Promise.resolve(done)
+        return Promise.resolve(done())
       }
     }
   }
@@ -207,5 +215,6 @@
     listenerCount: listenerCountOf
   }
 
-  globalThis.__nekoNodeDefine(['events', 'node:events'], events)
+  const host = globalThis as unknown as NekoEventsHost
+  host.__nekoNodeDefine(['events', 'node:events'], events)
 })()

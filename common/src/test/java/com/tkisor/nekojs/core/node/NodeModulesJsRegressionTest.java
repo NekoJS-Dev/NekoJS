@@ -272,8 +272,10 @@ class NodeModulesJsRegressionTest {
                     check((await first).value[0] === 'first', 'first queued event')
                     check((await stream.next()).value[0] === 'second', 'second queued event')
                     const waiting = stream.next()
-                    await stream.return()
+                    const finished = await stream.return()
+                    finished.done = false
                     check((await waiting).done && emitter.listenerCount('value') === 0, 'iterator return releases listeners')
+                    check((await stream.next()).done, 'a modified result cannot reopen a closed iterator')
                     check(emitter.listenerCount('error') === 1, 'existing error listener preserved')
                     const other = new events.EventEmitter()
                     const iter = events.on(other, 'value')[Symbol.asyncIterator]()
@@ -322,6 +324,18 @@ class NodeModulesJsRegressionTest {
                     const util = req('node:util')
                     const obj = { key: 'value', get(cb) { cb(null, this.key) } }
                     check(await util.promisify(obj.get).call(obj) === 'value', 'promisify receiver')
+                    const method = util.callbackify(function (suffix) { return Promise.resolve(this.key + suffix) })
+                    const observed = await new Promise((resolve, reject) => {
+                      method.call(obj, '!', function (error, result) {
+                        if (error) reject(error)
+                        else resolve([this, result])
+                      })
+                    })
+                    check(observed[0] === obj && observed[1] === 'value!', 'callbackify receivers and arguments')
+                    const rejection = await new Promise(resolve => {
+                      util.callbackify(() => Promise.reject('failed')).call(obj, function (err) { resolve([this, err]) })
+                    })
+                    check(rejection[0] === obj && rejection[1] === 'failed', 'callbackify failure receiver')
                     check(util.format('r: %s %d', 'x') === 'r: x %d', 'unfilled placeholder')
                     check(util.format('r: %s %% %d', 'x', 3, 'y') === 'r: x % 3 y', 'extra argument')
                     const b = new ArrayBuffer(12), v = new Uint8Array(b, 4, 3), data = new DataView(b, 4, 4)

@@ -1,4 +1,9 @@
 ;(function () {
+  interface NekoUtilHost {
+    __nekoNodeDefine(ids: string[], value: unknown): void
+    structuredClone?: (value: unknown) => unknown
+  }
+  const host = globalThis as unknown as NekoUtilHost
   const inspectCustom = Symbol.for('nodejs.util.inspect.custom')
 
   function format(format: unknown, ...args: unknown[]): string {
@@ -29,21 +34,24 @@
   inspect.custom = inspectCustom
 
   function promisify(fn: Function): Function {
-    return function promisified(...args: unknown[]): Promise<unknown> {
-      return new Promise((resolve, reject) => fn.call(this, ...args, (err, value) => { if (err) reject(err); else resolve(value) }))
+    return function promisified(this: unknown, ...args: unknown[]): Promise<unknown> {
+      return new Promise((resolve, reject) => fn.call(this, ...args, (err: unknown, value: unknown) => {
+        if (err) reject(err)
+        else resolve(value)
+      }))
     }
   }
 
   function callbackify(fn: Function): Function {
-    return function callbackified(...args: unknown[]): void {
+    return function callbackified(this: unknown, ...args: unknown[]): void {
       const cb = args.pop() as Function
-      Promise.resolve(fn.call(this, ...args)).then(value => cb(null, value), err => cb(err))
+      Promise.resolve(fn.call(this, ...args)).then(value => cb.call(this, null, value), err => cb.call(this, err))
     }
   }
 
   function deprecate<T extends Function>(fn: T, message: string, code?: string): T {
     let warned = false
-    return function deprecated(...args: unknown[]): unknown {
+    return function deprecated(this: unknown, ...args: unknown[]): unknown {
       if (!warned) {
         warned = true
         if (typeof console !== 'undefined' && typeof console.warn === 'function') console.warn(code ? `[${code}] ${message}` : message)
@@ -118,7 +126,7 @@
   }
 
   type NekoCloneSeen = Map<unknown, unknown>
-  const nativeClone = globalThis.structuredClone
+  const nativeClone = host.structuredClone
 
   /** structuredClone 值语义：深拷贝普通对象/数组/Date/RegExp/Map/Set/TypedArray/ArrayBuffer，保环。 */
   function cloneValue(value: unknown, seen: NekoCloneSeen): unknown {
@@ -238,6 +246,6 @@
     }
   }
 
-  globalThis.__nekoNodeDefine(['util', 'node:util'], util)
-  globalThis.structuredClone = structuredClone
+  host.__nekoNodeDefine(['util', 'node:util'], util)
+  host.structuredClone = structuredClone
 })()
