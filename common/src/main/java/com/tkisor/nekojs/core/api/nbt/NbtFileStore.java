@@ -50,15 +50,7 @@ public final class NbtFileStore {
     public void write(String rawPath, NbtValue.CompoundValue value) {
         files.write(rawPath, path -> {
             try {
-                byte[] content = codec.encodeCompressed(Objects.requireNonNull(value, "value"), limits);
-                if (content == null) {
-                    throw path.error(ApiErrorCodes.INVALID_NBT, "NBT codec returned no data", null);
-                }
-                if (content.length > limits.maxCompressedBytes()) throw files.fileTooLarge(path, null);
-                if (!value.equals(codec.decodeCompressed(content, limits))) {
-                    throw path.error(ApiErrorCodes.INVALID_NBT, "Encoded NBT did not preserve the value", null);
-                }
-                return content;
+                return VerifiedNbtBinaryCodec.encodeVerified(codec, Objects.requireNonNull(value, "value"), limits);
             } catch (NbtBinaryException error) {
                 throw codecError(path, error);
             }
@@ -68,7 +60,8 @@ public final class NbtFileStore {
     private ApiInvocationException codecError(ResolvedPath path, NbtBinaryException error) {
         return switch (error.reason()) {
             case INVALID -> path.error(ApiErrorCodes.INVALID_NBT, "NBT file is not valid", error);
-            case LIMIT -> path.error(ApiErrorCodes.NBT_LIMIT_EXCEEDED, "NBT file exceeds portable limits", error);
+            case LIMIT -> path.error(ApiErrorCodes.NBT_LIMIT_EXCEEDED,
+                    "NBT file exceeds portable limits: " + error.getMessage(), error);
             case FILE_SIZE -> files.fileTooLarge(path, error);
             case UNSUPPORTED -> new ApiInvocationException(ApiErrorCodes.UNSUPPORTED_CAPABILITY,
                     "NBT binary I/O is unavailable on this platform",

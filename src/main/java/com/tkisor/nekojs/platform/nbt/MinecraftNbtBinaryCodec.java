@@ -2,7 +2,7 @@
 package com.tkisor.nekojs.platform.nbt;
 
 import com.tkisor.nekojs.api.data.NbtValue;
-import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
+import com.tkisor.nekojs.core.api.nbt.VerifiedNbtBinaryCodec;
 import com.tkisor.nekojs.api.nbt.NbtBinaryException;
 import com.tkisor.nekojs.api.nbt.NbtBinaryLimits;
 import net.minecraft.nbt.ByteArrayTag;
@@ -33,7 +33,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
+public final class MinecraftNbtBinaryCodec extends VerifiedNbtBinaryCodec {
     public static final MinecraftNbtBinaryCodec INSTANCE = new MinecraftNbtBinaryCodec();
 
     private MinecraftNbtBinaryCodec() {
@@ -57,12 +57,13 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
             ensureDecodedSize(value, limits);
             return value;
         } catch (IOException | RuntimeException exception) {
+            NativeNbtReader.checkBudgetFailure(exception, limits);
             throw nativeFailure("Failed to decode compressed NBT", exception);
         }
     }
 
     @Override
-    public byte[] encodeCompressed(NbtValue.CompoundValue root, NbtBinaryLimits limits) throws NbtBinaryException {
+    protected byte[] encodePayload(NbtValue.CompoundValue root, NbtBinaryLimits limits) throws NbtBinaryException {
         if (root == null) {
             throw invalid("NBT root compound must not be null");
         }
@@ -334,19 +335,8 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
     private static NbtBinaryException nativeFailure(String operation, Throwable cause) {
         NbtBinaryException.Reason reason = hasCause(cause, CompressedLimitException.class)
                 ? NbtBinaryException.Reason.FILE_SIZE
-                : hasCauseNamed(cause, "NbtAccounter")
-                ? NbtBinaryException.Reason.LIMIT
                 : NbtBinaryException.Reason.INVALID;
         return new NbtBinaryException(reason, operation + ": " + cause.getMessage(), cause);
-    }
-
-    private static boolean hasCauseNamed(Throwable cause, String nameFragment) {
-        for (Throwable current = cause; current != null; current = current.getCause()) {
-            if (current.getClass().getSimpleName().contains(nameFragment)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean hasCause(Throwable cause, Class<? extends Throwable> type) {

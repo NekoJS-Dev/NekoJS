@@ -2,7 +2,7 @@
 package com.tkisor.nekojs.platform.nbt;
 
 import com.tkisor.nekojs.api.data.NbtValue;
-import com.tkisor.nekojs.api.nbt.NbtBinaryCodec;
+import com.tkisor.nekojs.core.api.nbt.VerifiedNbtBinaryCodec;
 import com.tkisor.nekojs.api.nbt.NbtBinaryException;
 import com.tkisor.nekojs.api.nbt.NbtBinaryLimits;
 import net.minecraft.nbt.ByteArrayTag;
@@ -31,7 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.io.UTFDataFormatException;
 
-public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
+public final class MinecraftNbtBinaryCodec extends VerifiedNbtBinaryCodec {
     public static final MinecraftNbtBinaryCodec INSTANCE = new MinecraftNbtBinaryCodec();
 
     private MinecraftNbtBinaryCodec() {
@@ -48,6 +48,7 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
         try (ByteArrayInputStream input = new ByteArrayInputStream(compressed)) {
             nativeRoot = NbtIo.readCompressed(input, new NbtAccounter(limits.maxDecodedBytes(), NbtValue.MAX_DEPTH));
         } catch (IOException | RuntimeException exception) {
+            NativeNbtReader.checkBudgetFailure(exception, limits);
             throw translateNativeFailure("read", exception);
         }
 
@@ -57,7 +58,7 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
     }
 
     @Override
-    public byte[] encodeCompressed(NbtValue.CompoundValue root, NbtBinaryLimits limits) throws NbtBinaryException {
+    protected byte[] encodePayload(NbtValue.CompoundValue root, NbtBinaryLimits limits) throws NbtBinaryException {
         requireLimits(limits);
         if (root == null) throw invalid("NBT root cannot be null");
 
@@ -283,17 +284,10 @@ public final class MinecraftNbtBinaryCodec implements NbtBinaryCodec {
         if (failure instanceof LimitedOutputException) {
             return fileSize("Native NBT " + operation + " exceeded the compressed size limit", failure);
         }
-        if (failure instanceof UTFDataFormatException || isAccountingFailure(failure)) {
+        if (failure instanceof UTFDataFormatException) {
             return limit("Native NBT " + operation + " exceeded a size limit", failure);
         }
         return invalid("Native NBT " + operation + " failed", failure);
-    }
-
-    private static boolean isAccountingFailure(Throwable failure) {
-        for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (current.getClass().getName().equals("net.minecraft.nbt.NbtAccounterException")) return true;
-        }
-        return false;
     }
 
     private static NbtBinaryException invalid(String message) {

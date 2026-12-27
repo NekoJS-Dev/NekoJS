@@ -118,6 +118,61 @@ class MinecraftNbtBinaryCodecTest {
     }
 
     @Test
+    void encodeChecksNativeAllocationsBeforeReturningOrReplacingAFile(@TempDir Path dataRoot) throws Exception {
+        var rows = new LinkedHashMap<String, NbtValue>();
+        var value = NbtValue.string("x".repeat(1_580));
+        for (int i = 0; i < 1_600; i++) rows.put("row" + i, value);
+        var small = NbtValue.compound(rows);
+        var compressed = codec.encodeCompressed(small, NbtBinaryLimits.DEFAULT);
+        assertEquals(small, codec.decodeCompressed(compressed, NbtBinaryLimits.DEFAULT));
+
+        for (int i = 1_600; i < 5_000; i++) rows.put("row" + i, value);
+        var reported = NbtValue.compound(rows);
+        var relaxed = new NbtBinaryLimits(NbtBinaryLimits.DEFAULT.maxCompressedBytes(), 32L * 1_048_576);
+        byte[] original = codec.encodeCompressed(reported, relaxed);
+        // Each native read pass can charge strings differently. Follow the actual reader.
+        boolean readable;
+        try {
+            assertEquals(reported, codec.decodeCompressed(original, NbtBinaryLimits.DEFAULT));
+            readable = true;
+        } catch (NbtBinaryException rejected) {
+            assertEquals(NbtBinaryException.Reason.LIMIT, rejected.reason());
+            readable = false;
+        }
+        if (readable) {
+            assertEquals(reported, codec.decodeCompressed(
+                    codec.encodeCompressed(reported, NbtBinaryLimits.DEFAULT), NbtBinaryLimits.DEFAULT));
+        } else {
+            var rejected = assertThrows(NbtBinaryException.class,
+                    () -> codec.encodeCompressed(reported, NbtBinaryLimits.DEFAULT));
+            assertEquals(NbtBinaryException.Reason.LIMIT, rejected.reason());
+            assertTrue(rejected.getMessage().contains("allocation limit 8388608"));
+        }
+
+        // This is still under 8 MiB on disk before compression, but exceeds both allocation budgets.
+        for (int i = 5_000; i < 5_200; i++) rows.put("row" + i, value);
+        var large = NbtValue.compound(rows);
+        var failure = assertThrows(NbtBinaryException.class, () -> codec.encodeCompressed(large, NbtBinaryLimits.DEFAULT));
+        assertEquals(NbtBinaryException.Reason.LIMIT, failure.reason());
+        assertTrue(failure.getMessage().contains("allocation limit 8388608"));
+        byte[] encoded = codec.encodeCompressed(large, relaxed);
+        var readFailure = assertThrows(NbtBinaryException.class,
+                () -> codec.decodeCompressed(encoded, NbtBinaryLimits.DEFAULT));
+        assertEquals(failure.reason(), readFailure.reason());
+        assertEquals(large, codec.decodeCompressed(encoded, relaxed));
+
+        var facade = new DefaultNbtFacade(dataRoot, codec);
+        facade.write("probe.nbt", small);
+        Path file = dataRoot.resolve("probe.nbt");
+        byte[] before = Files.readAllBytes(file);
+        var error = assertThrows(ApiInvocationException.class, () -> facade.write("probe.nbt", large));
+        assertEquals(ApiErrorCodes.NBT_LIMIT_EXCEEDED, error.code());
+        assertTrue(error.getMessage().contains("Native NBT read budget"));
+        assertArrayEquals(before, Files.readAllBytes(file));
+        assertEquals(small, facade.read("probe.nbt"));
+    }
+
+    @Test
     void rejectsUnreadableContainerDepthBeforeReplacingThePreviousFile(@TempDir Path dataRoot) throws Exception {
         DefaultNbtFacade facade = new DefaultNbtFacade(dataRoot, codec);
         Path path = dataRoot.resolve("value.nbt");
