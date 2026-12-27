@@ -206,8 +206,12 @@ public final class TextLayouter {
             }
             // A word wider than the limit is broken by code points; a single code point may
             // still overflow the limit, which is reported through the layout width.
+            if (font.stringWidth(word) <= limit) {
+                current.append(word);
+                continue;
+            }
             int start = 0;
-            while (start < word.length() && font.stringWidth(word.substring(start)) > limit) {
+            while (start < word.length()) {
                 int end = fittingEnd(font, word, start, limit);
                 if (end == start) {
                     end = start + Character.charCount(word.codePointAt(start));

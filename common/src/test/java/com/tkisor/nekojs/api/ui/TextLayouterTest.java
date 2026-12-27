@@ -69,6 +69,29 @@ class TextLayouterTest {
     }
 
     @Test
+    void wrappingLongWordsDoesNotMeasureTheEntireSuffixForEachLine() {
+        class CountingFont implements FontAdapter {
+            int measured;
+            @Override public int stringWidth(String text) { measured += text.length(); return text.length(); }
+            @Override public int lineHeight() { return 9; }
+            @Override public int ascent() { return 7; }
+        }
+        int previous = 0;
+        for (int length : List.of(512, 1024, 2048, 4096)) {
+            var font = new CountingFont();
+            String word = "x".repeat(length);
+            var layout = TextLayouter.layout(font, word, 16, true, TextLayouter.Truncation.OFF);
+            assertEquals(length / 16, layout.lines().size());
+            assertEquals(word, String.join("", layout.lines()));
+            assertEquals(16, layout.width());
+            if (previous > 0) assertTrue(font.measured < previous * 2.2, "Expected linear growth in measured characters");
+            previous = font.measured;
+        }
+        assertEquals(List.of("aaaaa", "a bb"),
+                TextLayouter.layout(FONT, "aaaaaa bb", 10, true, TextLayouter.Truncation.OFF).lines());
+    }
+
+    @Test
     void explicitNewlinesSplitParagraphs() {
         TextLayout layout = TextLayouter.layout(FONT, "ab\ncd", 100, true, TextLayouter.Truncation.OFF);
         assertEquals(List.of("ab", "cd"), layout.lines());
