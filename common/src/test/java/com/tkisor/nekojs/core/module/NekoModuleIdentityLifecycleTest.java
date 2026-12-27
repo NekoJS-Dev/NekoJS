@@ -172,6 +172,38 @@ class NekoModuleIdentityLifecycleTest {
     }
 
     @Test
+    void esmRequireRespectsDeclarationAndExpressionScopes() throws IOException {
+        Path dir = paths.serverScripts().resolve("src");
+        Files.writeString(dir.resolve("comment.mjs"), "const /* local */ require = id => id; export const ok = require('own');");
+        Files.writeString(dir.resolve("generator.mjs"), "function* require(){yield 1} export const ok = require().next().value;");
+        Files.writeString(dir.resolve("scoped.mjs"), """
+                const first = 1 +
+                    2, /* local */ require = id => id;
+                class C { static /* local */ { var require; } }
+                const obj = { /* method */ run() { var require; } };
+                export const ok = require(first);
+                """);
+        assertEquals("own", asValue(host.loadEntry("./server_scripts/src/comment.mjs")).getMember("ok").asString());
+        assertEquals(1, asValue(host.loadEntry("./server_scripts/src/generator.mjs")).getMember("ok").asInt());
+        assertEquals(3, asValue(host.loadEntry("./server_scripts/src/scoped.mjs")).getMember("ok").asInt());
+
+        Files.writeString(paths.root().resolve("sibling.cjs"), "module.exports = 'root';");
+        Files.writeString(dir.resolve("sibling.cjs"), "module.exports = 'sibling';");
+        Files.writeString(dir.resolve("expression.mjs"), """
+                const f = function require(){ return require };
+                const C = class require { static self() { return require; } };
+                export const ok = f() === f && C.self() === C && require('./sibling.cjs');
+                """);
+        Files.writeString(dir.resolve("loop.mjs"), """
+                for (const require of []) {}
+                for (let require = 0; require < 2; require++) {}
+                export const ok = require('./sibling.cjs');
+                """);
+        assertEquals("sibling", asValue(host.loadEntry("./server_scripts/src/expression.mjs")).getMember("ok").asString());
+        assertEquals("sibling", asValue(host.loadEntry("./server_scripts/src/loop.mjs")).getMember("ok").asString());
+    }
+
+    @Test
     void apiModulesShareCjsAndEsmNamespacesWithoutCreatingGlobals() throws Exception {
         try (var in = getClass().getResourceAsStream("/nekojs/node/internal/define.js")) {
             assertNotNull(in);

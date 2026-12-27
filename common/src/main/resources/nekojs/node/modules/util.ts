@@ -118,6 +118,7 @@
   }
 
   type NekoCloneSeen = Map<unknown, unknown>
+  const nativeClone = globalThis.structuredClone
 
   /** structuredClone 值语义：深拷贝普通对象/数组/Date/RegExp/Map/Set/TypedArray/ArrayBuffer，保环。 */
   function cloneValue(value: unknown, seen: NekoCloneSeen): unknown {
@@ -141,6 +142,12 @@
       seen.set(value, copy)
       return copy
     }
+    if (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer) {
+      // Only the host can wrap the same shared memory in a distinct SharedArrayBuffer.
+      const copy = typeof nativeClone === 'function' ? nativeClone(value) : value
+      seen.set(value, copy)
+      return copy
+    }
     if (value instanceof Map) {
       const copy = new Map()
       seen.set(value, copy)
@@ -157,7 +164,7 @@
     }
     if (ArrayBuffer.isView(value)) {
       const ctor = (value as object).constructor as NekoTypedArrayCtor
-      const buffer = cloneValue(value.buffer, seen) as ArrayBuffer
+      const buffer = cloneValue(value.buffer, seen) as ArrayBufferLike
       let copy: unknown
       if (value instanceof DataView) copy = new DataView(buffer, value.byteOffset, value.byteLength)
       else copy = new ctor(buffer, value.byteOffset, (value as Uint8Array).length)
@@ -181,7 +188,7 @@
     return copy
   }
 
-  interface NekoTypedArrayCtor { new (buffer: ArrayBuffer, offset: number, length: number): unknown }
+  interface NekoTypedArrayCtor { new (buffer: ArrayBufferLike, offset: number, length: number): unknown }
 
   function structuredClone(value: unknown): unknown {
     return cloneValue(value, new Map())

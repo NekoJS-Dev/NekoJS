@@ -328,6 +328,20 @@ class NodeModulesJsRegressionTest {
                     check(copy.v.length === 3 && copy.data.byteLength === 4 && copy.data.buffer === copy.b, 'view bounds')
                     copy.v[0] = 8
                     check(copy.data.getUint8(0) === 8 && v[0] === 0, 'view alias and original isolation')
+                    const shared = new SharedArrayBuffer(10), bytes = new Uint8Array(shared, 4, 3)
+                    bytes.set([3, 4, 5])
+                    const view = new DataView(shared, 5, 2)
+                    for (const src of [{shared, bytes, view}, {view, bytes, shared}]) {
+                      const out = structuredClone({...src, alias: bytes})
+                      check(out.shared instanceof SharedArrayBuffer && out.shared.byteLength === 10, 'shared storage')
+                      check(out.bytes !== bytes && out.bytes === out.alias && out.bytes.buffer === out.shared, 'shared view alias')
+                      check(out.bytes.byteOffset === 4 && out.bytes.length === 3 && out.bytes.join() === '3,4,5', 'shared view range')
+                      check(out.view !== view && out.view.buffer === out.shared && out.view.byteOffset === 5 && out.view.byteLength === 2, 'shared data view')
+                      out.view.setUint8(0, 9)
+                      check(bytes[1] === 9 && out.bytes[1] === 9, 'shared data stays shared')
+                      bytes[1] = 4
+                      check(out.view.getUint8(0) === 4, 'shared updates in both directions')
+                    }
                     """);
         }
     }
