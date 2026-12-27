@@ -88,7 +88,7 @@ Every event group is available on NeoForge. Fabric 26.x supports most common eve
 
 | Event group | Script type | NeoForge | Fabric 26.x |
 |---|---|---|---|
-| `ServerEvents` | Server | All | No `lootTables`, `tags` or `generateData`; trade events can be listened to but have no effect |
+| `ServerEvents` | Server | All | Includes tags, loot tables, data generation and villager trades |
 | `PlayerEvents` | Server | All | All |
 | `EntityEvents` | Server | All | No `useItem*` events |
 | `BlockEvents` | Server | All (`modification` on 26.x only) | No `entityMultiPlaced` or `toolModification` |
@@ -100,7 +100,7 @@ Every event group is available on NeoForge. Fabric 26.x supports most common eve
 | `CapabilityEvents` | Startup | Yes | Yes, with different methods |
 | `CommandEvents` | Server | `register`, `command` | `register` only |
 | `KeyBindEvents` | Client | 26.x only | Yes |
-| `ClientEvents` | Client | All | Only `tickPre`, `tickPost`, `tick`, `hud`, `screenRender` |
+| `ClientEvents` | Client | All | Includes client ticks, rendering and stable local player ticks |
 | `RecipeViewerEvents` | Client | Requires JEI | No |
 | `ProbeEvents` | Server | Yes | No |
 | `ScriptEvents` | Startup | Yes | Yes |
@@ -124,10 +124,10 @@ Server lifecycle, ticks and data loading. Use them in `server_scripts`.
 | `datapackSync` | When data packs are synced to players | |
 | `tagsUpdated` | After tags reload | |
 | `lootTableLoad` | As each loot table loads | Cancellable on NeoForge |
-| `lootTables` | On data reload | **Read and write loot tables by id**; NeoForge only, see below |
-| `tags` | While tags load | **Change tags**, filtered by registry id; NeoForge only, see below |
-| `generateData` | On data reload | **Generate data pack files**, filtered by stage (currently only `'after_mods'`); NeoForge only |
-| `tradeDeclaration` / `tradeReload` | On startup and reload | Villager trades; only take effect on NeoForge |
+| `lootTables` | On data reload | **Read and write loot tables by ID**. See below |
+| `tags` | While tags load | **Change tags**, filtered by registry ID. See below |
+| `generateData` | On data reload | **Generate data pack files** for the `after_mods` stage |
+| `tradeDeclaration` / `tradeReload` | On startup and reload | Declare or inspect villager trades. If collection fails, existing trades remain and the pending changes are discarded |
 
 ```javascript
 import { ServerEvents } from "nekojs:event/versioned";
@@ -141,7 +141,7 @@ ServerEvents.started(event => {
 <a id="wiki-section-8"></a>
 ### Loot tables: ServerEvents.lootTables
 
-NeoForge only. Fires on every data reload (entering a world, `/reload`), and changes apply in that same reload.
+On NeoForge and Fabric 26.x this fires on every data reload, including world entry and `/reload`. Changes apply in that same reload.
 
 | Method | Description |
 |---|---|
@@ -238,15 +238,17 @@ Files go under `nekojs/data`, and paths are relative to it. `neoforge:add_loot_t
 <a id="wiki-section-10"></a>
 ### Tags: ServerEvents.tags
 
-NeoForge only. Filtered by registry id, such as `'minecraft:item'` or `'minecraft:block'`.
+On NeoForge and Fabric 26.x, filter by registry ID, such as `'minecraft:item'` or `'minecraft:block'`.
 
 | Method | Description |
 |---|---|
 | `add(tag, id)` | Add an entry to a tag |
 | `remove(tag, id)` | Remove an entry from a tag |
-| `removeAll(tag)` | Empty a tag |
-| `replaceAll(tag, ...ids)` | Replace everything in a tag with the given entries |
+| `removeAll(tag)` | Delete the tag definition |
+| `replaceAll(tag, ...ids)` | Replace all entries. With no entries this deletes the definition just like `removeAll(tag)` |
 | `getEntries(tag)` | Read a tag's current entries |
+
+Deleting a definition can prevent another tag with a required reference to it from loading. Optional references may be absent. Use `add(tag, id)` in the same callback to recreate the tag. To keep an empty tag, remove its entries individually.
 
 ```javascript
 import { ServerEvents } from "nekojs:event/versioned";
@@ -278,7 +280,7 @@ Player events. Use them in `server_scripts`.
 | `respawned` | — | — | A player respawns |
 | `cloned` | — | — | Player data is copied after death or when returning from the End |
 | `changedDimension` | — | — | A player changes dimension |
-| `advancement` | — | — | A player earns an advancement |
+| `advancement` | — | — | Both stable and versioned callbacks fire for advancements with a `display` section, even when chat announcements are disabled. Advancements without display information, such as recipe unlocks, are skipped |
 | `containerOpened` / `containerClosed` | — | — | A container screen opens / closes |
 | `entityInteract` | — | Cancellable | A player right-clicks an entity |
 | `crafted` | Item id | — | A player crafts an item |
@@ -355,7 +357,7 @@ Block events. Use them in `server_scripts`. Most are filtered by block id.
 | `rightClicked` / `leftClicked` | Cancellable | A player right-clicks / left-clicks a block |
 | `neighborNotify` | Cancellable | A block tells its neighbors to update |
 | `fluidPlaced` | Cancellable | A fluid creates a block, such as lava and water making cobblestone |
-| `farmlandTrample` | Cancellable | Farmland is trampled |
+| `farmlandTrample` | Cancellable | Fires when farmland would turn into dirt. Returning `true` preserves the farmland and leaves normal fall damage intact |
 | `portalSpawn` | Cancellable | A Nether portal forms |
 | `toolModification` | Cancellable | A tool changes a block, such as stripping a log with an axe or tilling with a hoe. NeoForge only |
 | `randomTick` | — | A block's random tick. Only blocks that random-tick fire it, such as wheat or grass; stone never does |
@@ -503,7 +505,8 @@ ItemEvents.modification(event => {
 A few details:
 
 - `saturation` is a multiplier, as in KubeJS. The saturation restored is `nutrition` × `saturation` × 2.
-- An item that could not be eaten before gets an eating action when you set `food`, lasting 1.6 seconds by default. If you give `eatSeconds`, that duration is used.
+- On 26.x, omitting `eatSeconds` from `food` preserves an existing consumable component. A honey bottle keeps its 2-second drinking animation, honey bottle sound and poison removal effect. An item without a consumable gets a 1.6-second eating action by default.
+- Setting `eatSeconds` explicitly replaces the entire consumable component. Giving the honey bottle `{ nutrition: 6, saturation: 0.1, eatSeconds: 3 }` switches to a 3-second eating animation with the generic eating sound and removes its original consumption effects.
 - `attackDamage` and `attackSpeed` are added to the player's base values: base attack damage is 2 and base attack speed is 4. You can set just one of them; the item's other attribute bonuses are kept.
 - In `tool`, `miningSpeed` is required, `damagePerBlock` defaults to 1 and `canDestroyBlocksInCreative` defaults to true. On 26.x you cannot set a mining level on the item.
 
@@ -756,7 +759,7 @@ Client ticks, drawing and resource generation. Goes in `client_scripts`; apply c
 | `tickPre` / `tickPost` | All | Once per client tick. The old name `tick` equals `tickPost` |
 | `hud` | All | **Draw on the screen** every frame; see below |
 | `screenRender` | All | **Draw on a screen** such as a chest; see below |
-| `playerTickPre` / `playerTickPost` | NeoForge | Once per tick for the local player. The server equivalents are `PlayerEvents.tickPre` / `tickPost` |
+| `playerTickPre` / `playerTickPost` | NeoForge and Fabric 26.x | On Fabric, import `ClientEvents` from `nekojs:event/stable`. Each fires once per local player tick. The server equivalents are `PlayerEvents.tickPre` and `tickPost` |
 | `interactionKey` | NeoForge | The player presses attack, use or pick block. Cancellable; cancelling stops vanilla from handling the key |
 | `loggedIn` / `loggedOut` / `cloned` | NeoForge | The client connects / disconnects / its player object is replaced |
 | `hudRender` | NeoForge | Register HUD drawing by id, with layers and ordering; see below |
