@@ -183,6 +183,7 @@ NekoJS 不会因为脚本运行太久而中断它。死循环或永远不会完�
 | `NEKO-5006` | Skipped custom ingredient that failed to match item | 自定义原料检查物品时抛出异常，输入筛选器已跳过这项原料。调试日志中有物品 ID 和异常原因。 |
 | `NEKO-5007` | Skipped recipe with invalid load conditions | 已跳过加载条件无效的数据包配方。检查日志中该配方的 `neoforge:conditions` 或 `fabric:load_conditions` 字段，并确认提供条件的模组已安装。 |
 | `NEKO-5008` | Missing recipe filter operand | 为 `and`、`or` 和 `not` 提供有效的配方筛选条件。非空数组中至少要有一个非 null 的筛选条件。 |
+| `NEKO-5009` | Skipped malformed data pack recipe JSON | 已跳过数据包中 JSON 语法错误的配方。修复日志中指定的配方。Minecraft 26.1 和 26.2 会继续加载其余配方。 |
 | `NEKO-5010` | Invalid loot pool roll range | 用 `[min, max]` 同时提供战利品池抽取次数的下限和上限。 |
 | `NEKO-5200` | selected recipe method threw a checked exception; no overload or schema fallback | 所选配方方法抛出受检异常；保留原因，不再尝试其他重载 |
 | `NEKO-5201` | selected recipe method is inaccessible; invocation rejected | 已选配方方法不可访问，调用被拒绝 |

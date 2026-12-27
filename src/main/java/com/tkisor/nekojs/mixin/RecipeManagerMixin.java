@@ -4,7 +4,7 @@ package com.tkisor.nekojs.mixin;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
+import com.tkisor.nekojs.resource.RecipeSourceReader;
 import com.mojang.serialization.JsonOps;
 //? if >=26.3 {
 /*import com.mojang.serialization.Lifecycle;
@@ -72,7 +72,6 @@ import java.util.stream.Collectors;
 *///?} else {
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 //?}
-import java.io.Reader;
 import java.util.*;
 import java.util.List;
 import java.util.function.Consumer;
@@ -200,11 +199,12 @@ public abstract class RecipeManagerMixin implements IRecipeManagerExtension, Can
         FileToIdConverter converter = FileToIdConverter.registry(Registries.RECIPE);
         for (Map.Entry<Identifier, Resource> entry : converter.listMatchingResources(manager).entrySet()) {
             Identifier id = converter.fileToId(entry.getKey());
-            try (Reader reader = entry.getValue().openAsReader()) {
-                this.nekojs$baseJsons.put(id, JsonParser.parseReader(reader));
+            try {
+                JsonElement source = RecipeSourceReader.read(id, entry.getValue());
+                if (source != null) this.nekojs$baseJsons.put(id, source);
             } catch (Exception e) {
                 this.nekojs$sourceJsonsValid = false;
-                NekoJS.LOGGER.warn("Failed to parse recipe JSON '{}'; it will be skipped", id, e);
+                NekoJS.LOGGER.warn("[NEKO-1008] Failed to read recipe JSON '{}', rejecting script replay", id, e);
             }
         }
     }
