@@ -295,6 +295,50 @@ class ValParserTest {
     }
 
     @Test
+    void asyncFunctionsRetainTheirParametersBodiesAndOffsets() {
+        String source = "const test = async () => {};";
+        var initializer = assertInstanceOf(ValNode.VarDecl.class, first(parse(source))).init();
+        var empty = assertInstanceOf(ValNode.ArrowFunc.class, initializer);
+        assertEquals(List.of(), empty.params());
+        assertEquals(source.indexOf("async"), empty.start());
+        assertEquals(source.indexOf(';'), empty.end());
+
+        String call = "register(async /* prefix */ ( /* a */ ctx, // b\n gui, ) /* end */ => /* body */ { ctx.draw(gui); }, after);";
+        var registration = assertInstanceOf(ValNode.CallExpr.class, first(parse(call)));
+        assertEquals(2, registration.args().size());
+        var arrow = assertInstanceOf(ValNode.ArrowFunc.class, registration.args().getFirst());
+        assertEquals(List.of("ctx", "gui"), arrow.params());
+        assertEquals(call.indexOf("async"), arrow.start());
+        assertEquals(call.indexOf(", after"), arrow.end());
+        assertEquals(call.indexOf("draw"), findMember(arrow, "draw").start());
+
+        var single = assertInstanceOf(ValNode.ArrowFunc.class, first(parse("async /* prefix */ x /* end */ => x.run()")));
+        assertEquals(List.of("x"), single.params());
+        assertNotNull(findMember(single, "run"));
+        var function = assertInstanceOf(ValNode.FuncDecl.class, first(parse(
+                "async /* prefix */ function load /* params */ ( /* arg */ input ) /* body */ { input.run(); }")));
+        assertEquals("load", function.name());
+        assertEquals(List.of("input"), function.params());
+        assertEquals(1, function.body().size());
+    }
+
+    @Test
+    void asyncRemainsAnIdentifierOutsideAsyncFunctionHeads() {
+        for (String source : List.of("async()", "async /* call */ (x => x)", "async(() => 1)", "async\n(value)")) {
+            var call = assertInstanceOf(ValNode.CallExpr.class, first(parse(source)), source);
+            var identifier = assertInstanceOf(ValNode.Identifier.class, call.callee(), source);
+            assertEquals("async", identifier.name(), source);
+            assertEquals("async".length(), identifier.end(), source);
+        }
+        for (String separator : List.of("\n", "\r\n", "/*\n*/", "\u2028", "\u2029")) {
+            var statements = parse("async" + separator + "function load() {}").stmts();
+            assertEquals(2, statements.size(), separator);
+            assertEquals("async", assertInstanceOf(ValNode.Identifier.class, statements.getFirst()).name());
+            assertEquals("load", assertInstanceOf(ValNode.FuncDecl.class, statements.getLast()).name());
+        }
+    }
+
+    @Test
     void parenthesizedArrowParametersAndGroupingKeepDistinctShapes() {
         ValNode.ArrowFunc twoParameters = assertInstanceOf(
                 ValNode.ArrowFunc.class, first(parse("(ctx, gui) => ctx.rect()")));

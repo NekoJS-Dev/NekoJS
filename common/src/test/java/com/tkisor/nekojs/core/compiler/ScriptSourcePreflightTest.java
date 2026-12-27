@@ -55,6 +55,37 @@ class ScriptSourcePreflightTest {
     }
 
     @Test
+    void asyncIsContextualAndCallbacksStillReportRealErrors() {
+        Path file = file("properties");
+        for (String source : List.of(
+                "const test = async () => {}; test();",
+                "const test = async /* before */ ( /* inside */ ) /* after */ => /* body */ {}; test();",
+                "async function load(input) { input.read(); } load();",
+                "const load = async function (input) { input.read(); }; load();",
+                "const async = () => {}; async();",
+                "const identity = async => async();",
+                "PreflightFixture.configure(async config => config.valid());")) {
+            assertTrue(validate(file, source, true, false).isEmpty(), source);
+        }
+        for (String source : List.of("async();", "async /* call */ (() => {});", "async.run();",
+                "const test = async () => {}; async();")) {
+            var diagnostics = validate(file, source, true, false);
+            assertEquals(1, diagnostics.size(), source);
+            assertEquals("binding-preflight unknown-identifier async", diagnostics.getFirst().kind(), source);
+        }
+        var diagnostics = validate(file, """
+                PreflightFixture.configure(async /* callback */ (config) => {
+                    config.missing();
+                    undeclared();
+                });
+                """, true, false);
+        assertEquals(2, diagnostics.size(), diagnostics.toString());
+        assertTrue(diagnostics.stream().anyMatch(item -> item.kind().equals("event-cb-preflight")
+                && item.message().contains("missing")));
+        assertTrue(diagnostics.stream().anyMatch(item -> item.kind().equals("binding-preflight unknown-identifier undeclared")));
+    }
+
+    @Test
     void commentedMembersDoNotInventGlobalsOrHideRealTypos() {
         Path file = file("commented-members");
         String source = "PreflightFixture // binding\r\n"

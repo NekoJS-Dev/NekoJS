@@ -143,7 +143,7 @@ public final class ValParser {
             if (depth == 0) {
                 if (current == ';' || current == '}' || current == ')' || current == ']') return cursor;
                 if (declaration && current == ',') return cursor;
-                if (declaration && (current == '\n' || current == '\r')
+                if (declaration && NekoSourceLexerBase.isLineTerminator(current)
                         && !operandExpected && !continuesInitializer(cursor)) return cursor;
             }
             if (Character.isWhitespace(current)) { cursor++; continue; }
@@ -185,7 +185,7 @@ public final class ValParser {
 
     private boolean containsLineBreak(int start, int end) {
         for (int cursor = start; cursor < end; cursor++) {
-            if (src.charAt(cursor) == '\n' || src.charAt(cursor) == '\r') return true;
+            if (NekoSourceLexerBase.isLineTerminator(src.charAt(cursor))) return true;
         }
         return false;
     }
@@ -202,8 +202,9 @@ public final class ValParser {
 
     private ValNode parseFuncDecl(int start) {
         skipWsCmt();
+        if (match("*")) skipWsCmt();
         String name = readIdent();
-        skipWs();
+        skipWsCmt();
         if (peek() != '(') return null;
         pos++;
         List<String> params = parseParenParams();
@@ -217,7 +218,7 @@ public final class ValParser {
             }
             params = List.of();
         }
-        skipWs();
+        skipWsCmt();
         ValNode.Block body = parseBlock();
         List<ValNode> stmts = body != null ? body.stmts() : List.of();
         return new ValNode.FuncDecl(name != null ? name : "", params, stmts, start, pos);
@@ -228,8 +229,8 @@ public final class ValParser {
     private ValNode parseExpr() {
         int saved = pos;
         ValNode lhs = parseMemberChain();
-        if (lhs instanceof ValNode.Identifier id) {
-            if (match("=>")) { skipWs(); return parseArrowBody(List.of(id.name()), saved); }
+        if (lhs instanceof ValNode.Identifier id && !containsLineBreak(id.end(), pos) && match("=>")) {
+            return parseArrowBody(List.of(id.name()), saved);
         }
         if (lhs == null) { pos = saved; return null; }
         return lhs;
@@ -249,6 +250,17 @@ public final class ValParser {
             int start = pos;
             if (matchKw("function")) return parseFuncDecl(start);
             String name = readIdent();
+            if ("async".equals(name)) {
+                // Only commit to the contextual keyword when a function or arrow follows.
+                int identifierEnd = pos;
+                skipWsCmt();
+                if (!containsLineBreak(identifierEnd, pos)) {
+                    if (matchKw("function")) return parseFuncDecl(start);
+                    List<String> params = isIdStart(peek()) ? List.of(readIdent()) : tryArrowParams();
+                    if (params != null && matchArrow()) return parseArrowBody(params, start);
+                }
+                pos = identifierEnd;
+            }
             if (name != null) return new ValNode.Identifier(name, start, pos);
         }
         if (c == '\'' || c == '"') return parseStringLiteral();
@@ -259,11 +271,7 @@ public final class ValParser {
         if (c == '(') {
             int start = pos;
             List<String> params = tryArrowParams();
-            skipWs();
-            if (params != null && match("=>")) {
-                skipWs();
-                return parseArrowBody(params, start);
-            }
+            if (params != null && matchArrow()) return parseArrowBody(params, start);
             pos = start + 1;
             skipWs();
             ValNode expr = parseExpr();
@@ -344,7 +352,14 @@ public final class ValParser {
         return new ValNode.ComputedMemberAccess(obj, key, optional, start, pos);
     }
 
+    private boolean matchArrow() {
+        int parameterEnd = pos;
+        skipWsCmt();
+        return !containsLineBreak(parameterEnd, pos) && match("=>");
+    }
+
     private ValNode.ArrowFunc parseArrowBody(List<String> params, int start) {
+        skipWsCmt();
         List<ValNode> body = new ArrayList<>();
         if (peek() == '{') { ValNode.Block b = parseBlock(); body.addAll(b.stmts()); }
         else {
@@ -376,8 +391,7 @@ public final class ValParser {
     private List<String> tryArrowParams() {
         int saved = pos;
         if (peek() == '(') {
-            pos++; skipWs();
-            if (peek() == ')') { pos++; return List.of(); }
+            pos++;
             List<String> ps = parseParenParams();
             if (ps != null) return ps;
         }
@@ -386,12 +400,15 @@ public final class ValParser {
 
     private List<String> parseParenParams() {
         List<String> params = new ArrayList<>();
+        skipWsCmt();
         while (pos < n) {
-            if (isIdStart(peek())) { String n = readIdent(); if (n != null) params.add(n); }
-            else if (peek() == ')' || peek() == '{' || peek() == '[') { return null; }
-            skipWs();
-            if (peek() == ',') { pos++; skipWs(); continue; }
-            if (peek() == ')') { pos++; return params; }
+            if (match(")")) return params;
+            if (match("...")) skipWsCmt();
+            if (!isIdStart(peek())) return null;
+            params.add(readIdent());
+            skipWsCmt();
+            if (match(",")) { skipWsCmt(); continue; }
+            if (match(")")) return params;
             return null;
         }
         return null;
