@@ -9,6 +9,7 @@ import graal.graalvm.polyglot.proxy.ProxyObject;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 import java.lang.reflect.Array;
@@ -156,16 +157,15 @@ public final class BuilderSurface implements ProxyObject {
 
         @Override
         public Object execute(Value... args) {
-            Method method = resolveOverload(args);
-            if (method == null) {
+            BoundCall call = resolveOverload(args);
+            if (call == null) {
                 List<String> shapes = new ArrayList<>();
                 member.overloads().forEach(overload -> shapes.add(signature(overload)));
                 throw new IllegalArgumentException(member.name() + " on " + builderTypeName()
                         + " expects " + shapes + " but got " + args.length + " argument(s)");
             }
-            Object[] javaArgs = bindArguments(method, args);
             try {
-                return wrapResult(method.invoke(builder, javaArgs));
+                return wrapResult(call.method().invoke(builder, call.arguments()));
             } catch (IllegalAccessException e) {
                 throw new IllegalStateException("cannot invoke '" + member.name() + "' of " + builderTypeName(), e);
             } catch (InvocationTargetException e) {
@@ -173,21 +173,55 @@ public final class BuilderSurface implements ProxyObject {
             }
         }
 
-        private Method resolveOverload(Value[] args) {
-            Method candidate = null;
+        private record BoundCall(Method method, Object[] arguments) {}
+
+        /// Bind before invoking so a conversion mismatch can fall through to another signature.
+        /// Exceptions from the selected builder method must never trigger a second invocation.
+        private BoundCall resolveOverload(Value[] args) {
+            List<Method> candidates = new ArrayList<>();
             for (Method overload : member.overloads()) {
                 int paramCount = overload.getParameterCount();
-                if (overload.isVarArgs()) {
-                    if (args.length >= paramCount - 1) {
-                        candidate = overload;
-                        break;
-                    }
-                } else if (paramCount == args.length) {
-                    candidate = overload;
-                    break;
+                if (overload.isVarArgs() ? args.length >= paramCount - 1 : paramCount == args.length) {
+                    candidates.add(overload);
                 }
             }
-            return candidate;
+            if (candidates.isEmpty()) return null;
+            if (candidates.size() > 1) {
+                candidates.sort(Comparator.comparing(Method::isVarArgs)
+                        .thenComparingInt(method -> conversionCost(method, args)));
+            }
+            IllegalArgumentException firstMismatch = null;
+            for (Method method : candidates) {
+                try {
+                    return new BoundCall(method, bindArguments(method, args));
+                } catch (IllegalArgumentException mismatch) {
+                    if (firstMismatch == null) firstMismatch = mismatch;
+                }
+            }
+            throw firstMismatch;
+        }
+
+        /// Prefer direct matches to adapted values and catch-all parameters. The contract's
+        /// stable declaration order breaks ties and the normal coercion rules decide validity.
+        private int conversionCost(Method method, Value[] args) {
+            Class<?>[] params = method.getParameterTypes();
+            int fixed = method.isVarArgs() ? params.length - 1 : params.length;
+            int cost = 0;
+            for (int i = 0; i < args.length; i++) {
+                Class<?> type = i < fixed ? params[i] : params[fixed].getComponentType();
+                Value value = args[i];
+                if (type == Object.class) cost += 4;
+                else if (value.isString() && type == String.class
+                        || value.isBoolean() && (type == boolean.class || type == Boolean.class)
+                        || value.isNumber() && (type == int.class || type == Integer.class) && value.fitsInInt()
+                        || value.canExecute() && type == Consumer.class
+                        || value.isHostObject() && type.isInstance(value.asHostObject())
+                        || value.isProxyObject() && type.isInstance(unwrap(value.asProxyObject()))) continue;
+                else if (value.isNumber() && (type == long.class || type == Long.class) && value.fitsInLong()) cost++;
+                else if (value.isNumber() && (type == double.class || type == Double.class)) cost += 2;
+                else cost += 3;
+            }
+            return cost;
         }
 
         private Object[] bindArguments(Method method, Value[] args) {
