@@ -188,6 +188,38 @@ class ValParserTest {
     }
 
     @Test
+    void prefixKeywordsGiveArrayOperandsTheirOwnMemberChains() {
+        for (String prefix : List.of("return", "throw", "await", "yield", "typeof", "void", "delete")) {
+            String source = prefix + " /* before */ [ingredient.test(Item.of('minecraft:stone')), "
+                    + "ingredient.test(Item.of('minecraft:oak_planks'))] /* after */ .join(',')";
+            var call = assertInstanceOf(ValNode.CallExpr.class, first(parse(source)), source);
+            var member = assertInstanceOf(ValNode.MemberAccess.class, call.callee());
+            assertEquals("join", member.member());
+            assertEquals(source.indexOf("join"), member.start());
+            var array = assertInstanceOf(ValNode.Block.class, member.object());
+            assertEquals(source.indexOf('['), array.start());
+            assertEquals(source.indexOf(']') + 1, array.end());
+            assertEquals(2, array.stmts().size());
+            for (ValNode element : array.stmts()) {
+                assertNotNull(findMember(element, "test"));
+                assertNotNull(findMember(element, "of"));
+            }
+        }
+    }
+
+    @Test
+    void computedKeysRetainTheirReceiverAndAllOperandsBeforeTheNextMember() {
+        String source = "obj.return?.[choose(), /* ] */ fallback()].finish()";
+        var call = assertInstanceOf(ValNode.CallExpr.class, first(parse(source)));
+        var member = assertInstanceOf(ValNode.MemberAccess.class, call.callee());
+        assertEquals("finish", member.member());
+        var computed = assertInstanceOf(ValNode.ComputedMemberAccess.class, member.object());
+        assertTrue(computed.optional());
+        assertEquals("return", assertInstanceOf(ValNode.MemberAccess.class, computed.object()).member());
+        assertEquals(2, assertInstanceOf(ValNode.Block.class, computed.key()).stmts().size());
+    }
+
+    @Test
     void quotedBracketNormalizedToNamedMemberAccess() {
         ValNode.Block block = parse("e['getServer']()");
         ValNode.CallExpr call = assertInstanceOf(ValNode.CallExpr.class, first(block));

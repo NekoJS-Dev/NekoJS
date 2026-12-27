@@ -150,11 +150,7 @@ public final class ValParser {
             if (isIdStart(current)) {
                 int tokenEnd = NekoSourceLexerBase.readIdentifierEnd(src, n, cursor);
                 String token = src.substring(cursor, tokenEnd);
-                operandExpected = switch (token) {
-                    case "return", "throw", "new", "delete", "void", "typeof",
-                            "yield", "await", "in", "instanceof" -> true;
-                    default -> false;
-                };
+                operandExpected = expectsOperandAfter(token);
                 cursor = tokenEnd;
                 continue;
             }
@@ -181,6 +177,14 @@ public final class ValParser {
             cursor++;
         }
         return n;
+    }
+
+    private static boolean expectsOperandAfter(String token) {
+        return switch (token) {
+            case "return", "throw", "new", "delete", "void", "typeof",
+                    "yield", "await", "in", "instanceof" -> true;
+            default -> false;
+        };
     }
 
     private boolean containsLineBreak(int start, int end) {
@@ -266,7 +270,7 @@ public final class ValParser {
         if (c == '\'' || c == '"') return parseStringLiteral();
         if (c == '`') { int start = pos; skipTpl(); return new ValNode.Identifier("", start, pos); }
         if (Character.isDigit(c) || (c == '.' && Character.isDigit(peek(1)))) return parseNumberLiteral();
-        if (c == '[') return parseArrayLiteral();
+        if (c == '[') return parseBracketContents();
         if (c == '{') return parseBlock();
         if (c == '(') {
             int start = pos;
@@ -281,7 +285,7 @@ public final class ValParser {
         pos++; return null;
     }
 
-    private ValNode.Block parseArrayLiteral() {
+    private ValNode.Block parseBracketContents() {
         int start = pos++;
         List<ValNode> elements = new ArrayList<>();
         while (pos < n) {
@@ -295,8 +299,7 @@ public final class ValParser {
             if (peek() == ',') pos++;
             if (pos == before) pos++;
         }
-        // Like compound initializers, literal contents use a scope-free fragment container.
-        // Keeping the receiver intact lets suffix parsing attach members without inventing globals.
+        // Arrays and compound computed keys both keep every expression up to the closing bracket.
         return new ValNode.Block(elements, null, Map.of(), start, pos);
     }
 
@@ -316,7 +319,10 @@ public final class ValParser {
                     obj = new ValNode.MemberAccess(obj, m, false, ms, pos);
                 }
             } else if (c == '[') {
-                obj = parseBracketAccess(obj, false);
+                // A bare keyword such as 'return' introduces an array operand. A property
+                // with the same spelling, as in obj.return[key], remains a computed access.
+                obj = obj instanceof ValNode.Identifier id && expectsOperandAfter(id.name())
+                        ? parseBracketContents() : parseBracketAccess(obj, false);
             } else if (c == '(') {
                 pos++; skipWsCmt();
                 List<ValNode> args = new ArrayList<>();
@@ -335,19 +341,10 @@ public final class ValParser {
 
     private ValNode parseBracketAccess(ValNode obj, boolean optional) {
         int start = pos;
-        if (peek() == '[') pos++;
-        skipWsCmt();
-        if (peek() == '\'' || peek() == '"') {
-            ValNode.StringLiteral literal = parseStringLiteral();
-            skipWsCmt();
-            if (peek() == ']') pos++;
+        ValNode.Block contents = parseBracketContents();
+        ValNode key = contents.stmts().size() == 1 ? contents.stmts().getFirst() : contents;
+        if (key instanceof ValNode.StringLiteral literal) {
             return new ValNode.MemberAccess(obj, literal.value(), true, literal.start(), pos);
-        }
-        ValNode key = parseExpr();
-        skipWsCmt();
-        if (peek() == ']') pos++;
-        if (key == null) {
-            key = new ValNode.Identifier("", start, pos);
         }
         return new ValNode.ComputedMemberAccess(obj, key, optional, start, pos);
     }

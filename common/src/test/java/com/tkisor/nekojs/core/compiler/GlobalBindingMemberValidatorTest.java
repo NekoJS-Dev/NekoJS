@@ -97,6 +97,37 @@ class GlobalBindingMemberValidatorTest {
     }
 
     @Test
+    void returnedArrayMethodsDoNotBecomeFreeCallsInModuleFunctions() {
+        validate(file("returned-array"), """
+                import { ServerEvents } from "nekojs:event/versioned"
+                function tagResult(ingredient) {
+                    try {
+                        return [ingredient.test(Item.of("minecraft:stone")), ingredient.test(Item.of("minecraft:oak_planks"))].join(",")
+                    } catch (e) { return e }
+                }
+                function other() { return [1, 2] /* receiver */ ?.map(value => value) }
+                """);
+        assertTrue(reported.isEmpty(), "The returned array must own the method call: " + reported);
+    }
+
+    @Test
+    void arrayAndComputedMemberChainsKeepNestedAndStandaloneDiagnostics() {
+        validate(file("array-member-errors"), """
+                function collect(values) {
+                    const selected = values[missing(), fallback()]?.finish();
+                    return /* array */ [Utils.serverTel(), absent.call()] /* receiver */ .join(separator());
+                }
+                join();
+                """);
+        for (String name : List.of("missing", "fallback", "absent", "separator", "join")) {
+            assertEquals(1, reported.stream().filter(message -> message.contains("Unknown identifier '" + name + "'")).count(),
+                    name + ": " + reported);
+        }
+        assertTrue(reported.stream().anyMatch(message -> message.contains("no member 'serverTel'")), reported.toString());
+        assertEquals(6, reported.size(), reported.toString());
+    }
+
+    @Test
     void literalMembersDoNotLeakThroughConditionOrInitializerRecovery() {
         for (String expression : List.of(
                 "['replace', 'poison'].includes(mode)",
