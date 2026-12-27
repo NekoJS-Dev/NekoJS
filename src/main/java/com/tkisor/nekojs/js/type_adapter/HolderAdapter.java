@@ -19,7 +19,7 @@ import static com.tkisor.nekojs.api.AdapterInputShape.*;
 /// defaults to `minecraft`. For ambiguous IDs use the registry-specific binding.
 public final class HolderAdapter extends AbstractJSTypeAdapter<Holder<?>> {
 
-    private static final String EXPECTED = "registry entry id ('minecraft:sharpness', namespace defaults to minecraft)";
+    private static final String EXPECTED = "unique built-in registry entry id such as 'minecraft:stick', or a Holder for dynamic registries";
 
     // Resolve on first use; loading this adapter must not trigger registry bootstrap.
     private static volatile RegistryAccess registryAccess;
@@ -49,7 +49,7 @@ public final class HolderAdapter extends AbstractJSTypeAdapter<Holder<?>> {
 
     @Override
     public Optional<String> syntaxDoc() {
-        return Optional.of("registry entry id, e.g. 'minecraft:sharpness' (namespace defaults to minecraft)");
+        return Optional.of(EXPECTED + " (namespace defaults to minecraft)");
     }
 
     @Override
@@ -84,7 +84,7 @@ public final class HolderAdapter extends AbstractJSTypeAdapter<Holder<?>> {
         }
         if (registries.isEmpty()) {
             throw new ValueConversionException(Holder.class, EXPECTED, id,
-                    "no registry contains id '" + normalized + "'");
+                    "[NEKO-4056] No built-in registry contains id '" + normalized + "'");
         }
         if (registries.size() > 1) {
             throw new ValueConversionException(Holder.class, EXPECTED, id,

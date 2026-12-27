@@ -143,7 +143,7 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
     }
 
     private static ItemStack idToItemStack(ResourceLocation id, int count) {
-        if (id.getPath().equals("air")) return ItemStack.EMPTY;
+        if (id.equals(ResourceLocation.withDefaultNamespace("air"))) return ItemStack.EMPTY;
         Item item = BuiltInRegistries.ITEM.getOptional(id)
                 .orElseThrow(() -> new ValueConversionException(ItemStack.class, "registered item id", id,
                     "Item not found: " + id));

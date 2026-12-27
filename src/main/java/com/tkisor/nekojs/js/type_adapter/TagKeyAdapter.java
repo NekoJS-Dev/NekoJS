@@ -77,7 +77,9 @@ public class TagKeyAdapter implements JSTypeAdapter<TagKey> {
         }
         else if (value.hasMembers()) {
             if (value.hasMember("type")) {
-                registryName = value.getMember("type").asString();
+                Value type = value.getMember("type");
+                if (!type.isString()) throw invalidRegistry(type);
+                registryName = type.asString().trim();
             }
             tagPath = value.getMember("tag").asString();
             if (tagPath.startsWith("#")) {
@@ -85,7 +87,8 @@ public class TagKeyAdapter implements JSTypeAdapter<TagKey> {
             }
         }
 
-        ResourceKey registryKey = REGISTRY_MAP.getOrDefault(registryName, Registries.ITEM);
+        ResourceKey registryKey = REGISTRY_MAP.get(registryName);
+        if (registryKey == null) throw invalidRegistry(registryName);
         Identifier id = Identifier.tryParse(tagPath);
 
         if (id == null) {
@@ -94,5 +97,10 @@ public class TagKeyAdapter implements JSTypeAdapter<TagKey> {
         }
 
         return TagKey.create(registryKey, id);
+    }
+
+    private static ValueConversionException invalidRegistry(Object name) {
+        return new ValueConversionException(TagKey.class, "item, block, fluid, entity or biome", name,
+                "[NEKO-4080] Unknown tag registry type '" + name + "'");
     }
 }

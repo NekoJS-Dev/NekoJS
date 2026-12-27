@@ -243,8 +243,9 @@ Minecraft 侧还有 `TypeAdapterDsl`（`com.tkisor.nekojs.js.type_adapter`）：
 | `CompoundTag` | 普通 JS 对象 | 全部 |
 | `Component` | 字符串、`Component`、`Text` 生成的文本 | 全部 |
 | `Identifier`（1.21.1 上是 `ResourceLocation`） | 字符串 | 全部 |
-| `TagKey` | `'namespace:path'`、可带 `#`、`'registry\|tag'`、`{ type, tag }`；默认物品注册表 | 全部 |
-| `Holder`、`EntityType`、`MobEffect`、`Potion`、`SoundEvent`、`ParticleType`、`BlockEntityType`、`CreativeModeTab` | 注册表 ID 字符串 | 全部 |
+| `TagKey` | 可带 `#` 的 `'namespace:path'`、`'registry\|tag'` 或 `{ type, tag }`。类型可用 `item`（默认）、`block`、`fluid`、`entity` 或 `biome`。未知类型会报错。 | 全部 |
+| `Holder` | 仅匹配一个内置注册表的 ID，如 `'minecraft:stick'`。对于附魔等动态注册表，直接传入 `Holder`。 | 全部 |
+| `EntityType`、`MobEffect`、`Potion`、`SoundEvent`、`ParticleType`、`BlockEntityType`、`CreativeModeTab` | 注册表 ID 字符串 | 全部 |
 | 其他原版注册表类型 | 注册表 ID 字符串（自动生成） | 全部 |
 | `RecipeFilter` | 筛选对象，见 [配方系统](recipe-system_cn) | 全部 |
 

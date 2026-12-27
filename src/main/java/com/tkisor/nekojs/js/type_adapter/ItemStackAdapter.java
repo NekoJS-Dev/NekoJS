@@ -150,7 +150,7 @@ public final class ItemStackAdapter implements JSTypeAdapter<ItemStack> {
     }
 
     private static ItemStack idToItemStack(Identifier id, int count) {
-        if (id.getPath().equals("air")) return ItemStack.EMPTY;
+        if (id.equals(Identifier.withDefaultNamespace("air"))) return ItemStack.EMPTY;
         ResourceKey<Item> key = ResourceKey.create(Registries.ITEM, id);
         Holder<Item> holder = BuiltInRegistries.ITEM.get(key)
                 .orElseThrow(() -> new ValueConversionException(ItemStack.class, "registered item id", id,
