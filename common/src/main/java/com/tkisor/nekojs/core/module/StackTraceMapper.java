@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * Maps raw GraalVM stack frame paths to the real locations that source maps resolve to.
  */
 final class StackTraceMapper {
-    private static final Pattern STACK_LOCATION = Pattern.compile("(\\()([^()\\s]+):(\\d+)(?::(\\d+))?(\\))");
+    private static final Pattern STACK_LOCATION = Pattern.compile("(\\()([^()\\r\\n]+?):(\\d+)(?::(\\d+))?(\\))");
     private static final Pattern AT_STACK_LOCATION = Pattern.compile(
             "(?m)^\\s*at\\s+(.+?):(\\d+):(\\d+)\\s*(?:\\)|$)");
     private final NekoSourceMapView sourceMaps;
