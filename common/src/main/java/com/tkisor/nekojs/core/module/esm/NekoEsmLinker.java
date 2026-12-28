@@ -4,6 +4,7 @@ import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.NekoSourceLexerBase;
+import com.tkisor.nekojs.core.compiler.source.SourceText;
 import com.tkisor.nekojs.core.module.NekoPreparedModule;
 import com.tkisor.nekojs.core.module.NekoResolvedModule;
 import com.tkisor.nekojs.core.module.NekoModuleError;
@@ -36,9 +37,31 @@ public final class NekoEsmLinker {
     public NekoEsmLinkMetadata link(String moduleId, Path path, NekoPreparedModule prepared) throws IOException {
         try {
             return linkStages(moduleId, path, prepared);
-        } catch (NekoEsmLinkException diagnostic) {
-            throw NekoModuleError.link(diagnostic);
+        } catch (NekoEsmLinkException failure) {
+            var diagnostic = authored(prepared, failure.diagnostic());
+            if (diagnostic == failure.diagnostic()) throw NekoModuleError.link(failure);
+            var mapped = new NekoEsmLinkException(diagnostic);
+            mapped.initCause(failure);
+            throw NekoModuleError.link(mapped);
         }
+    }
+
+    /// Diagnostics are computed against the prepared JS, before any virtual path rewriting.
+    private NekoEsmDiagnostic authored(NekoPreparedModule prepared, NekoEsmDiagnostic generated) {
+        if (generated.file() == null || generated.line() <= 0) return generated;
+        var position = preparationCache.artifactPositions(generated.file(), prepared)
+                .map(generated.line(), generated.column());
+        if (position.path == null) {
+            return new NekoEsmDiagnostic(generated.file(), null, -1, -1, generated.message());
+        }
+        if (prepared.code().equals(position.sourceContent)) return generated;
+        NekoEsmSpan span = null;
+        if (position.sourceContent != null) {
+            var source = new SourceText(generated.file(), position.sourceContent, "python".equals(prepared.languageId()));
+            int start = source.offset(position.line - 1, position.column - 1);
+            span = new NekoEsmSpan(start, start);
+        }
+        return new NekoEsmDiagnostic(generated.file(), span, position.line, position.column, generated.message());
     }
 
     private NekoEsmLinkMetadata linkStages(String moduleId, Path path, NekoPreparedModule prepared) throws IOException {
@@ -50,9 +73,10 @@ public final class NekoEsmLinker {
         validateDuplicateLocalBindings(path, prepared.code(), ast);
         validateLocalExports(path, prepared.code(), ast);
         validateDuplicateExports(path, prepared.code(), ast);
-        List<NekoEsmResolvedDependency> dependencies = resolveDependencies(moduleId, ast);
+        List<NekoEsmResolvedDependency> dependencies = resolveDependencies(moduleId, path, prepared);
         validateDependencyExports(path, prepared.code(), dependencies);
-        return new NekoEsmLinkMetadata(dependencies, localExports(ast), indirectExports(ast), starExports(ast), exportShape(moduleId, ast, new LinkedHashSet<>()));
+        return new NekoEsmLinkMetadata(dependencies, localExports(ast), indirectExports(ast), starExports(ast),
+                exportShape(moduleId, path, prepared, new LinkedHashSet<>()));
     }
 
     private void validateDuplicateLocalBindings(Path path, String source, NekoEsmModuleAst ast) throws NekoEsmLinkException {
@@ -165,11 +189,12 @@ public final class NekoEsmLinker {
         names.add(exportDecl.localName());
     }
 
-    private List<NekoEsmResolvedDependency> resolveDependencies(String moduleId, NekoEsmModuleAst ast) throws IOException {
+    private List<NekoEsmResolvedDependency> resolveDependencies(String moduleId, Path path, NekoPreparedModule prepared) throws IOException {
         var dependencies = new ArrayList<NekoEsmResolvedDependency>();
-        for (NekoEsmStatement statement : ast.staticDependencies()) {
+        for (NekoEsmStatement statement : prepared.esmAst().staticDependencies()) {
             String specifier = specifier(statement);
-            dependencies.add(new NekoEsmResolvedDependency(statement, specifier, resolveDependency(moduleId, specifier)));
+            dependencies.add(new NekoEsmResolvedDependency(statement, specifier,
+                    resolveDependency(moduleId, path, prepared, statement)));
         }
         return List.copyOf(dependencies);
     }
@@ -228,13 +253,14 @@ public final class NekoEsmLinker {
             if (prepared.mode() != NekoModuleMode.ESM || prepared.esmAst() == null) {
                 return NekoEsmExportShape.unresolved();
             }
-            return exportShape(resolved.id(), prepared.esmAst(), visiting);
+            return exportShape(resolved.id(), resolved.path(), prepared, visiting);
         } finally {
             visiting.remove(resolved.id());
         }
     }
 
-    private NekoEsmExportShape exportShape(String moduleId, NekoEsmModuleAst ast, Set<String> visiting) throws IOException {
+    private NekoEsmExportShape exportShape(String moduleId, Path path, NekoPreparedModule prepared, Set<String> visiting) throws IOException {
+        NekoEsmModuleAst ast = prepared.esmAst();
         Set<String> explicitExports = new LinkedHashSet<>(localExports(ast));
         explicitExports.addAll(indirectExports(ast));
         Set<String> exports = new LinkedHashSet<>(explicitExports);
@@ -242,7 +268,7 @@ public final class NekoEsmLinker {
         Set<String> starProvided = new LinkedHashSet<>();
         for (NekoEsmExportDecl exportDecl : starExports(ast)) {
             NekoEsmExportShape dependencyExports = exportShape(
-                    resolveDependency(moduleId, exportDecl.specifier()), visiting);
+                    resolveDependency(moduleId, path, prepared, exportDecl), visiting);
             if (dependencyExports.unknown()) {
                 return NekoEsmExportShape.unresolved();
             }
@@ -265,13 +291,17 @@ public final class NekoEsmLinker {
         return preparationCache.prepare(path);
     }
 
-    private NekoResolvedModule resolveDependency(String parent, String specifier) throws IOException {
+    private NekoResolvedModule resolveDependency(String parent, Path path, NekoPreparedModule prepared,
+                                                 NekoEsmStatement statement) throws IOException {
+        String specifier = specifier(statement);
         try {
             return resolver.resolve(parent, specifier);
         } catch (NekoModuleError staged) {
             throw staged;
         } catch (IOException failure) {
-            throw NekoModuleError.resolve(parent, specifier, failure);
+            var location = authored(prepared, NekoEsmDiagnostic.fromSource(path, prepared.code(),
+                    statement.specifierSpan() == null ? statement.span() : statement.specifierSpan(), failure.getMessage()));
+            throw NekoModuleError.resolve(parent, specifier, location.line(), location.column(), failure);
         }
     }
 

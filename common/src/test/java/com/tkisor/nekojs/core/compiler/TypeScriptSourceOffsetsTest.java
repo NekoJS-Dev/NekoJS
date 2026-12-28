@@ -1,9 +1,11 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.google.gson.JsonParser;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,7 +21,7 @@ class TypeScriptSourceOffsetsTest {
             String prefix = "enum First { A }" + lineBreak + "enum Second { B = ";
             for (String tail : new String[]{"", " // " + "padding.".repeat(20)}) {
                 NekoCompileException error = assertThrows(NekoCompileException.class,
-                        () -> NekoTypeScriptCompiler.eraseTypescript(FILE, prefix + "1e+ }" + tail));
+                        () -> BuiltinFrontend.TYPESCRIPT.compile(FILE, prefix + "1e+ }" + tail));
                 assertPosition(error, 2, 19);
             }
         }
@@ -31,7 +33,7 @@ class TypeScriptSourceOffsetsTest {
         for (String prefix : new String[]{"enum First { A }", "namespace N { export const v = 1; }",
                 "class Prev { constructor(public y: number) {} }"}) {
             NekoCompileException error = assertThrows(NekoCompileException.class,
-                    () -> NekoTypeScriptCompiler.eraseTypescript(FILE, prefix + "\n" + bad));
+                    () -> BuiltinFrontend.TYPESCRIPT.compile(FILE, prefix + "\n" + bad));
             assertPosition(error, 2, bad.indexOf("{}") + 1);
         }
     }
@@ -39,14 +41,14 @@ class TypeScriptSourceOffsetsTest {
     @Test
     void tsxDiagnosticAccountsForSameLineJsxAndAutomaticImport() {
         String source = "const el = <p/>; enum E { B = 1e+ }";
-        for (boolean automatic : new boolean[]{false, true}) {
+        for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
             NekoCompileException error = assertThrows(NekoCompileException.class,
-                    () -> NekoJsxCompiler.compileTsx(TSX, source, automatic));
+                    () -> BuiltinFrontend.TSX.compile(TSX, source, options));
             assertPosition(error, 1, source.indexOf("1e+") + 1);
 
             for (String decorated : new String[]{"const v = <div/>; @d class Foo {}", "const view = <div/>;\n@d class Foo {}"}) {
                 NekoCompileException decorator = assertThrows(NekoCompileException.class,
-                        () -> NekoJsxCompiler.compileTsx(TSX, decorated, automatic));
+                        () -> BuiltinFrontend.TSX.compile(TSX, decorated, options));
                 int[] pos = NekoSourceLexerBase.lineColumn(decorated, decorated.indexOf('@'));
                 assertPosition(decorator, pos[0], pos[1]);
                 assertTrue(decorator.getMessage().contains("at " + pos[0] + ":" + pos[1] + "."), decorator.getMessage());
@@ -60,7 +62,7 @@ class TypeScriptSourceOffsetsTest {
                 "enum E {\n  A,\n  B\n}\ntouch();",
                 "class C { constructor(\n  public x: number\n) {} }\ntouch();",
                 "enum A { X } /* 🍊 */ enum B { Y } touch();"}) {
-            var emitted = NekoTypeScriptCompiler.eraseDetailed(FILE, source);
+            var emitted = BuiltinFrontend.TYPESCRIPT.compileDetailed(FILE, source);
             assertTouch(source, emitted.code(), emitted.sourceMap());
         }
     }
@@ -68,10 +70,11 @@ class TypeScriptSourceOffsetsTest {
     @Test
     void tsxMapFollowsNamespaceExpansionWithoutMappingSyntheticImport() {
         String source = "namespace N { export const v = 1; }\nconst el = <p/>;\ntouch();";
-        for (boolean automatic : new boolean[]{false, true}) {
-            var emitted = NekoJsxCompiler.compileTsx(TSX, source, automatic);
+        for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
+            var emitted = BuiltinFrontend.TSX.compile(TSX, source, options).artifact();
             assertTouch(source, emitted.code(), emitted.sourceMap());
-            assertEquals(automatic, mappings(emitted.sourceMap()).startsWith(";"));
+            assertEquals(options.jsxRuntime() == CompileOptions.JsxRuntime.AUTOMATIC,
+                    mappings(emitted.sourceMap()).startsWith(";"));
         }
     }
 

@@ -1,0 +1,423 @@
+package com.tkisor.nekojs.core.compiler.ecma;
+
+import com.tkisor.nekojs.core.compiler.ecma.EcmaScanner.Token;
+import com.tkisor.nekojs.core.compiler.js.JsCode;
+import com.tkisor.nekojs.core.types.TypeRef;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
+
+import static com.tkisor.nekojs.core.compiler.ecma.Syntax.*;
+
+/// Parses declarations in their original scope. A value-producing declaration is lowered only
+/// after its body has been parsed, so nested scopes keep their own imports, names and origins.
+final class Declarations {
+    private final EcmaParser p;
+    private final EcmaScanner in;
+    private final Syntax tree;
+    private final List<Reference> exports = new ArrayList<>();
+    private final List<Reference> references = new ArrayList<>();
+    private final Set<Scope.TypeBinding> ambientEnums = Collections.newSetFromMap(new IdentityHashMap<>());
+    private int qualifiedDepth;
+
+    Declarations(EcmaParser parser) {
+        p = parser;
+        in = p.in;
+        tree = p.tree;
+    }
+
+    boolean hasQualifiedBindings() { return qualifiedDepth != 0; }
+
+    void reference(Reference ref) { references.add(ref); }
+
+    /// A later value declaration can merge with an earlier type declaration.
+    /// Never infer an export's runtime availability from another file.
+    void validateBindings() {
+        for (var ref : exports) {
+            Scope scope = ref.scope();
+            String name = ref.name();
+            if (scope.resolve(name) == null && (scope.type(name) != null || scope.namespaces.containsKey(name))) {
+                throw in.source.error(ref.at(), "'" + name + "' has no runtime value. Use export type { " + name + " }");
+            }
+        }
+        if (ambientEnums.isEmpty()) return;
+        for (var ref : references) {
+            if (ambientEnums.contains(ref.scope().type(ref.name())) && ref.scope().resolve(ref.name()) == null) {
+                throw in.source.error(ref.at(), "Declared const enum '" + ref.name()
+                        + "' has no runtime value. Define it as a local enum or import a value");
+            }
+        }
+    }
+
+    boolean statement() {
+        int start = in.start();
+        int mark = tree.mark();
+        boolean exported = in.eat("export");
+        boolean nested = exported && p.scope.container != null;
+        if (exported && !nested && !p.moduleScope()) {
+            throw in.source.error(start, "An export declaration requires module or namespace scope");
+        }
+        boolean defaultExport = exported && in.eat("default");
+        if (exported && in.is("=")) throw in.error("Use an ES module export instead of export =");
+        if (nested) tree.erase(start, in.pos());
+        if (!exported && in.is("import") && !in.next().is("(") && !in.next().is(".")) {
+            if (!p.moduleScope()) throw in.error("A static import requires module scope");
+            in.take();
+            moduleItems(start, mark, true);
+            return true;
+        }
+        if (exported && !defaultExport && (in.is("{") || in.is("*")
+                || p.typed && in.is("type") && (in.next().is("{") || in.next().is("*")))) {
+            moduleItems(start, mark, false);
+            return true;
+        }
+        if (p.typed) {
+            if (in.is("declare") && in.next().name()) {
+                in.take();
+                ambient();
+                erase(mark, start);
+                return true;
+            }
+            if ((in.is("type") || in.is("interface")) && in.next().name()) {
+                typeDeclaration();
+                erase(mark, start);
+                return true;
+            }
+            if ((in.is("namespace") || in.is("module")) && in.next().name()) {
+                in.take();
+                namespace(mark, start, exported);
+                return true;
+            }
+            if (in.is("const") && in.next().is("enum")) in.take();
+            if (in.eat("enum")) {
+                enumeration(mark, start, exported);
+                return true;
+            }
+            if (in.is("abstract") && in.next().is("class")) p.flag("abstract");
+            if (in.is("using") && in.next().name()) throw in.error("Resource declarations are unsupported");
+        }
+
+        Token name = null;
+        boolean async = in.is("async") && !in.next().newline() && in.next().is("function") && in.eat("async");
+        if (in.is("function")) {
+            boolean named = in.next().name() || in.next().is("*");
+            name = p.function(true, async, defaultExport);
+            if (name == null && named && !defaultExport) { erase(mark, start); return true; }
+        } else if (in.is("class")) name = p.classValue(true, defaultExport);
+        else if (in.is("const") || in.is("let") || in.is("var")) {
+            variables(nested, false);
+        } else if (defaultExport) {
+            Value value = p.expr.assignment();
+            if (p.typed && value instanceof Reference ref) exports.add(ref);
+            p.endStatement();
+        } else if (exported) throw in.error("Expected an exported declaration");
+        else return false;
+
+        p.scope.runtime = true;
+        if (exported && !nested) p.moduleAt(start);
+        if (name != null && exported && !defaultExport) {
+            p.bind(name.text()).exported = true;
+            if (nested) expose(name, false);
+        }
+        return true;
+    }
+
+    private void erase(int mark, int start) {
+        tree.discard(mark);
+        tree.erase(start, in.pos());
+    }
+
+    void variables(boolean nested, boolean loop) {
+        Token kind = in.take();
+        var owner = kind.is("var") ? p.scope.functionScope() : p.scope;
+        while (true) {
+            boolean simple = in.peek().name();
+            var names = p.binding(owner);
+            p.flag("!");
+            TypeRef type = p.annotation();
+            if (simple) owner.bind(names.getFirst().text()).annotation = type;
+            if (in.eat("=")) {
+                Value value = p.expr.assignment();
+                if (simple && kind.is("const") && value instanceof FunctionValue function) {
+                    owner.bind(names.getFirst().text()).signature = function.signature();
+                }
+                p.expect(type, value);
+            } else if (kind.is("const") && !loop) throw in.error("Expected a const initializer");
+            if (nested) {
+                for (Token name : names) expose(name, !kind.is("const"));
+            }
+            if (!in.is(",")) break;
+            Token comma = in.take();
+            // Publish each declarator before evaluating the next initializer.
+            if (nested) tree.replace(comma.start(), comma.end(), new JsCode.Text(" " + kind.text() + " ", comma.start()));
+        }
+        if (!loop) p.endStatement();
+    }
+
+    private void expose(Token name, boolean mutable) {
+        String key = name.text();
+        Scope owner = p.scope;
+        owner.namespace.exports.add(key);
+        if (mutable) p.bind(key).qualified = true;
+        tree.replace(in.pos(), in.pos(), out ->
+                out.anchored("; " + owner.parameter + "." + key + " = " + key + ";", name.start()));
+    }
+
+    private void typeDeclaration() {
+        boolean alias = in.take().is("type");
+        Token name = in.name();
+        var parameters = p.types.parameters();
+        TypeRef type;
+        if (alias) {
+            in.require("=");
+            type = p.types.type();
+            p.endStatement();
+        } else {
+            var bases = new ArrayList<TypeRef>();
+            if (in.eat("extends")) {
+                do { bases.add(p.types.type()); } while (in.eat(","));
+            }
+            type = p.types.object();
+            if (!bases.isEmpty()) {
+                bases.add(type);
+                type = new TypeRef.Intersection(name.start(), bases);
+            }
+            in.eat(";");
+        }
+        p.scope.bindType(name.text(), parameters, type);
+    }
+
+    private void ambient() {
+        if (in.is("type") || in.is("interface")) { typeDeclaration(); return; }
+        if (in.is("const") && in.next().is("enum")) {
+            in.take();
+            in.take();
+            Token name = in.name();
+            opaqueType(name);
+            ambientEnums.add(p.scope.type(name.text()));
+            p.types.balanced("{", "}");
+            in.eat(";");
+            return;
+        }
+        if (in.is("abstract") && in.next().is("class")) in.take();
+        if (in.is("const") || in.is("let") || in.is("var")) {
+            in.take();
+            do {
+                in.name();
+                if (in.eat(":")) p.types.type();
+                if (in.eat("=")) p.expr.assignment();
+            } while (in.eat(","));
+            p.endStatement();
+        } else if (in.eat("function")) {
+            in.name();
+            p.types.parameters();
+            p.types.balanced("(", ")");
+            if (in.eat(":")) p.types.type();
+            p.endStatement();
+        } else {
+            while (!in.is("{") && !in.is(";")) in.take();
+            if (in.is("{")) p.types.balanced("{", "}");
+            in.eat(";");
+        }
+    }
+
+    private record ImportName(String exported, Token local) {}
+
+    private void opaqueType(Token name) {
+        p.scope.bindType(name.text(), List.of(), new TypeRef.Opaque(name.start()));
+    }
+
+    private void moduleItems(int start, int mark, boolean importing) {
+        boolean typesOnly = p.typed && in.is("type") && !in.next().is("from")
+                && !in.next().is(",") && in.eat("type");
+        List<ImportName> bindings = new ArrayList<>();
+        boolean sideEffect = importing && in.peek().string();
+        if (!sideEffect) {
+            boolean list = true;
+            if (importing && in.peek().name()) {
+                bindings.add(new ImportName("default", in.name()));
+                if (in.is("=")) throw in.error("Use an ES module import instead of import =");
+                list = in.eat(",");
+            }
+            if (list && in.eat("*")) {
+                if (in.eat("as")) bindings.add(new ImportName("*", in.name()));
+                else if (importing) throw in.error("Expected a namespace import alias");
+            } else if (list) {
+                in.require("{");
+                while (!in.eat("}")) {
+                    int item = in.start();
+                    boolean erased = p.typed && in.is("type") && !in.next().is("as")
+                            && (in.next().name() || in.next().string()) && in.eat("type");
+                    Token first = in.peek().string() ? in.take() : in.name();
+                    Token alias = in.eat("as") ? (in.peek().string() ? in.take() : in.name()) : first;
+                    boolean comma = in.eat(",");
+                    if (erased) {
+                        if (importing) opaqueType(alias);
+                        tree.erase(item, in.pos());
+                    } else bindings.add(new ImportName(Literals.string(first), importing ? alias : first));
+                    if (!comma) { in.require("}"); break; }
+                }
+            }
+        }
+        String from = null;
+        if (sideEffect || in.eat("from")) {
+            if (!in.peek().string()) throw in.error("Expected a module specifier");
+            from = Literals.string(in.take());
+            if (in.eat("with") || in.eat("assert")) p.types.balanced("{", "}");
+        } else if (importing) throw in.error("Expected 'from' and a module specifier");
+        p.endStatement();
+        if (typesOnly) {
+            if (importing) for (ImportName item : bindings) opaqueType(item.local);
+            erase(mark, start);
+            return;
+        }
+        p.moduleAt(start);
+        if (importing) {
+            for (ImportName item : bindings) {
+                var symbol = p.bind(item.local.text());
+                if (symbol.declared) throw in.source.error(item.local.start(), "Duplicate import binding " + item.local.text());
+                symbol.declared = true;
+                symbol.schema = "nekojs:types".equals(from) && "Schema".equals(item.exported);
+            }
+        } else if (p.typed && from == null) {
+            for (ImportName item : bindings) {
+                exports.add(new Reference(item.local.start(), p.scope, item.exported));
+            }
+        }
+    }
+
+    private Supplier<String> introduction(Scope parent, String name, boolean exported) {
+        var symbol = parent.bind(name);
+        boolean topExport = exported && parent.container == null && !symbol.exported;
+        if (topExport) p.moduleAt(in.pos());
+        symbol.exported |= exported;
+        if (symbol.declared) return () -> topExport ? "export { " + name + " }; " : "";
+        symbol.declared = true;
+        return () -> {
+            String init = exported && parent.container != null ? " = " + parent.parameter + "." + name : "";
+            return (topExport ? "export " : "") + "var " + name + init + "; ";
+        };
+    }
+
+    private void namespace(int mark, int start, boolean exported) {
+        p.enter();
+        Token key = in.name();
+        String name = key.text();
+        p.names.reserve(name);
+        Scope parent = p.scope;
+        boolean attached = parent.container != null && exported;
+        var spaces = attached ? parent.namespace.nested : parent.namespaces;
+        p.scope = new Scope(parent, true);
+        p.scope.container = name;
+        p.scope.namespace = spaces.computeIfAbsent(name, ignored -> new Scope.Namespace());
+        qualifiedDepth++;
+        tree.discard(mark);
+        int bodyStart;
+        int bodyEnd;
+        if (in.eat(".")) {
+            bodyStart = in.start();
+            namespace(mark, bodyStart, true);
+            bodyEnd = in.pos();
+        } else {
+            bodyStart = in.require("{").end();
+            while (!in.is("}")) p.statement();
+            bodyEnd = in.take().start();
+        }
+        qualifiedDepth--;
+        Scope inner = p.scope;
+        p.scope = parent;
+        p.leave();
+        if (!inner.runtime) { erase(mark, start); return; }
+        parent.runtime = true;
+        if (attached) parent.namespace.exports.add(name);
+        var introduction = introduction(parent, name, exported);
+        var body = tree.region(mark, bodyStart, bodyEnd);
+        tree.replace(start, in.pos(), out -> {
+            inner.parameter = inner.shadowed ? p.names.allocate(name) : name;
+            String property = attached ? parent.parameter + "." + name + " = " : "";
+            out.anchored(introduction.get() + "(function (" + inner.parameter + ") {", start);
+            body.print(out);
+            out.anchored("})(" + property + name + " || (" + name + " = {}));", bodyEnd);
+        });
+    }
+
+    private record EnumMember(int at, String key, JsCode value, boolean string) {}
+
+    private void enumeration(int mark, int start, boolean exported) {
+        Token id = in.name();
+        String name = id.text();
+        p.names.reserve(name);
+        Scope parent = p.scope;
+        parent.runtime = true;
+        var introduction = introduction(parent, name, exported);
+        p.scope = new Scope(parent, true);
+        Scope inner = p.scope;
+        inner.container = name;
+        qualifiedDepth++;
+        tree.discard(mark);
+        in.require("{");
+        var members = new ArrayList<EnumMember>();
+        inner.enumConstants = new EnumConstants(name);
+        var constants = inner.enumConstants.values;
+        Object previous = -1.0;
+        String priorKey = null;
+        while (!in.eat("}")) {
+            Token key = in.peek().string() ? in.take() : in.name();
+            String label = Literals.string(key);
+            if (label == null) throw in.source.error(key.start(), "Invalid enum member name");
+            String quoted = new com.google.gson.JsonPrimitive(label).toString();
+            Object constant = null;
+            JsCode value;
+            if (in.eat("=")) {
+                int at = in.start();
+                Value expr = p.expr.assignment();
+                value = tree.region(mark, at, in.pos());
+                constant = inner.enumConstants.value(expr);
+                if (expr instanceof Scalar && constant instanceof Double n && Double.isFinite(n)) {
+                    value = new JsCode.Text(Literals.numericText(n), at);
+                }
+            } else if (previous instanceof Double d) {
+                constant = d + 1;
+                value = new JsCode.Text(Literals.numericText(d + 1), key.start());
+            } else if (previous instanceof String) throw in.source.error(key.start(), "An enum member after a string needs an initializer");
+            else {
+                String last = priorKey;
+                value = out -> out.anchored(inner.parameter + "[" + last + "] + 1", key.start());
+            }
+            previous = constant;
+            priorKey = quoted;
+            if (constant instanceof String || constant instanceof Double d && Double.isFinite(d)) constants.put(label, constant);
+            members.add(new EnumMember(key.start(), quoted, value, constant instanceof String));
+            if (!name.equals(label)) {
+                Scope.Symbol member = p.bind(label);
+                member.qualified = true;
+                member.availableFrom = in.pos();
+            }
+            if (!in.eat(",")) { in.require("}"); break; }
+        }
+        qualifiedDepth--;
+        p.scope = parent;
+        boolean attached = exported && parent.container != null;
+        if (attached) parent.namespace.exports.add(name);
+        TypeRef type = constants.size() == members.size() && !members.isEmpty()
+                ? new TypeRef.Enumeration(start, name, List.copyOf(constants.values()))
+                : new TypeRef.Opaque(start);
+        parent.bindType(name, List.of(), type);
+        tree.replace(start, in.pos(), out -> {
+            inner.parameter = inner.shadowed ? p.names.allocate(name) : name;
+            String property = attached ? parent.parameter + "." + name + " = " : "";
+            out.anchored(introduction.get() + "(function (" + inner.parameter + ") { ", start);
+            for (EnumMember member : members) {
+                String target = inner.parameter + "[" + member.key + "]";
+                out.anchored((member.string ? "" : inner.parameter + "[") + target + " = ", member.at);
+                member.value.print(out);
+                out.anchored((member.string ? "" : "] = " + member.key) + "; ", member.at);
+            }
+            out.anchored("})(" + property + name + " || (" + name + " = {}));", id.start());
+        });
+    }
+}

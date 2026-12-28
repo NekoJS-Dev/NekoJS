@@ -1,6 +1,5 @@
 package com.tkisor.nekojs.core.compiler;
 
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -13,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PythonAssignmentTest {
     private String compile(String source) throws Exception {
-        return new PythonToJsCompiler().compileDetailed(Path.of("assign.py"), source).code();
+        return BuiltinFrontend.PYTHON.compileDetailed(Path.of("assign.py"), source).code();
     }
 
     private static void onceInOrder(String js, String... calls) {
@@ -36,11 +35,11 @@ class PythonAssignmentTest {
 
     @Test
     void augmentedAssignmentCapturesOneSlotBeforeReadingTheValue() throws Exception {
-        for (String op : new String[] {"+=", "*=", "/=", "//=", "%=", "-="}) {
+        for (String op : new String[] {"+=", "*=", "/=", "//=", "%=", "-=", "|="}) {
             String js = compile("get_obj()[index()] " + op + " rhs()");
             onceInOrder(js, "get_obj()", "index()", "rhs()");
             if (op.equals("+=")) {
-                assertTrue(Pattern.compile("(\\w+\\[\\w+]) = __nekoIAdd\\(\\1, rhs\\(\\)\\);").matcher(js).find(), js);
+                assertTrue(Pattern.compile("__nekoSetItem\\((\\w+), (\\w+), __nekoIAdd\\(__nekoGetItem\\(\\1, \\2\\), rhs\\(\\)\\)\\);").matcher(js).find(), js);
             }
         }
         String attr = compile("get_obj().field += rhs()");
@@ -52,10 +51,10 @@ class PythonAssignmentTest {
     void negativeAndComputedIndicesUpdateTheOriginalArray() throws Exception {
         String js = compile("xs[-1] = 5\nxs[index()] += 3");
         assertFalse(js.contains(".slice("), js);
-        assertTrue(js.contains("if (!Array.isArray(obj)) return key;"), js);
+        assertTrue(js.contains("if (Array.isArray(obj))"), js);
         assertTrue(js.contains("if (key < 0) key += obj.length;"), js);
         assertTrue(js.contains("throw new IndexError("), js);
-        assertTrue(Pattern.compile("const (\\w+) = xs;\\s+const (\\w+) = __nekoItemIndex\\(\\1, \\(-1\\)\\);\\s+\\1\\[\\2] = ").matcher(js).find(), js);
+        assertTrue(Pattern.compile("const (\\w+) = xs;\\s+const (\\w+) = \\(-1\\);\\s+__nekoSetItem\\(\\1, \\2, ").matcher(js).find(), js);
         onceInOrder(js, "index()");
     }
 
@@ -63,8 +62,8 @@ class PythonAssignmentTest {
     void unpackingStoresInOrderWithoutDeclaringProperties() throws Exception {
         String js = compile("xs[0], xs[1] = xs[1], xs[0]");
         assertFalse(js.contains("var [xs["), js);
-        assertTrue(js.contains("__nekoUnpack([xs[1], xs[0]], 2)"), js);
-        assertTrue(Pattern.compile("\\[\\w+] = (\\w+)\\[0];[\\s\\S]+\\[\\w+] = \\1\\[1];").matcher(js).find(), js);
+        assertTrue(js.contains("__nekoUnpack([__nekoGetItem(xs, 1), __nekoGetItem(xs, 0)], 2)"), js);
+        assertTrue(Pattern.compile("__nekoSetItem\\(\\w+, \\w+, (\\w+)\\[0]\\);[\\s\\S]+__nekoSetItem\\(\\w+, \\w+, \\1\\[1]\\);").matcher(js).find(), js);
         String nested = compile("left().field, (x, right()[index()]) = source()");
         onceInOrder(nested, "source()", "left()", "right()", "index()");
     }

@@ -34,7 +34,9 @@ ServerEvents.recipes(event => {
 
 执行 `/nekojs reload` 生效，和 `.js` 文件一样。
 
-**NekoJS 不做类型检查。** 它只是把类型标注去掉，然后当普通 JavaScript 运行。类型写错了，脚本照样会运行。想检查类型，要靠编辑器：先执行 `/nekojs probe`，再用 VS Code 打开脚本目录，类型错误会在编辑器里标红。
+**加载时默认提示能确定的局部类型冲突。** 比如 `const speed: number = "8"` 会触发 `NEKO-1034`。脚本仍然运行，`speed` 仍是字符串。检查范围包括显式注解、`satisfies`、简单对象和数组、同一文件内的函数调用和返回值，以及 automatic 模式下的本地 TSX 组件属性。动态值、断言和未解析的导入类型可能没有提示。
+
+在 [引擎配置](configuration_cn) 的 `[typeChecking]` 下设置 `mode = "off"` 可以关闭提示。要检查整个项目，执行 `/nekojs probe` 后用 VS Code 打开脚本目录。
 
 <a id="wiki-section-3"></a>
 ### 支持的写法
@@ -43,13 +45,13 @@ ServerEvents.recipes(event => {
 |---|---|
 | 类型标注、`type`、`interface`、泛型、联合类型 | 去掉 |
 | `as`、`satisfies`、非空断言 `x!` | 去掉 |
-| `import type`、`export type`、`import { x, type T }` | 去掉类型部分，保留普通导入 |
+| `import type`、`export type`、`import { x, type T }` | 去掉类型部分，保留普通导入。只代表类型的名字应使用 `export type` 导出 |
 | `declare`、`declare module`、`declare global` | 去掉 |
 | 可选参数 `name?: T`、函数重载签名、`implements` | 去掉 |
 | `public`、`private`、`protected`、`readonly`、`abstract`、`override` | 去掉修饰符，保留 `static` |
-| 参数属性 `constructor(public x: number)` | 转成 `this.x = x` |
+| 参数属性 `constructor(public x: number)` | 在其他实例字段之前定义，在构造器中赋值。派生类需要一条独立的顶层 `super(...)` 语句 |
 | `enum`、`const enum` | 转成普通对象 |
-| `namespace` | 转成普通对象 |
+| `namespace` | 同名声明共用一个对象。导出的可变成员保持同步，内部赋值和外部赋值都能被另一侧读取 |
 
 <a id="wiki-section-4"></a>
 ### 不支持的写法
@@ -65,7 +67,7 @@ ServerEvents.recipes(event => {
 const Foo = register(class Foo {})
 ```
 
-需要运行时类型信息的功能（例如根据类型做反射）也没有。类型在运行时完全不存在。
+不能靠 `as` 或普通类型声明校验运行时数据。`import =`、`export =` 和 `using` 暂不支持。
 
 <a id="wiki-section-5"></a>
 ### 共享类型
@@ -89,6 +91,28 @@ console.info(`配置版本 ${config.version}`)
 ```
 
 多文件的写法见 [模块系统](module-system_cn)。
+
+**校验 JSON 数据**时，在定义类型的同一个文件里直接导入 `Schema`，把生成的校验器作为普通值导出。需要开启 ES 模块。
+
+```typescript
+import { Schema } from 'nekojs:types'
+
+interface Machine {
+  id: string
+  speed: number
+  mode?: 'auto' | 'manual'
+}
+
+export const machine = Schema.of<Machine>()
+const result = machine.safeParse({ id: 'mill', speed: '8' })
+if (!result.ok) console.info(result.issues[0].path) // $.speed
+```
+
+`safeParse` 成功时返回 `{ ok: true, value }`，其中 `value` 是保留额外 JSON 字段的副本。失败时返回 `{ ok: false, issues }`。`parse` 直接返回副本，失败时抛出带 `issues` 的异常。校验不会强转类型。可选字段可以省略，显式传入 `undefined` 仍会失败。
+
+支持字符串、布尔值、有限数字、`null`、字面量联合、常量枚举、对象、数组、定长元组、`T | null` 和可确定的本地泛型与递归结构。对象联合需要一个各分支都必填、取值互不重叠的字面量字段，例如 `{kind: "a", x: number} | {kind: "b", y: string}`。请求包含 `any`、函数或无法解析的外部类型时，编译会报 `NEKO-1035`。其他文件可以直接导入 `machine`。
+
+每个校验器的描述最多包含 2,048 个节点。一个文件生成的校验描述合计最多 4,194,304 个 UTF-16 代码单元。多处校验相同数据时，建议只调用一次 `Schema.of<T>()`，再复用返回的校验器。单次校验最多处理 65,536 个值，字段路径最多 64 层，最多返回 20 条问题。
 
 <a id="wiki-section-6"></a>
 ### 补全里的 Java 类型
@@ -154,6 +178,8 @@ jsxAutomaticRuntime = true
 | 子元素 | 作为额外参数传入 | 放在 `props.children` 里 |
 | `key` 属性 | 留在 props 里 | 单独作为第三个参数 |
 | 能否自定义 | 替换两个全局函数即可 | 使用内置模块，不能替换 |
+
+属性、展开属性和 `key` 按源码从左到右求值，然后计算子元素。升级时请检查有副作用的表达式。例如，`i` 初值为 `0` 时，`<label key={i++}>{i++}</label>` 在 automatic 模式下得到的键是 `"0"`，子元素是 `1`。显式 `key` 的值为 `undefined` 时，内置运行时会使用展开属性提供的 `key`。
 
 <a id="wiki-section-10"></a>
 ## 编辑器设置

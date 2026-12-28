@@ -1,21 +1,19 @@
 package com.tkisor.nekojs.core.compiler.python;
 
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Verifies that the transpiler strips {@code from nekojs import ...} (the magic import): it
- * produces no JS output, raises no error, and does not shift the source map.
- * A {@code from X import *} from any other module is still rejected as usual.
- */
-class PythonEmitterMagicImportTest {
+/// Editor-only `from nekojs import ...` declarations produce no JS and preserve source positions.
+/// Star imports from other modules must still fail.
+class PythonMagicImportTest {
 
     private String compile(String src) throws Exception {
-        ScriptCompileResult r = new PythonToJsCompiler().compileDetailed(Path.of("t.py"), src);
+        ScriptCompileResult r = BuiltinFrontend.PYTHON.compileDetailed(Path.of("t.py"), src);
         return r.code();
     }
 

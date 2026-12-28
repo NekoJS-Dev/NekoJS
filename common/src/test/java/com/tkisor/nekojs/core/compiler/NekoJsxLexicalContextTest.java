@@ -1,10 +1,12 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -16,11 +18,12 @@ class NekoJsxLexicalContextTest {
 
     private static void assertLowered(String expression, String classic, String automatic) {
         String source = "const view = " + expression + ";";
-        for (boolean auto : new boolean[] { false, true }) {
+        for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
+            boolean auto = options.jsxRuntime() == CompileOptions.JsxRuntime.AUTOMATIC;
             String expected = "const view = " + (auto ? automatic : classic) + ";";
             for (String code : new String[] {
-                    NekoJsxCompiler.compileJsx(FILE, source, auto).code(),
-                    NekoJsxCompiler.compileTsx(Path.of("expression.tsx"), source, auto).code() }) {
+                    BuiltinFrontend.JSX.compile(FILE, source, options).artifact().code(),
+                    BuiltinFrontend.TSX.compile(Path.of("expression.tsx"), source, options).artifact().code() }) {
                 assertEquals(expected, auto ? code.substring(code.indexOf('\n') + 1) : code);
             }
         }
@@ -49,7 +52,8 @@ class NekoJsxLexicalContextTest {
                 "`<i/> \\j \\u0061 \\${<Raw/>} ${globalThis.__nekoJsxFactory(Icon, null)} ${`${globalThis.__nekoJsxFactory('b', null)}`}`",
                 "`<i/> \\j \\u0061 \\${<Raw/>} ${jsx(Icon, null)} ${`${jsx('b', null)}`}`");
         String plain = "const label = `<p/> ${10 / 2} ${/[}]/.test('}')} \\${<i/>}`;";
-        assertEquals(plain, NekoJsxCompiler.compileJsx(FILE, plain, true).code());
+        assertEquals(plain, BuiltinFrontend.JSX.compile(FILE, plain,
+                CompileOptions.AUTOMATIC_JSX).artifact().code());
     }
 
     @Test
@@ -73,8 +77,9 @@ class NekoJsxLexicalContextTest {
     void generatedHelpersDoNotShadowOrCaptureUserBindings() {
         String source = "const jsx = 1, jsx$1 = 2, Fragment = 3; function draw(jsxs) { return <><Icon key/>{jsx}</>; }";
         for (String out : new String[] {
-                NekoJsxCompiler.compileJsx(FILE, source, true).code(),
-                NekoJsxCompiler.compileTsx(Path.of("helpers.tsx"), source, true).code() }) {
+                BuiltinFrontend.JSX.compile(FILE, source, CompileOptions.AUTOMATIC_JSX).artifact().code(),
+                BuiltinFrontend.TSX.compile(Path.of("helpers.tsx"), source,
+                        CompileOptions.AUTOMATIC_JSX).artifact().code() }) {
             assertTrue(out.contains("import { jsx as jsx$2, jsxs as jsxs$1, Fragment as Fragment$1 }"), out);
             assertTrue(out.contains("jsxs$1(Fragment$1, {children: [jsx$2(Icon, null, true), (jsx)]})"), out);
         }
@@ -109,8 +114,8 @@ class NekoJsxLexicalContextTest {
         for (String source : new String[] {
                 "<Box label={/* empty */}/>", "<Box {.../* empty */}/>", "<Box>{...}</Box>",
                 "<Box a='one' a='two'/>", "<Box key={a} key={b}/>" }) {
-            for (boolean auto : new boolean[] { false, true }) {
-                assertThrows(NekoCompileException.class, () -> NekoJsxCompiler.compileJsx(FILE, source, auto), source);
+            for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
+                assertThrows(NekoCompileException.class, () -> BuiltinFrontend.JSX.compile(FILE, source, options), source);
             }
         }
     }
@@ -119,7 +124,7 @@ class NekoJsxLexicalContextTest {
     void nestedTagsReportTheOriginalPosition() {
         String source = "const value = (\n  <Box\n    icon={\n      <Icon></Wrong>\n    }/>);";
         NekoCompileException error = assertThrows(NekoCompileException.class,
-                () -> NekoJsxCompiler.compileJsx(FILE, source));
+                () -> BuiltinFrontend.JSX.compileDetailed(FILE, source));
         assertEquals(4, error.line());
         assertEquals(13, error.column());
     }
@@ -127,14 +132,15 @@ class NekoJsxLexicalContextTest {
     @Test
     void genericArrowsWithTupleReturnTypesAreNotElements() {
         String source = "const pair = <T,>(x:T): [T, T] => [x,x];";
-        String out = NekoJsxCompiler.compileTsx(Path.of("pair.tsx"), source, true).code();
+        String out = BuiltinFrontend.TSX.compile(Path.of("pair.tsx"), source,
+                CompileOptions.AUTOMATIC_JSX).artifact().code();
         assertEquals("constpair=(x)=>[x,x];", out.replaceAll("\\s+", ""));
     }
 
     @Test
     void genericComponentCanAcceptAFunctionType() {
-        String out = NekoJsxCompiler.compileTsx(Path.of("component.tsx"),
-                "const view = <View<() => number> value={cb} />;").code();
+        String out = BuiltinFrontend.TSX.compile(Path.of("component.tsx"),
+                "const view = <View<() => number> value={cb} />;");
         assertTrue(out.contains("__nekoJsxFactory(View, {value: (cb)})"), out);
         assertFalse(out.contains("=>"), out);
     }
@@ -151,8 +157,8 @@ class NekoJsxLexicalContextTest {
                   )}
                 >child</Panel>;
                 """;
-        for (boolean auto : new boolean[] { false, true }) {
-            ScriptCompileResult result = NekoJsxCompiler.compileJsx(FILE, source, auto);
+        for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
+            ScriptCompileResult result = BuiltinFrontend.JSX.compile(FILE, source, options).artifact();
             SourceMapRegistry registry = new SourceMapRegistry(Path.of("."));
             registry.register(FILE.toString(), result.sourceMap());
             assertMappedLine(result, registry, "formatTitle", 3);

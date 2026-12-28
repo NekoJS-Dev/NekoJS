@@ -10,10 +10,10 @@ class NekoJsxAttributesTest {
 
     @Test
     void evaluatesBooleanExpressionAndSpreadAttributesInSourceOrder() {
-        String out = NekoJsxCompiler.compileJsx(Path.of("attributes.jsx"), """
+        String out = BuiltinFrontend.JSX.compile(Path.of("attributes.jsx"), """
             const base = { first: 1, overridden: 'base' };
             globalThis.result = <Widget enabled value={1 + 2} {...base} overridden="explicit"/>;
-            """).code();
+            """);
         String runtime = "globalThis.Widget = 'Widget';\n"
             + "globalThis.__nekoJsxFactory = (type, props) => ({ type, props });\n";
 
@@ -28,12 +28,12 @@ class NekoJsxAttributesTest {
 
     @Test
     void evaluatesInterleavedAttributesAndSpreadsFromLeftToRight() {
-        String out = NekoJsxCompiler.compileJsx(Path.of("attribute-order.jsx"), """
+        String out = BuiltinFrontend.JSX.compile(Path.of("attribute-order.jsx"), """
             const trace = [];
             const mark = (name, value) => { trace.push(name); return value; };
             globalThis.result = <Widget x={mark('first', 'explicit')} {...mark('spread-one', { x: 'one', y: 1 })} y={mark('middle', 2)} {...mark('spread-two', { y: 3, z: 4 })}/>;
             globalThis.trace = trace.join(',');
-            """).code();
+            """);
         String runtime = "globalThis.Widget = 'Widget';\n"
             + "globalThis.__nekoJsxFactory = (type, props) => ({ type, props });\n";
 
@@ -48,8 +48,8 @@ class NekoJsxAttributesTest {
 
     @Test
     void lowersNestedJsxInsideAttributeExpression() {
-        String out = NekoJsxCompiler.compileJsx(Path.of("nested-attribute.jsx"),
-            "globalThis.result = <Wrapper child={<span>text</span>}/>;").code();
+        String out = BuiltinFrontend.JSX.compile(Path.of("nested-attribute.jsx"),
+            "globalThis.result = <Wrapper child={<span>text</span>}/>;");
         String runtime = "globalThis.Wrapper = 'Wrapper';\n"
             + "globalThis.__nekoJsxFactory = (type, props, ...children) => ({ type, props, children });\n";
 

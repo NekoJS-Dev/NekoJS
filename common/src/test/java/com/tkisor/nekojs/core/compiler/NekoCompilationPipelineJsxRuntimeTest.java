@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
@@ -22,15 +23,15 @@ class NekoCompilationPipelineJsxRuntimeTest {
 
     @Test
     void sharedJsxLanguagesUseTheRuntimeRequestedForEachCompilation() throws Exception {
-        NekoScriptLanguage jsx = NekoBuiltinCompilers.JSX_LANGUAGE;
-        NekoScriptLanguage tsx = NekoBuiltinCompilers.TSX_LANGUAGE;
+        NekoScriptLanguage jsx = BuiltinFrontend.JSX.language();
+        NekoScriptLanguage tsx = BuiltinFrontend.TSX.language();
 
         String classicBefore = jsx.compile(
-                Path.of("classic-before.jsx"), "const node = <div/>", false).code();
+                Path.of("classic-before.jsx"), "const node = <div/>", CompileOptions.DEFAULT).artifact().code();
         String automaticTsx = tsx.compile(
-                Path.of("automatic.tsx"), "const node: unknown = <div/>", true).code();
+                Path.of("automatic.tsx"), "const node: unknown = <div/>", CompileOptions.AUTOMATIC_JSX).artifact().code();
         String classicAfter = jsx.compile(
-                Path.of("classic-after.jsx"), "const node = <div/>", false).code();
+                Path.of("classic-after.jsx"), "const node = <div/>", CompileOptions.DEFAULT).artifact().code();
 
         assertClassic(classicBefore);
         assertAutomatic(automaticTsx);

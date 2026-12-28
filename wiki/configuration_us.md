@@ -33,6 +33,9 @@ conciseScriptErrorLogs = true
 jsxAutomaticRuntime = false
 scriptMemberValidation = true
 
+[typeChecking]
+mode = "warn"
+
 [packSync]
 mode = "off"
 allowUnsigned = false
@@ -51,6 +54,7 @@ enabled = false
 | `conciseScriptErrorLogs` | `true` | Error logs show only the short, source-focused message. Set `false` to log full stack traces when chasing a hard problem. |
 | `jsxAutomaticRuntime` | `false` | Compiles JSX with the automatic runtime, importing from the built-in `nekojs/jsx-runtime` module. The default is the classic runtime. See [TypeScript and JSX](typescript-and-jsx_us). |
 | `scriptMemberValidation` | `true` | Runs preflight checks. It is not full type checking. Turning it off does not bypass pipeline configuration validation, compilation, authorization or sandbox checks. |
+| `typeChecking.mode` | `"warn"` | Warns about local type mismatches when loading TS and TSX. `"off"` disables these warnings. Explicit `Schema.of<T>()` requests still work. |
 | `packSync.mode` | `"off"` | Set both sides to `all` to load [server packs](script-packs_us). In `hashOnly` mode a server sends only hashes and a client never runs remote scripts. |
 | `packSync.allowUnsigned` | `false` | Servers skip unsigned packs and clients reject them unless both opt in. Invalid signatures always fail. |
 | `mixinjs.enabled` | `false` | Enables MixinJS. See [MixinJS](mixinjs_us). |

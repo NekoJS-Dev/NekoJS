@@ -109,10 +109,19 @@ class SandboxConfigLoaderTest {
                 .map(RecordComponent::getName).collect(Collectors.toSet());
         assertEquals(Set.of("allowThreads", "allowReflection", "allowAsm", "allowFsWriteOutsideNekojs",
                 "enableEsmAuthoring", "conciseScriptErrorLogs", "jsxAutomaticRuntime", "scriptMemberValidation",
-                "packSyncMode", "packSyncAllowUnsigned", "mixinJsEnabled", "languagePipelines"), components);
+                "packSyncMode", "packSyncAllowUnsigned", "mixinJsEnabled", "languagePipelines", "localTypeChecking"), components);
         var arities = Arrays.stream(SandboxConfig.class.getConstructors())
                 .map(Constructor::getParameterCount).collect(Collectors.toSet());
-        assertEquals(Set.of(8, 10, 11, 12), arities);
+        assertEquals(Set.of(8, 10, 11, 12, 13), arities);
+    }
+
+    @Test
+    void localTypeCheckingDefaultsToWarningAndRejectsUnsupportedModes() throws Exception {
+        var loader = new SandboxConfigLoader();
+        assertTrue(loader.load(writeEngineConfig(""), false).localTypeChecking());
+        assertFalse(loader.load(writeEngineConfig("[typeChecking]\nmode = \"off\""), false).localTypeChecking());
+        assertThrows(EngineConfigException.class,
+                () -> loader.load(writeEngineConfig("[typeChecking]\nmode = \"strict\""), false));
     }
 
     @Test

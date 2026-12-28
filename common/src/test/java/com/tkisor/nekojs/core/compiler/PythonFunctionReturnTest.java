@@ -1,6 +1,5 @@
 package com.tkisor.nekojs.core.compiler;
 
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -25,7 +24,7 @@ class PythonFunctionReturnTest {
 
     @Test
     void constructorMayReturnNoneWithoutReturningAJsPrimitive() throws Exception {
-        String code = compile("""
+        String source = """
                 class Base:
                     pass
                 class Derived(Base):
@@ -34,12 +33,15 @@ class PythonFunctionReturnTest {
                         def inner():
                             return
                         return None
-                """);
-        assertTrue(code.contains("    var inner = () => {\n      return null;\n    };\n    return;"), code);
+                result = Derived().constructor is Derived
+                """;
+        String code = compile(source);
+        CompilerSemanticsTest.python(source, "true");
+        assertTrue(code.contains("return;"), code);
         assertEquals(1, code.split("return null;", -1).length - 1, code);
     }
 
     private static String compile(String source) throws Exception {
-        return new PythonToJsCompiler().compile(Path.of("returns.py"), source);
+        return BuiltinFrontend.PYTHON.compile(Path.of("returns.py"), source);
     }
 }

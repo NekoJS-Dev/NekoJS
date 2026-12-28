@@ -1,0 +1,25 @@
+package com.tkisor.nekojs.core.compiler.frontend;
+
+import java.util.Objects;
+
+/// Immutable policy captured by the module owner. Built-in sources never acquire user checks.
+public record CompileOptions(JsxRuntime jsxRuntime, boolean modulesAllowed, Purpose purpose, boolean checkTypes) {
+    public enum JsxRuntime { CLASSIC, AUTOMATIC }
+    public enum Purpose { USER_MODULE, BUILTIN_NODE, BUILTIN_UI, MIXIN_DECLARATION }
+
+    public static final CompileOptions DEFAULT = new CompileOptions(JsxRuntime.CLASSIC, true, Purpose.USER_MODULE, false);
+    public static final CompileOptions AUTOMATIC_JSX = new CompileOptions(JsxRuntime.AUTOMATIC, true, Purpose.USER_MODULE, false);
+
+    public CompileOptions {
+        Objects.requireNonNull(jsxRuntime);
+        Objects.requireNonNull(purpose);
+        if (purpose != Purpose.USER_MODULE && checkTypes) {
+            throw new IllegalArgumentException("Local type checks apply only to user modules");
+        }
+    }
+
+    public static CompileOptions builtin(Purpose purpose) {
+        return new CompileOptions(purpose == Purpose.BUILTIN_UI ? JsxRuntime.AUTOMATIC : JsxRuntime.CLASSIC,
+                true, purpose, false);
+    }
+}

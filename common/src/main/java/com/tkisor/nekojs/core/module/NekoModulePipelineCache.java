@@ -1,19 +1,18 @@
 package com.tkisor.nekojs.core.module;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Scope;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner;
+import com.tkisor.nekojs.core.compiler.FrontendDescriptor;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonParser;
+import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner;
 import graal.graalvm.polyglot.Source;
 
 import java.io.IOException;
@@ -226,6 +225,7 @@ public final class NekoModulePipelineCache implements AutoCloseable {
                         if (replacePathDiagnostics && !existing.entry()) {
                             // An entry replaces prior path diagnostics. Rebuild dependency-only findings
                             // from the artifact and current schema rather than retain past findings.
+                            findings.addAll(PipelinePreflight.localTypes(prepared));
                             findings.addAll(preflight.check(k, type, source.binding(), Stage.SOURCE, Scope.FULL,
                                     source.source(), null, schema));
                             findings.addAll(preflight.check(k, type, source.binding(), Stage.OUTPUT, Scope.FULL,
@@ -434,6 +434,11 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         return sourceMaps;
     }
 
+    /// Link errors can belong to an unpublished candidate or a dependency of another generation.
+    public SourceMapRegistry.ArtifactPositions artifactPositions(Path path, NekoPreparedModule prepared) {
+        return sourceMaps.artifactPositions(path, prepared.diagnosticSourceMap());
+    }
+
     NekoEsmVirtualModuleRegistry virtualModules() {
         return virtualModules;
     }
@@ -622,17 +627,15 @@ public final class NekoModulePipelineCache implements AutoCloseable {
 
     private record PreparedEntry(FileStamp stamp, NekoPreparedModule prepared, ScriptType type, boolean entry) {}
 
-    /** Content fingerprints detect same-size rewrites even on coarse-grained filesystems. */
+    /// Fingerprint source content and its compiler selection without retaining plugin compiler instances.
     private record FileStamp(long modifiedMillis, long size, String contentHash, NekoModuleIdentity identity,
-                             long registryRevision, String frontendId, String frontendRevision,
+                             long registryRevision, FrontendDescriptor frontend,
                              LanguagePipelineSelection.Checks checks) {
         private static FileStamp read(Path path, String source, NekoModulePipeline.LanguageBinding binding) throws IOException {
             BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
-            var frontend = binding.frontend();
+            var capture = binding.capture();
             return new FileStamp(attributes.lastModifiedTime().toMillis(), attributes.size(),
-                    NekoModuleHash.sha256(source), binding.identity(), binding.registryRevision(),
-                    frontend == null ? null : frontend.id(), frontend == null ? null : frontend.implementationRevision(),
-                    binding.checks());
+                    NekoModuleHash.sha256(source), binding.identity(), capture.revision(), capture.frontend(), binding.checks());
         }
     }
 }

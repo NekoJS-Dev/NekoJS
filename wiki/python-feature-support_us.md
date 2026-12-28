@@ -19,8 +19,8 @@ Status values in the tables:
 <a id="wiki-section-2"></a>
 ## Summary
 
-- Works: the walrus operator `:=`, `match` / `case` (some patterns), and type annotations (including `int | str`, `list[int]` and `Self`; all are ignored).
-- Doesn't work: `async` / `await`, positional-only `/` and keyword-only `*` parameters, `except*`, the `type` statement and `[T]` generic syntax, t-strings, and dict merge `|`.
+- Works: dict merge `|`, the walrus operator `:=`, `match` / `case` (some patterns), and type annotations (including `int | str`, `list[int]` and `Self`; all are ignored).
+- Doesn't work: `async` / `await`, positional-only `/` and keyword-only `*` parameters, `except*`, the `type` statement and `[T]` generic syntax, and t-strings.
 - There is no Python standard library, so modules such as `typing`, `asyncio` and `tomllib` can't be imported. You can write `Self` or `List` in annotations, but don't write `from typing import ...`.
 
 <a id="wiki-section-3"></a>
@@ -28,16 +28,16 @@ Status values in the tables:
 
 | Feature | Example | Status | Notes |
 |---|---|---|---|
-| Walrus operator | `if (n := len(xs)) > 3:` | Partly | Define the variable with a normal assignment first; see "Known issues" in [Python scripts](python-scripts_us) |
+| Walrus operator | `if (n := len(xs)) > 3:` | Yes | This can introduce `n` |
 | Positional-only parameters | `def f(a, /, b):` | No | Parse error |
-| f-string `=` for debugging | `f'{x=}'` | No | No error, but only the value is printed, without the `x=` prefix |
+| f-string `=` for debugging | `f'{x=}'` | No | Compilation fails. Write `f'x={x}'` instead |
 
 <a id="wiki-section-4"></a>
 ## Python 3.9
 
 | Feature | Example | Status | Notes |
 |---|---|---|---|
-| Dict merge operators | `a \| b`, `a \|= b` | No | No error, but the result is wrong. Use `{**a, **b}` |
+| Dict merge operators | `a \| b`, `a \|= b` | Yes | Use string keys. The right side wins on duplicate keys. `\|=` updates the left dict in place |
 | Built-in generic annotations | `x: list[int] = []` | Works | The annotation is ignored |
 | `str.removeprefix` / `removesuffix` | `s.removeprefix('a')` | No | Runtime error. Use a slice instead |
 
@@ -67,7 +67,7 @@ Status values in the tables:
 |---|---|---|---|
 | `type` statement | `type Pair = tuple[int, int]` | No | Parse error |
 | Type parameter syntax | `def first[T](xs):` | No | Parse error. Remove `[T]` |
-| Relaxed f-strings | `f"{f"{x}"}"` | Partly | Using the other quote type inside works (`f"{'a'}"`); nesting the same quote type or writing comments inside `{}` doesn't |
+| Relaxed f-strings | `f"{f"{x}"}"` | Partly | Same-quote nesting and comments inside fields work. Dynamic format widths and debug fields still fail |
 | `@override` | `@override` | No | Methods accept only `@staticmethod`, `@classmethod` and `@property` |
 
 <a id="wiki-section-8"></a>
@@ -96,7 +96,6 @@ These aren't new features, but people often ask about them:
 |---|---|---|
 | `async` / `await`, `async for`, `async with` | No | Use event callbacks |
 | `global` / `nonlocal` | No | Keep state in a dict or list |
-| Starred assignment `a, *rest = xs` | No | `a = xs[0]` and `rest = xs[1:]` |
 | `str.format` | No | f-strings |
 | Multiple base classes | No | Single inheritance or composition |
 

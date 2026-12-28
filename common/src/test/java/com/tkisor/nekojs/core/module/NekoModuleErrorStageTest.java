@@ -1,14 +1,13 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Source;
@@ -22,7 +21,6 @@ import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -74,7 +72,7 @@ class NekoModuleErrorStageTest {
     @Test
     void prepareFailureCarriesPrepareStageAndSourceLocation() {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+        BuiltinFrontend.PYTHON.register(compilers);
         NekoModulePipeline pipeline = new NekoModulePipeline(compilers, SandboxConfig.defaultConfig());
 
         // Invalid Python (unexpected token): the transpile error carries the file and the position.

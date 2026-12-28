@@ -2,7 +2,6 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -12,6 +11,7 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.PolyglotException;
@@ -69,9 +69,7 @@ class NekoTypeScriptJsxRuntimeTest {
         }
         config = sandboxConfig;
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.TSX_LANGUAGE);
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
@@ -485,51 +483,43 @@ class NekoTypeScriptJsxRuntimeTest {
         assertNotNull(staged.getCause(), "the guest cause must remain available");
     }
 
-    /// A syntax error first detected when the executor parses lowered JavaScript must still
-    /// point to the original JSX line, even though module preparation succeeded.
     @Test
-    void loweredJsSyntaxErrorIsMappedAfterPreparationSucceeded() throws Exception {
-        Path file = write("lowered.jsx", "const view = <div>\n"
-                + "  <span>a</span>\n"
-                + "</div>;\n"
-                + "const } = boom;\n");
-
-        NekoPreparedModule prepared = cache.prepare(file);
-        assertEquals("jsx", prepared.languageId());
-
-        IOException failure = assertThrows(IOException.class,
-                () -> host.loadEntry("./server_scripts/src/lowered.jsx"));
-
-        NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
-                failure, NekoModuleError.Stage.PREPARE, NekoModuleError.OWNER_PREPARATION);
-        assertEquals("server_scripts/src/lowered.jsx", staged.sourcePath().replace('\\', '/'));
-        assertEquals(4, staged.sourceLine(),
-                "a lowered-JS syntax error must be reported at the authored JSX line: " + staged.detail());
-        assertTrue(staged.sourceColumn() > 0, staged.detail());
-        assertEquals(NekoEsmLinkException.class, staged.getCause().getClass(),
-                "the diagnostic must come from the executor's syntax re-parse, not from preparation");
+    void invalidBindingFailsAtTheOriginalTokenDuringPreparation() throws Exception {
+        for (String extension : List.of("jsx", "tsx")) {
+            String type = extension.equals("tsx") ? ": unknown" : "";
+            Path file = write("lowered." + extension, "const view" + type + " = <div>\n"
+                    + "  <span>a</span>\n</div>;\nconst } = boom;\n");
+            var failure = assertThrows(IOException.class, () -> cache.prepare(file));
+            var staged = NekoModulePipelinePrepareTest.assertStaged(
+                    failure, NekoModuleError.Stage.PREPARE, NekoModuleError.OWNER_PREPARATION);
+            assertEquals(4, staged.sourceLine(), staged.detail());
+            assertEquals(7, staged.sourceColumn(), staged.detail());
+            assertInstanceOf(com.tkisor.nekojs.core.compiler.NekoCompileException.class, staged.getCause());
+        }
     }
 
     @Test
-    void loweredTsSyntaxErrorIsMappedAfterPreparationSucceeded() throws Exception {
-        Path file = write("lowered.tsx", "const view: unknown = <div>\n"
-                + "  <span>a</span>\n"
-                + "</div>;\n"
-                + "const } = boom;\n");
-
-        NekoPreparedModule prepared = cache.prepare(file);
-        assertEquals("tsx", prepared.languageId());
-
-        IOException failure = assertThrows(IOException.class,
-                () -> host.loadEntry("./server_scripts/src/lowered.tsx"));
-
-        NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
+    void executorStillMapsInvalidJavascriptFromAPlugin() throws Exception {
+        compilers.replaceLanguage("tsx", Set.of(".tsx"), new com.tkisor.nekojs.api.compiler.IScriptCompiler() {
+            @Override public boolean canCompile(String extension) { return ".tsx".equals(extension); }
+            @Override public String compile(Path file, String source) {
+                return "const view = null;\nconst } = boom;";
+            }
+            @Override public com.tkisor.nekojs.api.compiler.ScriptCompileResult compileDetailed(Path file, String source) {
+                String map = com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder.fromLineMappings(
+                        file.toString(), source, List.of(new int[]{0, 0}, new int[]{1, 3, 6}), 2);
+                return new com.tkisor.nekojs.api.compiler.ScriptCompileResult(compile(file, source), map);
+            }
+        });
+        Path file = write("lowered.tsx", "const view = <div>\n  <span>a</span>\n</div>;\nconst a = boom;\n");
+        assertEquals("tsx", cache.prepare(file).languageId());
+        var failure = assertThrows(IOException.class, () -> host.loadEntry("./server_scripts/src/lowered.tsx"));
+        var staged = NekoModulePipelinePrepareTest.assertStaged(
                 failure, NekoModuleError.Stage.PREPARE, NekoModuleError.OWNER_PREPARATION);
         assertEquals("server_scripts/src/lowered.tsx", staged.sourcePath().replace('\\', '/'));
         assertEquals(4, staged.sourceLine(), staged.detail());
         assertTrue(staged.sourceColumn() > 0, staged.detail());
-        assertEquals(NekoEsmLinkException.class, staged.getCause().getClass(),
-                "the diagnostic must come from the executor's syntax re-parse, not from preparation");
+        assertInstanceOf(NekoEsmLinkException.class, staged.getCause());
     }
 
     @Test

@@ -9,32 +9,27 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import static com.tkisor.nekojs.core.compiler.NekoScriptLanguage.normalizeExtension;
+
 /// Registry mapping file extensions and language IDs to [IScriptCompiler] frontends.
 public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
-    private static final List<String> NATIVE_EXTENSIONS_IN_ORDER = List.of(".js", ".mjs", ".cjs");
-    private static final Set<String> NATIVE_EXTENSIONS = Set.copyOf(NATIVE_EXTENSIONS_IN_ORDER);
-
     private static final Pattern FRONTEND_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
-    private static final String NATIVE_FRONTEND_ID = "nekojs:javascript";
-    private static final Candidate NATIVE_FALLBACK = new Candidate(
-            NekoBuiltinCompilers.JAVASCRIPT_LANGUAGE,
-            new FrontendDescriptor(NATIVE_FRONTEND_ID, "javascript", NATIVE_EXTENSIONS, "1",
-                    new FrontendSemantics(FrontendSemantics.JAVASCRIPT_SOURCE, FrontendSemantics.JAVASCRIPT_OUTPUT,
-                            Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING))));
+    private static final Entry NATIVE_FALLBACK = new Entry(
+            BuiltinFrontend.JAVASCRIPT.language(), BuiltinFrontend.JAVASCRIPT.descriptor());
+    private static final Set<String> NATIVE_EXTENSIONS = NATIVE_FALLBACK.language().extensions();
 
     public static final ScriptCompilerRegistry INSTANCE = createRuntimeRegistry();
 
     private static volatile ScriptCompilerRegistry current = INSTANCE;
 
-    private final List<AutomaticEntry> registrations = new ArrayList<>();
+    private final List<Entry> registrations = new ArrayList<>();
     // The native fallback remains outside the automatic registration order.
-    private final Map<String, Candidate> frontends = new LinkedHashMap<>(Map.of(NATIVE_FRONTEND_ID, NATIVE_FALLBACK));
+    private final Map<String, Entry> frontends = new LinkedHashMap<>(
+            Map.of(NATIVE_FALLBACK.frontend().id(), NATIVE_FALLBACK));
     private final Set<String> extraExtensions = new LinkedHashSet<>();
     private boolean frozen;
     private long revision;
@@ -57,22 +52,24 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
     public synchronized void register(IScriptCompiler compiler) {
         requireMutable();
         if (compiler != null) {
-            append(new AutomaticEntry(null, compiler, null));
+            append(new Entry(null, compiler, null));
         }
     }
 
     @Override
     public synchronized void register(String extension, IScriptCompiler compiler) {
         requireMutable();
-        extraExtensions.add(normalizeExtension(extension));
-        register(compiler);
+        append(new Entry(unnamed(normalizeExtension(extension), compiler), null));
+    }
+
+    private static NekoScriptLanguage unnamed(String dotted, IScriptCompiler compiler) {
+        return new NekoScriptLanguage("unnamed:" + dotted.substring(1), Set.of(dotted), compiler);
     }
 
     public synchronized void register(NekoScriptLanguage language) {
         requireMutable();
         if (language == null) return;
-        NekoScriptLanguage normalized = normalizedLanguage(language);
-        append(new AutomaticEntry(normalized, normalized.compiler(), null));
+        append(new Entry(language, null));
     }
 
     /// Registers a named frontend once in both the selectable catalog and automatic lookup.
@@ -90,14 +87,13 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
         if (language == null || semantics == null || implementationRevision == null || implementationRevision.isBlank()) {
             throw new IllegalArgumentException("[NEKO-1026] Frontend registration requires an implementation, revision and semantics: " + id);
         }
-        NekoScriptLanguage normalized = normalizedLanguage(language);
-        if (normalized.extensions().isEmpty() || normalized.extensions().contains(".")) {
+        if (language.extensions().isEmpty() || language.extensions().contains(".")) {
             throw new IllegalArgumentException("[NEKO-1026] Frontend registration requires supported extensions: " + id);
         }
-        Candidate candidate = new Candidate(normalized,
-                new FrontendDescriptor(id, normalized.id(), normalized.extensions(), implementationRevision, semantics));
-        frontends.put(id, candidate);
-        append(new AutomaticEntry(normalized, normalized.compiler(), candidate.frontend()));
+        var descriptor = new FrontendDescriptor(id, language.id(), language.extensions(), implementationRevision, semantics);
+        var entry = new Entry(language, descriptor);
+        frontends.put(id, entry);
+        append(entry);
     }
 
     /// Registers a named compiler frontend in both the selectable catalog and automatic lookup.
@@ -115,7 +111,7 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
         registerFrontend(id, implementationRevision, new NekoScriptLanguage(languageId, extensions, compiler), semantics);
     }
 
-    private void append(AutomaticEntry entry) {
+    private void append(Entry entry) {
         registrations.add(entry);
         revision++;
     }
@@ -132,9 +128,8 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
 
     public synchronized void replaceLanguage(NekoScriptLanguage replacement) {
         requireMutable();
-        NekoScriptLanguage normalizedReplacement = normalizedLanguage(replacement);
-        registrations.removeIf(entry -> entry.hasLanguageId(normalizedReplacement.id()));
-        append(new AutomaticEntry(normalizedReplacement, normalizedReplacement.compiler(), null));
+        registrations.removeIf(entry -> entry.hasLanguageId(replacement.id()));
+        append(new Entry(replacement, null));
     }
 
     @Override
@@ -144,16 +139,8 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
         revision++;
     }
 
-    /// Returns the last compiler registered for the extension, or `null` if none matches.
-    /// Higher-priority plugins register first, so a lower-priority plugin can override
-    /// their compiler. Prefer [#replaceLanguage(NekoScriptLanguage)] for explicit
-    /// replacement rather than relying on registration order at equal priority.
-    public synchronized IScriptCompiler getCompiler(String extension) {
-        AutomaticEntry entry = findAutomatic(normalizeExtension(extension));
-        return entry == null ? null : entry.compiler();
-    }
-
-    /// Captures the language choice and registry revision under one registry lock.
+    /// Captures the most recently registered match and the registry revision under one lock.
+    /// Native JavaScript runs only when no plugin handles the extension.
     /// Preparation must never pair a compiler read from one registry state with a revision
     /// from a later replacement of that compiler.
     public synchronized Capture capture(String extension) {
@@ -164,29 +151,26 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
     public synchronized Capture capture(String extension, String frontendId) {
         String dotted = normalizeExtension(extension);
         if (frontendId != null) {
-            Candidate selected = frontends.get(frontendId);
+            Entry selected = frontends.get(frontendId);
             if (selected == null || !selected.frontend().extensions().contains(dotted)) {
-                List<String> available = frontends.values().stream().map(Candidate::frontend)
+                List<String> available = frontends.values().stream().map(Entry::frontend)
                         .filter(frontend -> frontend.extensions().contains(dotted))
                         .map(FrontendDescriptor::id).sorted().toList();
                 String reason = selected == null ? "is not registered" : "does not support the extension";
                 throw new IllegalArgumentException("[NEKO-1027] Frontend selection rejected for " + dotted
                         + ": " + frontendId + " " + reason + "; available frontends: " + available);
             }
-            return captureCandidate(selected);
+            return selected.capture(dotted, revision);
         }
-        AutomaticEntry entry = findAutomatic(dotted);
-        if (entry != null) {
-            return new Capture(entry.language(), entry.compiler(), revision, entry.frontend());
-        }
-        return new Capture(null, null, revision, NATIVE_EXTENSIONS.contains(dotted)
-                ? NATIVE_FALLBACK.frontend() : null);
+        Entry entry = findAutomatic(dotted);
+        if (entry == null && NATIVE_EXTENSIONS.contains(dotted)) entry = NATIVE_FALLBACK;
+        return entry == null ? new Capture(null, revision, null) : entry.capture(dotted, revision);
     }
 
-    private AutomaticEntry findAutomatic(String dotted) {
+    private Entry findAutomatic(String dotted) {
         String bare = dotted.substring(1);
         for (int i = registrations.size() - 1; i >= 0; i--) {
-            AutomaticEntry entry = registrations.get(i);
+            Entry entry = registrations.get(i);
             if (entry.matchesExtension(dotted, bare)) {
                 return entry;
             }
@@ -194,20 +178,9 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
         return null;
     }
 
-    private Capture captureCandidate(Candidate candidate) {
-        NekoScriptLanguage language = candidate.language();
-        return new Capture(language, language.compiler(), revision, candidate.frontend());
-    }
-
     /// Returns an immutable snapshot of the named frontend catalog.
     public synchronized List<FrontendDescriptor> frontends() {
-        return frontends.values().stream().map(Candidate::frontend).toList();
-    }
-
-    /// Uses the same last-wins rule as [#getCompiler(String)] and returns the whole language entry.
-    public synchronized NekoScriptLanguage getLanguage(String extension) {
-        AutomaticEntry entry = findAutomatic(normalizeExtension(extension));
-        return entry == null ? null : entry.language();
+        return frontends.values().stream().map(Entry::frontend).toList();
     }
 
     public synchronized Set<String> supportedExtensions() {
@@ -215,14 +188,7 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
     }
 
     public synchronized List<String> supportedExtensionsInOrder() {
-        return List.copyOf(registeredExtensionsInOrder());
-    }
-
-    public synchronized List<NekoScriptLanguage> languages() {
-        return registrations.stream()
-                .map(AutomaticEntry::language)
-                .filter(Objects::nonNull)
-                .toList();
+        return registeredExtensionsInOrder();
     }
 
     public synchronized boolean isSupportedScriptExtension(String extension) {
@@ -254,36 +220,11 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
         return revision;
     }
 
-    public static boolean isNativeScriptExtension(String extension) {
-        return NATIVE_EXTENSIONS.contains(normalizeExtension(extension));
-    }
-
-    public static String normalizeExtension(String extension) {
-        if (extension == null || extension.isBlank()) {
-            throw new IllegalArgumentException("Script extension must not be blank");
-        }
-        String normalized = extension.toLowerCase(Locale.ROOT).trim();
-        return normalized.startsWith(".") ? normalized : "." + normalized;
-    }
-
-    private NekoScriptLanguage normalizedLanguage(NekoScriptLanguage language) {
-        Set<String> extensions = new LinkedHashSet<>();
-        for (String extension : language.extensions()) {
-            extensions.add(normalizeExtension(extension));
-        }
-        return new NekoScriptLanguage(language.id(), extensions, language.compiler());
-    }
-
     private List<String> registeredExtensionsInOrder() {
-        LinkedHashSet<String> extensions = new LinkedHashSet<>(NATIVE_EXTENSIONS_IN_ORDER);
+        LinkedHashSet<String> extensions = new LinkedHashSet<>(NATIVE_EXTENSIONS);
         extensions.addAll(extraExtensions);
-        for (AutomaticEntry entry : registrations) {
-            if (entry.language() == null) {
-                continue;
-            }
-            for (String extension : entry.language().extensions()) {
-                extensions.add(normalizeExtension(extension));
-            }
+        for (Entry entry : registrations) {
+            if (entry.language() != null) extensions.addAll(entry.language().extensions());
         }
         return List.copyOf(extensions);
     }
@@ -294,12 +235,20 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
         }
     }
 
-    private record Candidate(NekoScriptLanguage language, FrontendDescriptor frontend) {}
+    private record Entry(NekoScriptLanguage language, IScriptCompiler compiler, FrontendDescriptor frontend) {
+        Entry(NekoScriptLanguage language, FrontendDescriptor frontend) {
+            this(language, language.compiler(), frontend);
+        }
 
-    private record AutomaticEntry(NekoScriptLanguage language, IScriptCompiler compiler, FrontendDescriptor frontend) {
+        Capture capture(String extension, long revision) {
+            return new Capture(language != null ? language : unnamed(extension, compiler), revision, frontend);
+        }
+
         boolean matchesExtension(String dotted, String bare) {
-            return (language != null && language.extensions().contains(dotted))
-                    || compiler.canCompile(dotted) || compiler.canCompile(bare);
+            if (language != null && !language.extensions().isEmpty()) {
+                return language.extensions().contains(dotted);
+            }
+            return compiler.canCompile(dotted) || compiler.canCompile(bare);
         }
 
         boolean hasLanguageId(String id) {
@@ -307,19 +256,10 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
         }
     }
 
-    /// Stable identity and semantic capabilities independent of automatic registration order.
-    public record FrontendDescriptor(String id, String languageId, Set<String> extensions,
-                                     String implementationRevision, FrontendSemantics semantics) {
-        public FrontendDescriptor {
-            extensions = Set.copyOf(extensions);
-        }
-    }
-
-    /// Atomic compiler binding and revision; the descriptor is absent for unnamed implementations.
-    public record Capture(NekoScriptLanguage language, IScriptCompiler compiler,
-                          long revision, FrontendDescriptor frontend) {
-        public Capture(NekoScriptLanguage language, IScriptCompiler compiler, long revision) {
-            this(language, compiler, revision, null);
+    /// A resolved binding and its registry revision. Unknown extensions have no language.
+    public record Capture(NekoScriptLanguage language, long revision, FrontendDescriptor frontend) {
+        public IScriptCompiler compiler() {
+            return language == null ? null : language.compiler();
         }
     }
 }

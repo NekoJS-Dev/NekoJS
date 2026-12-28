@@ -66,6 +66,10 @@ AI 查询服务返回的 `CONTROL_DISABLED`、`INDEX_UNAVAILABLE` 等返回码�
 | `NEKO-1030` | engine configuration or pipeline selection rejected | 停止脚本初始化；检查引擎配置路径、扩展名、请求的 ID 或兼容性细节，也要检查 Probe 输出及托管的 `.old`、`.staging` 目录树是否重叠；修正后重启 |
 | `NEKO-1031` | finding from a third-party script preflight check | 报告提供者、阶段、范围与规则；普通发现不阻止脚本执行 |
 | `NEKO-1032` | engine-selected Probe generation rejected | 检查 `probe.toml` 是否设置了无效路径，或输出与其他输出或托管的 `.old`、`.staging` 目录树重叠；本次生成不会写入声明 |
+| `NEKO-1033` | script compilation failed | 根据原文件行列检查语法、模块模式和编译器支持的写法 |
+| `NEKO-1034` | local type check warning | 对照声明检查 TS 或 TSX 中的值。如果检查未能完成，可运行 `tsc --noEmit`。此提示不会阻止加载 |
+| `NEKO-1035` | invalid schema request or descriptor | 从 `nekojs:types` 直接导入 `Schema` 并传入当前文件内可验证的数据类型。手写描述要检查版本和节点编号 |
+| `NEKO-1036` | schema validation failed | `parse` 拒绝了输入。按 `error.issues` 中的路径修正数据，或用 `safeParse` 处理失败 |
 
 <a id="wiki-section-5"></a>
 ## 日志输出上限

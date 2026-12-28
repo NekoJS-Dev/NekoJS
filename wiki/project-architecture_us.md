@@ -28,9 +28,9 @@ ServerEvents.recipes(add_recipes)
 From game start to a working recipe, it goes through these steps:
 
 1. **Plugin discovery**: each loader finds eligible plugins, including the built-in `PythonTranspilerPlugin` marked with `@RegisterNekoJSPlugin`.
-2. **Plugin Runtime**: `NekoPluginBootstrap` collects plugin contributions one Extension Point at a time and produces an immutable `NekoPluginRuntime`. This is where `PythonTranspilerPlugin` registers `.py` with `PythonToJsCompiler` through `ScriptCompilersPoint`, and where the `ServerEvents` Event Group and all Bindings are collected.
+2. **Plugin Runtime** construction starts when `NekoPluginBootstrap` collects plugin contributions one Extension Point at a time and produces an immutable `NekoPluginRuntime`. `PythonTranspilerPlugin` registers `BuiltinFrontend.PYTHON` for `.py` through `ScriptCompilersPoint`. This step also collects the `ServerEvents` Event Group and all Bindings.
 3. **Runtime root**: `NekoRuntimeRoot` creates one `ScriptManager` per Script Type and owns the shared Graal `Engine`, the sandbox factory and the module cache.
-4. **Compile**: `ScriptManager` finds `recipes.py` and hands it to `PythonToJsCompiler` by extension, which returns JavaScript plus a source map.
+4. **Compilation** starts when `ScriptManager` finds `recipes.py`. The module pipeline selects the Python frontend by extension and receives JavaScript and a source map.
 5. **Evaluate**: a sandboxed GraalJS Context runs the code. `ServerEvents.recipes` is an `EventBusJS`; calling it only registers the callback.
 6. **Dispatch**: when the server loads recipes, `RecipeManagerMixin` posts `ServerEvents.recipes`. The callback receives a `RecipeEventJS`, and `event.shapeless` adds the recipe.
 
@@ -93,10 +93,7 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 
     @Override
     public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
-        registrar.registerFrontend("nekojs:python", "1", "python", Set.of(".py"),
-                new PythonToJsCompiler(),
-                new FrontendSemantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "nekojs:python"),
-                        FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of(FrontendSemantics.PYTHON_AUTHORING)));
+        BuiltinFrontend.PYTHON.register(registrar);
     }
 }
 ```
@@ -153,13 +150,18 @@ Core classes:
 <a id="wiki-section-9"></a>
 ## Compilers and modules
 
-Each script language is an `IScriptCompiler`, registered through the `nekojs:script_compilers` Extension Point and chosen by file extension.
+Plugins register an `IScriptCompiler` through the `nekojs:script_compilers` Extension Point. `ScriptCompilerRegistry.capture` selects the language, compiler and registry revision together. Selecting a frontend by name requires an extension that it declares. Automatic selection uses the last matching registration. Only registrations without declared extensions use `canCompile` for dynamic matching.
 
-| Frontend | Class | What it does |
+`BuiltinFrontend` defines the extensions, implementation revision and semantic capabilities of each built-in language. Each compilation receives its JSX runtime, module restrictions and local type checking policy through `CompileOptions`.
+
+| Language | Built-in frontend | What it does |
 |---|---|---|
-| TypeScript | `NekoTypeScriptCompiler` | Erases type annotations, `type` / `interface`, generics and `as` / `satisfies`; turns `enum` and `namespace` into IIFEs. No type checking |
-| JSX | `NekoJsxCompiler` | Supports the classic factory and the automatic mode that imports `nekojs/jsx-runtime` |
-| Python | `PythonToJsCompiler` | Lexer → parser → emitter; turns a Python subset into JavaScript with a source map. Registered by `PythonTranspilerPlugin` |
+| JavaScript | `BuiltinFrontend.JAVASCRIPT` | Passes through `.js`, `.mjs` and `.cjs` source when no plugin matches |
+| TypeScript | `BuiltinFrontend.TYPESCRIPT` | Parses declarations and expressions, resolves value and type bindings, lowers enums, namespaces and parameter properties, and supports local warnings and explicit schemas |
+| JSX / TSX | `BuiltinFrontend.JSX` / `BuiltinFrontend.TSX` | Parses JSX, expressions and TSX types in the original source and emits classic factory calls or automatic imports from `nekojs/jsx-runtime` |
+| Python | `BuiltinFrontend.PYTHON` | `PythonToJsCompiler` parses the source, binds names and generates code with helpers from `PythonRuntime` on demand |
+
+`EcmaDialect` selects the grammar for TypeScript, JSX and TSX in the shared `EcmaParser`. Python uses a separate parser. Both compiler paths emit JavaScript and Source Map v3 together through `MappedWriter`.
 
 Modules:
 
@@ -234,7 +236,6 @@ For example, `MixinBlock` is an empty abstract `@Mixin(Block.class)` class that 
 ## Unfinished work
 
 - The documentation annotations `@Doc`, `@Param`, `@Return`, `@Overload` and `@DeprecatedNekojs` are implemented; `@Example`, `@TypeOverride` and `@Since` are not. `@Since` needs a versioned public API first. See [Annotations](annotations_us).
-- The compilers contain two large hand-written rewriters: the TypeScript eraser (`Eraser` in `NekoTypeScriptCompiler`) and `PythonEmitter`. Splitting them would only improve readability and wouldn't change any API.
 - The public API has no SemVer freeze line yet.
 
 <a id="wiki-section-17"></a>

@@ -1,16 +1,14 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.function.Predicate;
 
-/**
- * Root-owned, bounded cache for pure built-in transformations.
- * One owner maintains one pipeline with immutable code-generation configuration; entries cannot
- * cross this policy boundary. The character budget includes both authored code and generated maps.
- */
+/// Root-owned, bounded cache for pure built-in transformations.
+/// Each owner fixes the ESM, JSX and type checking settings for its entire lifetime.
+/// The budget includes the authored source, generated code, maps and local diagnostics.
 final class BuiltinModuleTransformCache {
     private final LinkedHashMap<Path, Entry> entries = new LinkedHashMap<>(16, 0.75f, true);
     private final int maxEntries;
@@ -31,8 +29,7 @@ final class BuiltinModuleTransformCache {
     NekoPreparedModule prepare(Path file, String source, NekoModulePipeline.LanguageBinding binding,
                                Preparation preparation) throws Exception {
         // Language ids and extensions do not establish purity. Custom frontends must run each time.
-        if (binding.compiler() != NekoBuiltinCompilers.JAVASCRIPT
-                && binding.compiler() != NekoBuiltinCompilers.TYPESCRIPT) {
+        if (!(binding.capture().compiler() instanceof BuiltinFrontend)) {
             return preparation.prepare();
         }
         long observedEpoch;
@@ -47,6 +44,9 @@ final class BuiltinModuleTransformCache {
         NekoPreparedModule prepared = preparation.prepare();
         long weight = (long) source.length() + prepared.code().length()
                 + (prepared.sourceMap() == null ? 0 : prepared.sourceMap().length());
+        for (var finding : prepared.compilerFindings()) {
+            weight += (long) finding.kind().length() + finding.message().length();
+        }
         synchronized (this) {
             // Clear/invalidate/close cannot be undone by an already-running compilation.
             if (closed || epoch != observedEpoch || weight > maxCharacters) return prepared;

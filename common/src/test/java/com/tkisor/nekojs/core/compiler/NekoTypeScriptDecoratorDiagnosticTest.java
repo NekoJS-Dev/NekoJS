@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -36,7 +37,7 @@ class NekoTypeScriptDecoratorDiagnosticTest {
     void rejectsDecoratorsAtTheCodeToken(String source) {
         int offset = source.lastIndexOf('@');
         NekoCompileException error = assertThrows(NekoCompileException.class,
-                () -> NekoTypeScriptCompiler.eraseTypescript(FILE, source));
+                () -> BuiltinFrontend.TYPESCRIPT.compile(FILE, source));
         assertTrue(error.getMessage().contains("decorator"), error::getMessage);
         assertTrue(error.getMessage().contains(FILE.toString()), error::getMessage);
         assertEquals(1 + source.substring(0, offset).chars().filter(c -> c == '\n').count(), error.line());
@@ -61,14 +62,14 @@ class NekoTypeScriptDecoratorDiagnosticTest {
             "const message = alert / /@d/.test(text);"
     })
     void keepsAtSignsInTriviaAndLiteralText(String source) {
-        assertEquals(source, NekoTypeScriptCompiler.eraseTypescript(FILE, source));
+        assertEquals(source, BuiltinFrontend.TYPESCRIPT.compile(FILE, source));
     }
 
     @Test
     void jsxTextAndAttributeValuesAreNotDecorators() {
         String source = "const view = <div title='@d'>@d</div>;";
         for (boolean automatic : new boolean[]{false, true}) {
-            String code = NekoJsxCompiler.compileTsx(Path.of("demo.tsx"), source, automatic).code();
+            String code = BuiltinFrontend.TSX.compile(Path.of("demo.tsx"), source, automatic ? CompileOptions.AUTOMATIC_JSX : CompileOptions.DEFAULT).artifact().code();
             assertTrue(code.contains("@d"), code);
         }
     }

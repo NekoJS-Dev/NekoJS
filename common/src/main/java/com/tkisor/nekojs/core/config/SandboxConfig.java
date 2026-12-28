@@ -16,7 +16,8 @@ public record SandboxConfig(
         boolean packSyncAllowUnsigned,
         /// Enables native MixinJS startup integration only after an explicit engine opt-in.
         boolean mixinJsEnabled,
-        Map<String, LanguagePipeline> languagePipelines
+        Map<String, LanguagePipeline> languagePipelines,
+        boolean localTypeChecking
 ) {
     public static final String PACK_SYNC_OFF = "off";
     public static final String PACK_SYNC_HASH_ONLY = "hashOnly";
@@ -24,6 +25,17 @@ public record SandboxConfig(
 
     public SandboxConfig {
         languagePipelines = Map.copyOf(languagePipelines);
+    }
+
+    public SandboxConfig(
+            boolean allowThreads, boolean allowReflection, boolean allowAsm, boolean allowFsWriteOutsideNekojs,
+            boolean enableEsmAuthoring, boolean conciseScriptErrorLogs, boolean jsxAutomaticRuntime,
+            boolean scriptMemberValidation, String packSyncMode, boolean packSyncAllowUnsigned,
+            boolean mixinJsEnabled, Map<String, LanguagePipeline> languagePipelines
+    ) {
+        this(allowThreads, allowReflection, allowAsm, allowFsWriteOutsideNekojs, enableEsmAuthoring,
+                conciseScriptErrorLogs, jsxAutomaticRuntime, scriptMemberValidation, packSyncMode,
+                packSyncAllowUnsigned, mixinJsEnabled, languagePipelines, true);
     }
 
     /** A null field leaves the selection unspecified; an empty check list disables that stage. */

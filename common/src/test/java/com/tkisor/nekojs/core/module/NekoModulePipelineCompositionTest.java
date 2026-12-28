@@ -2,14 +2,14 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
-import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.api.preflight.ScriptPreflight;
-import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.api.event.ScriptBindingSchema;
+import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
+import com.tkisor.nekojs.api.preflight.ScriptPreflight;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.EngineConfigException;
 import com.tkisor.nekojs.core.config.SandboxConfigLoader;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -193,7 +193,7 @@ class NekoModulePipelineCompositionTest {
             public String compile(Path file, String source) throws Exception { return compileDetailed(file, source).code(); }
             public ScriptCompileResult compileDetailed(Path file, String source) throws Exception {
                 trace.add("compile");
-                return new PythonToJsCompiler().compileDetailed(file, source);
+                return BuiltinFrontend.PYTHON.compileDetailed(file, source);
             }
         };
     }

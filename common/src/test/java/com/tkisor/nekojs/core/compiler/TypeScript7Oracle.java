@@ -69,6 +69,11 @@ class TypeScript7Oracle {
                 "import { type Row } from './side'; export const size: number = 2;",
                 "export function first<T>(rows: T[]): T { return rows[0]!; }",
                 "export const next: number = adjust<number>(x!) + 1;",
+                "export const label: string = `value ${read() as string}`;",
+                "export const increment = (n: number) => n as number + 1;",
+                "export const result = service?.<number>(tick());",
+                "export function split({ x: renamed }: Data) { return renamed; }",
+                "export class Row { seen = Object.keys(this); constructor(public id: number) {} }",
                 "export enum Mode { Off = 0, On = 1 }");
     }
 
@@ -77,7 +82,7 @@ class TypeScript7Oracle {
     void preservesBindingsCallsAndAssignments(String source) throws Exception {
         compile(source, 0);
         String reference = Files.readString(dir.resolve("out/fixture.js"));
-        String actual = NekoTypeScriptCompiler.eraseTypescript(dir.resolve("fixture.ts"), source);
+        String actual = BuiltinFrontend.TYPESCRIPT.compile(dir.resolve("fixture.ts"), source);
         assertFalse(reference.isBlank());
         assertEquals(tokens(reference), tokens(actual), actual);
     }
@@ -97,7 +102,7 @@ class TypeScript7Oracle {
         String log = compile(source, 1);
         assertFalse(Files.exists(dir.resolve("out/fixture.js")));
         NekoCompileException error = assertThrows(NekoCompileException.class,
-                () -> NekoTypeScriptCompiler.eraseTypescript(dir.resolve("fixture.ts"), source));
+                () -> BuiltinFrontend.TYPESCRIPT.compile(dir.resolve("fixture.ts"), source));
         assertTrue(error.getMessage().contains("fixture.ts"), error::getMessage);
         assertEquals(2, error.line());
         assertEquals(prefix.length() + 1, error.column());

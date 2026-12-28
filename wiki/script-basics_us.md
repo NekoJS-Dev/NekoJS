@@ -25,10 +25,9 @@ Choose a folder based on what you want to change.
 - **Changing game rules or data** (recipes, events) → `server_scripts`
 - **Changing what the player sees or presses** → `client_scripts`
 
-<a id="wiki-section-3"></a>
 > Import event groups from their event modules and use them in a supported script type. For example, a client script cannot subscribe to `ServerEvents.recipes`. See the [Event reference](event-reference_us) and [Global bindings](global-bindings_us).
 
-<a id="wiki-section-4"></a>
+<a id="wiki-section-3"></a>
 ## File types
 
 When discovering loose scripts, NekoJS includes files under `lib/` and skips `node_modules/` and `.d.ts` files. Avoid registering listeners more than once at the top level of a helper module.
@@ -37,11 +36,11 @@ When discovering loose scripts, NekoJS includes files under `lib/` and skips `no
 |---|---|
 | `.js` | Plain JavaScript, recommended for beginners |
 | `.mjs` / `.cjs` | An explicit ES module or CommonJS module. See [Module system](module-system_us). |
-| `.ts` | TypeScript. NekoJS removes annotations before running the script and skips type checking in game. |
+| `.ts` | TypeScript. NekoJS removes annotations and warns about clear local type mismatches at load time. |
 | `.jsx` / `.tsx` | JavaScript or TypeScript with JSX syntax, often used for client screens. See [TypeScript and JSX](typescript-and-jsx_us). |
 | `.py` | The built-in [Python subset](python-scripts_us) runs without a Python installation. |
 
-<a id="wiki-section-5"></a>
+<a id="wiki-section-4"></a>
 ## Applying changes
 
 After saving a file, apply the change manually.
@@ -55,21 +54,22 @@ After saving a file, apply the change manually.
 
 > To debug a file, use a relative path such as `/nekojs reload server recipes.js`. Press Tab to complete the path. Other entry scripts that import this module may run again. A file reload can partially apply changes, so reload the whole type for everyday work.
 
-<a id="wiki-section-6"></a>
+<a id="wiki-section-5"></a>
 ### What happens when a reload fails
 
 When you reload a whole type, a syntax error or top-level exception before commit leaves **the last working scripts active**. If the command reports that it committed the scripts but cleanup or recipe replay failed, the new scripts are active. Check the reported stage and logs before retrying.
 
 > Files already written, items already given to players and changes inside existing objects persist even if the script fails.
 
-<a id="wiki-section-7"></a>
+<a id="wiki-section-6"></a>
 ### The recipe viewer did not refresh
 
 First check that the server reported a successful recipe reload, then try crafting the recipe. If crafting works but JEI or REI still shows an old list, re-enter the world to refresh the viewer.
 
-<a id="wiki-section-8"></a>
+<a id="wiki-section-7"></a>
 ## Load order and shared state
 
+<a id="wiki-section-8"></a>
 ### Load order
 
 Loose scripts of the same type load in file path order by default. To load a script early, add a property comment at the top of the file before any code.

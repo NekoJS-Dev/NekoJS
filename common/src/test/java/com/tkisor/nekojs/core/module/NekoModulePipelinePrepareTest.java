@@ -1,14 +1,14 @@
 package com.tkisor.nekojs.core.module;
 
+import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
-import com.google.gson.JsonParser;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -83,7 +83,7 @@ class NekoModulePipelinePrepareTest {
     @Test
     void compilerBackedTypescriptPublishesItsActualSourceMap() throws Exception {
         ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        registry.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
+        BuiltinFrontend.TYPESCRIPT.register(registry);
         NekoModulePipeline pipeline = new NekoModulePipeline(registry, SandboxConfig.defaultConfig());
 
         NekoPreparedModule prepared = pipeline.prepare(

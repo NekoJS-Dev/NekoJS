@@ -2,9 +2,8 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.DiagnosticPhase;
@@ -14,8 +13,8 @@ import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.io.IOAccess;
@@ -27,7 +26,6 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -66,10 +64,8 @@ class DiagnosticPhaseMatrixTest {
         Files.createDirectories(paths.serverScripts().resolve("src"));
         config = SandboxConfig.defaultConfig();
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.TSX_LANGUAGE);
-        compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
+        BuiltinFrontend.PYTHON.register(compilers);
         tracker = new DefaultErrorTracker(paths, config);
         cache = newCache();
         IOAccess ioAccess = IOAccess.newBuilder()

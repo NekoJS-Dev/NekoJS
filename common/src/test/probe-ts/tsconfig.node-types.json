@@ -9,6 +9,7 @@
     "types": []
   },
   "include": [
+    "schema-validation.ts",
     "../../main/resources/nekojs/node/types/**/*.d.ts"
   ]
 }

@@ -46,7 +46,7 @@ from nekojs import Item
 
 This line exists only for your editor. NekoJS removes it when converting the code, because the bindings already exist at runtime. A script without it still runs, but the editor won't recognize ordinary Binding names like `Item`. This editor-only import does not load an event module or create an Event Group global.
 
-Don't write `import nekojs`, and don't rename with `as` (for example `from nekojs import Item as I`). NekoJS only removes the `from nekojs import ...` form. `import nekojs` is treated as importing a file called `nekojs` and fails; an alias becomes an undefined name at runtime.
+Don't write `import nekojs`, and don't rename with `as` (for example `from nekojs import Item as I`). NekoJS only removes the `from nekojs import ...` form. `import nekojs` is treated as importing a file called `nekojs` and fails; the compiler rejects aliases on editor-only imports.
 
 If completion still doesn't work, check these in order:
 
@@ -114,7 +114,9 @@ print(total(1, 2, 3))               # 6
 print(describe('gem', color='red')) # gem (red)
 ```
 
-You can pass keyword arguments only to functions that declare `**kwargs`. `greet` above has no `**kwargs`, so `greet(name='x')` is an error. The built-ins `print(sep=...)`, `sorted(key=..., reverse=...)`, `min(key=...)` and `max(key=...)` are exceptions.
+You can call `greet(name='x')` when the compiler can resolve the function or method signature in this file. Unknown keywords are errors unless the function collects extra arguments with `**kwargs`. Use positional arguments for imported functions, Java objects and other unknown targets. Built-ins accept `print(sep=...)`, `sorted(key=..., reverse=...)`, `min(key=...)` and `max(key=...)`.
+
+Defaults are evaluated once from left to right when the definition runs. A default list is shared across calls. To create a fresh list each time, use `None` as the default and build the list inside the function.
 
 <a id="wiki-section-7"></a>
 ### Classes
@@ -151,7 +153,7 @@ Differences from Python:
 - A class can have only one base class.
 - `@property` is read-only; setters are not supported.
 - `x = 5` written directly in the class body gives each instance its own copy. Read it with `self.x`. It is not a shared class attribute.
-- Inside a `@classmethod`, create instances with the class name, such as `Counter()`. `cls()` fails.
+- Use `cls(...)` inside a `@classmethod` to create an instance of the calling class, including a subclass.
 
 <a id="wiki-section-8"></a>
 ### String formatting
@@ -297,8 +299,8 @@ Ordinary global Bindings such as `Item` need no runtime import. Java plugin/nati
 | `match` / `case` | Partly | See above |
 | `with`, decorators | Yes | Decorators can't take arguments |
 | Slices `xs[1:3]`, `xs[::-1]`, `xs[-1]` | Yes | |
-| `a, b = b, a`, `a = b = 0`, `+=` and similar | Yes | `a, *rest = xs` doesn't work |
-| Walrus operator `:=` | Yes | Assign the variable first; see "Known issues" |
+| `a, b = b, a`, `a = b = 0`, `+=` and similar | Yes | Each unpacking level can have one starred target, as in `a, *rest = xs` |
+| Walrus operator `:=` | Yes | Can introduce a new variable |
 | `assert`, `del d[k]`, `del obj.attr` | Yes | `del x` (deleting a variable) doesn't work |
 | Type annotations `x: int = 5`, `-> str` | Yes | Ignored, not checked |
 | `import` / `from ... import ...` | Yes | Only for files in the script folders |
@@ -317,9 +319,9 @@ These common methods are converted to their JavaScript equivalents automatically
 | Type | Supported methods |
 |---|---|
 | String | `upper` `lower` `strip` `lstrip` `rstrip` `find` `rfind` `index` `count` `replace` `split` `join` `startswith` `endswith` `ljust` `rjust` `zfill` |
-| List | `append` `insert` `remove` `pop` `sort` `reverse` `copy` |
-| Dict | `get` `keys` `values` `items` `update` |
-| Set | `add` `discard` |
+| List | `append` `extend` `insert` `remove` `pop` `sort` `reverse` `copy` |
+| Dict | `get` `keys` `values` `items` `update` `pop` `copy` |
+| Set | `add` `discard` `remove` `pop` `copy` `update` |
 
 Methods like `strip()` work only without arguments. Methods not listed are called as written, so they work if the object really has that method.
 
@@ -327,7 +329,11 @@ Methods like `strip()` work only without arguments. Methods not listed are calle
 
 `xs += [2]` extends the list in place. If you assigned `seen = xs` earlier, `seen` also contains the new `2`. Use `xs = xs + [2]` to keep the original list unchanged.
 
-> **Some method names can cause unintended conversions.** If NekoJS treats a recipe event's `event.find(...)` or a text value's `.append(...)` as a Python built-in, use brackets to call the method, as in `event['find']({'output': 'minecraft:stone'})`.
+Dict merge `a | b` creates a new object. `a |= b` updates the left dict in place. In both cases the right side wins on duplicate keys. `list(d)` and `iter(d)` iterate over the dict's own keys. Sets support `|`, `&`, `-`, `^` and their in-place forms.
+
+For lists and plain dicts, `==` compares contents recursively and `is` checks identity. String lengths, indices and slices count Unicode code points. With `i = -1`, `'🍊x'[i]` yields `'x'`. `round(2.5)` gives `2` because ties round to even.
+
+`range` produces numbers on demand. `map`, `filter`, `enumerate` and `zip` return iterators. You can resume an iterator after `any` or `all` stops early. After exhaustion, `next(it)` raises `StopIteration` and `next(it, None)` returns `None`.
 
 <a id="wiki-section-16"></a>
 ## Differences from standard Python
@@ -337,16 +343,10 @@ The code finally runs as JavaScript, so these cases give different results from 
 | Code | Difference | What to do |
 |---|---|---|
 | Dict keys | Keys can only be strings. Number keys become strings, and tuples can't be keys | Use string keys |
-| `list(d)`, `iter(d)` where `d` is a dict | Error | Use `d.keys()` or `for k in d:` |
-| `==` on lists or dicts | Checks object identity. With `xs = [1]`, `xs == [1] == tail()` skips `tail()` | Compare items individually to check the contents |
+| Lists and tuples | Both use arrays | Avoid relying on the distinction or tuple immutability |
+| Set membership | JavaScript `Set` compares containers by reference | Prefer string or number elements |
 | `t += (2,)` on a tuple | Tuples and lists both use arrays. `+=` changes the original array, so other variables referring to it see the change | Use `t = t + (2,)` to keep the original value |
-| `xs[i]` where `i` is a negative variable | Gives `None` instead of counting from the end | Write `xs[len(xs) + i]`; a literal `xs[-1]` is fine |
-| `round(2.5)`, `round(-1.5)` | Gives `3` and `-1`, not Python's `2` and `-2` | Handle rounding yourself when it matters |
-| Very large integers | Precision is lost above 2^53 | Don't rely on big-integer math |
-| `int('abc')` | Gives NaN instead of raising `ValueError` | Check the string first |
-| `next(gen)` after the last item | Returns `None` instead of raising `StopIteration` | Loop with `for` |
-| Set `\|` `&` `-`, dict `\|` | Not set or dict operations; the result is meaningless | Merge dicts with `{**a, **b}` |
-| `s.update(...)` where `s` is a set | Doesn't add elements to the set | Use `for x in other: s.add(x)` |
+| Large integers | Integer literals and `int` conversions support magnitudes up to `2^53 - 1`. General arithmetic uses JavaScript numbers | Avoid relying on arbitrary precision |
 | Assigning to an outer variable inside a function | Creates a new local variable; there is no `global` / `nonlocal` | Keep data you need to change in a dict or list |
 | `print(..., end='')` | `end` is ignored; every call ends the line | Build the string first, then print it |
 
@@ -365,7 +365,6 @@ The code finally runs as JavaScript, so these cases give different results from 
 | Multiple base classes | Use single inheritance or composition |
 | Positional-only `def f(a, /, b)` and keyword-only `def f(a, *, b)` parameters | Use plain parameters, or `**kwargs` |
 | `str.format` | f-strings |
-| `a, *rest = xs` | `a = xs[0]` and `rest = xs[1:]` |
 | Matrix multiplication `@` | Write a function |
 | `b'...'` byte strings, complex numbers, `...` | Not supported |
 | Python standard library (`math`, `json`, `re` and so on) | Use JavaScript's built-in `Math` and `JSON`, or NekoJS bindings |
@@ -384,13 +383,13 @@ When your Python code has a mistake, the error shows the file, line and column:
 python transpile failed in server_scripts/foo.py: python parse error at line 12, col 5: ...
 ```
 
-Run `/nekojs error` or check `logs/nekojs/<type>.log`. When NekoJS maps a runtime error back to your `.py` file, the line and column point to the start of the statement. For example, a `raise` after eight spaces starts at column 9. Several expressions in one statement can share that location.
+Run `/nekojs error` or check `logs/nekojs/<type>.log`. A runtime error mapped to your `.py` file can identify the failing call or operator. For example, `print(10 / 0)` points at the `/` in column 10. Generated helpers have no source location of their own.
 
 <a id="wiki-section-20"></a>
 ## Known issues
 
-- **`isinstance` with built-in types**: if one file both checks a built-in type with `isinstance` (such as `int`, `float`, `str`, `list` or `dict`) and uses `print`, `str()` or `%` formatting, the whole file fails to load with `Identifier '__nekoPyStr' has already been declared`. Checks against your own classes or exception types are not affected. Until this is fixed, put built-in type checks in a separate file.
-- **Walrus operator**: a variable assigned with `:=` must already be defined by a normal assignment, or you get an "is not defined" error at runtime. Write `n = 0` first, then `if (n := len(items)) > 3:`.
+- `with` releases successfully entered contexts in reverse order. `__exit__` receives no exception triple and cannot suppress exceptions.
+- Assignments in a class body create instance fields. Use a module variable for state shared across instances.
 
 <a id="wiki-section-21"></a>
 ## Next steps

@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.compiler.python;
 
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoCompileException;
 import org.junit.jupiter.api.Test;
 
@@ -9,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PythonModuleBindingsTest {
     private static String compile(String file, String source) throws Exception {
-        return new PythonToJsCompiler().compileDetailed(Path.of(file), source).code();
+        return BuiltinFrontend.PYTHON.compileDetailed(Path.of(file), source).code();
     }
 
     private static String py(String source) throws Exception {
@@ -48,7 +49,7 @@ class PythonModuleBindingsTest {
                 """);
         assertTrue(js.contains("[len(xs), print(xs), range(1), str(xs)]"), js);
         assertTrue(js.contains("[t.append(1), t.upper(), t.join(xs), t.replace(1)]"), js);
-        assertTrue(js.contains("return t.toUpperCase();"), js);
+        assertTrue(js.contains("return __nekoMethod(t, \"upper\", __nekoMethod_upper)();"), js);
         assertFalse(js.contains("__nekoLen") || js.contains("__nekoPyStr") || js.contains("__nekoReplace"), js);
 
         js = py("def len(x):\n    return x\nsize = len(a)\n");

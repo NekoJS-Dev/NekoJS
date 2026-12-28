@@ -7,8 +7,44 @@ import java.util.ArrayList;
 import java.util.List;
 
 /// Splits decoded string content into literal text and complete replacement fields.
-/// The origin is the first content character, after the opening quotes.
-record FStringParser(String raw, int baseLine, int baseCol) {
+record FStringParser(String raw, PythonToken.ContentMap content, PythonOrigins origins) {
+    /// An interpolation is Python source. Its own strings and escapes are decoded only
+    /// by the nested lexer, even when the inner and outer delimiters use the same quote.
+    static int fieldEnd(String source, int open) {
+        int depth = 1;
+        int grouped = 0;
+        boolean spec = false;
+        for (int i = open + 1; i < source.length();) {
+            char c = source.charAt(i);
+            if (!spec && (c == '\'' || c == '"')) {
+                i = afterQuoted(source, i);
+            } else if (!spec && c == '#') {
+                while (i < source.length() && source.charAt(i) != '\n' && source.charAt(i) != '\r') i++;
+            } else {
+                i++;
+                if (c == '(' || c == '[') grouped++;
+                if (c == ')' || c == ']') grouped--;
+                if (c == ':' && depth == 1 && grouped == 0) spec = true;
+                if (c == '{') depth++;
+                if (c == '}' && --depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int afterQuoted(String source, int at) {
+        char q = source.charAt(at);
+        String triple = String.valueOf(q).repeat(3);
+        boolean multiline = source.startsWith(triple, at);
+        for (int i = at + (multiline ? 3 : 1); i < source.length(); i++) {
+            if (source.charAt(i) == '\\') i++;
+            else if (source.charAt(i) == q && (!multiline || source.startsWith(triple, i))) {
+                return i + (multiline ? 3 : 1);
+            }
+        }
+        return source.length();
+    }
+
     PythonNode.FString parse() {
         List<PythonNode> parts = new ArrayList<>();
         StringBuilder lit = new StringBuilder();
@@ -34,14 +70,7 @@ record FStringParser(String raw, int baseLine, int baseCol) {
                         continue;
                     }
                     if (ch == '\'' || ch == '"') {
-                        char q = ch;
-                        i++;
-                        while (i < len) {
-                            char c2 = raw.charAt(i);
-                            if (c2 == '\\' && i + 1 < len) { i += 2; continue; }
-                            if (c2 == q) { i++; break; }
-                            i++;
-                        }
+                        i = afterQuoted(raw, i);
                         continue;
                     }
                     if (ch == '{') { braceDepth++; i++; }
@@ -100,7 +129,8 @@ record FStringParser(String raw, int baseLine, int baseCol) {
     private PythonNode parseInterpolation(String text, int offset) {
         if (text.isBlank()) throw errorAt(offset, "empty '{}' interpolation");
         try {
-            return new PythonParser(PythonLexer.tokenizeInterpolation(text)).parseInterpolation();
+            return new PythonParser(PythonLexer.tokenizeInterpolation(text),
+                    origins.interpolation(content, offset)).parseInterpolation();
         } catch (NekoCompileException e) {
             String message = e.getMessage();
             String suffix = " error at line " + e.line() + ", col " + e.column() + ": ";
@@ -116,16 +146,15 @@ record FStringParser(String raw, int baseLine, int baseCol) {
     }
 
     private NekoCompileException errorAt(int offset, int innerLine, int innerCol, String message) {
-        int line = baseLine;
-        int col = baseCol;
-        for (int j = 0; j < offset; j++) {
-            if (raw.charAt(j) == '\n') {
-                line++;
-                col = 1;
-            } else col++;
+        int decoded = offset;
+        for (int i = 1; i < innerLine; i++) {
+            int newline = raw.indexOf('\n', decoded);
+            if (newline < 0) break;
+            decoded = newline + 1;
         }
-        line += innerLine - 1;
-        col = innerLine == 1 ? col + innerCol - 1 : innerCol;
+        var position = content.at(Math.min(raw.length(), decoded + innerCol - 1));
+        int line = position.line() + 1;
+        int col = position.column() + 1;
         return new NekoCompileException("python parse error at line " + line + ", col " + col
                 + " (in f-string interpolation): " + message, line, col);
     }

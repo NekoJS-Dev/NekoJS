@@ -15,8 +15,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
-import com.tkisor.nekojs.core.compiler.NekoJsxCompiler;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -157,10 +157,11 @@ public final class BuiltinUiRuntime implements AutoCloseable {
 
     private synchronized BuiltinUiModules modules() {
         if (modules == null) {
-            String runtime = NekoTypeScriptCompiler.eraseTypescript(
-                    Path.of("jsx-runtime.ts"), resource("/nekojs/node/modules/jsx-runtime.ts"));
-            String dashboard = NekoJsxCompiler.compileTsx(
-                    Path.of("error-dashboard.tsx"), resource("/nekojs/builtin-ui/error-dashboard.tsx"), true).code();
+            var options = CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_UI);
+            String runtime = BuiltinFrontend.TYPESCRIPT.compile(
+                    Path.of("jsx-runtime.ts"), resource("/nekojs/node/modules/jsx-runtime.ts"), options).artifact().code();
+            String dashboard = BuiltinFrontend.TSX.compile(
+                    Path.of("error-dashboard.tsx"), resource("/nekojs/builtin-ui/error-dashboard.tsx"), options).artifact().code();
             modules = new BuiltinUiModules(runtime, dashboard);
         }
         return modules;

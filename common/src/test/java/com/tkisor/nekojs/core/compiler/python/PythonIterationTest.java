@@ -1,14 +1,15 @@
 package com.tkisor.nekojs.core.compiler.python;
 
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class PythonEmitterIterationTest {
+class PythonIterationTest {
     private static String compile(String source) throws Exception {
-        return new PythonToJsCompiler().compileDetailed(Path.of("iteration.py"), source).code();
+        return BuiltinFrontend.PYTHON.compileDetailed(Path.of("iteration.py"), source).code();
     }
 
     @Test

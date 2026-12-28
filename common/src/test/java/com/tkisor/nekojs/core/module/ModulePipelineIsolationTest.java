@@ -1,17 +1,20 @@
 package com.tkisor.nekojs.core.module;
 
 import com.google.gson.JsonParser;
-import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
-import com.tkisor.nekojs.core.error.DefaultErrorTracker;
-import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.core.compiler.FrontendDescriptor;
+import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
+import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
+import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.error.DefaultErrorTracker;
+import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
-import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
-import com.tkisor.nekojs.script.ScriptManager;
+import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.script.ScriptEnvironmentFactory;
+import com.tkisor.nekojs.script.ScriptManager;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -24,6 +27,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.module.cjs.CjsModuleRecord;
+import com.tkisor.nekojs.core.module.esm.NekoEsmLinker;
 import com.tkisor.nekojs.core.module.esm.NekoEsmModuleAst;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -41,7 +45,9 @@ class ModulePipelineIsolationTest {
     /** Preparation classes: no Context, no HostAccess, no platform import, including fields that hold
     an injected instance. */
     private static final List<String> PREPARATION_FILES = List.of(
-            "core/compiler/NekoBuiltinCompilers.java",
+            "core/compiler/BuiltinFrontend.java",
+            "core/compiler/FrontendDescriptor.java",
+            "core/compiler/ScriptCompilerRegistry.java",
             "core/compiler/NekoScriptLanguage.java",
             "core/compiler/NekoSourceMapBuilder.java",
             "core/module/NekoPreparedModule.java",
@@ -121,29 +127,20 @@ class ModulePipelineIsolationTest {
                 + String.join("\n", violations));
     }
 
-    /** Signature-level check for the pure classes: no field, method or constructor signature mentions
-    Context or HostAccess. */
+    /// Pure compiler signatures must remain independent of the execution environment.
     @Test
     void pureSignaturesHoldNoContextOrHostAccess() throws Exception {
         Class<?> contextType = Class.forName("graal.graalvm.polyglot.Context");
         Class<?> hostAccessType = Class.forName("graal.graalvm.polyglot.HostAccess");
-        List<String> pureClasses = List.of(
-                "com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers",
-                "com.tkisor.nekojs.core.compiler.NekoScriptLanguage",
-                "com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder",
-                "com.tkisor.nekojs.core.module.NekoPreparedModule",
-                "com.tkisor.nekojs.core.module.NekoModulePipeline",
-                "com.tkisor.nekojs.core.module.NekoModulePipelineCache",
-                "com.tkisor.nekojs.core.module.NekoTrustApprovedSource",
-                "com.tkisor.nekojs.core.module.NekoModuleError",
-                "com.tkisor.nekojs.core.module.NekoModuleResolver",
-                "com.tkisor.nekojs.core.module.NekoModuleDependencyGraph",
-                "com.tkisor.nekojs.core.module.ModuleReloadCoordinator",
-                "com.tkisor.nekojs.core.module.esm.NekoEsmLinker",
-                "com.tkisor.nekojs.core.module.NekoNativeEsmSourceRewriter");
+        List<Class<?>> pureClasses = List.of(
+                BuiltinFrontend.class, FrontendDescriptor.class, ScriptCompilerRegistry.class,
+                NekoScriptLanguage.class, NekoSourceMapBuilder.class, NekoPreparedModule.class,
+                NekoModulePipeline.class, NekoModulePipelineCache.class, NekoTrustApprovedSource.class,
+                NekoModuleError.class, NekoModuleResolver.class, NekoModuleDependencyGraph.class,
+                ModuleReloadCoordinator.class, NekoEsmLinker.class, NekoNativeEsmSourceRewriter.class);
         List<String> violations = new ArrayList<>();
-        for (String className : pureClasses) {
-            Class<?> type = Class.forName(className);
+        for (Class<?> type : pureClasses) {
+            String className = type.getName();
             for (Field field : type.getDeclaredFields()) {
                 if (!field.isSynthetic() && hits(field.getType(), contextType, hostAccessType)) {
                     violations.add(className + " field " + field.getName() + ": " + field.getType());

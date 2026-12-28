@@ -62,7 +62,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
     public void register(String scriptPath, String sourceMapJson, int prependedLineCount, String cacheKey) {
         if (scriptPath == null) return;
         String generatedPath = normalizeLookupPath(scriptPath);
-        NormalizedSourceMap sourceMap = parse(generatedPath, sourceMapJson, prependedLineCount, false);
+        NormalizedSourceMap sourceMap = parse(generatedPath, sourceMapJson, prependedLineCount);
         if (mappings.size() > CACHE_HARD_CAP) {
             LOGGER.warning("SourceMapRegistry exceeded " + CACHE_HARD_CAP + " entries; clearing to bound memory");
             mappings.clear();
@@ -155,8 +155,8 @@ public final class SourceMapRegistry implements NekoSourceMapView {
 
     /** Maps a prepared artifact without publishing it or assigning an authored position to generated-only text. */
     public ArtifactPositions artifactPositions(Path path, String sourceMapJson) {
-        NormalizedSourceMap map = parse(normalizeLookupPath(path.toString()), sourceMapJson, 0, true);
-        return (line, column) -> map.map(line, column, true);
+        NormalizedSourceMap map = parse(normalizeLookupPath(path.toString()), sourceMapJson, 0);
+        return map::map;
     }
 
     /** Lookup function mapping generated line and column numbers back to original positions. */
@@ -165,8 +165,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
         OriginalPosition map(int generatedLine, int generatedColumn);
     }
 
-    private NormalizedSourceMap parse(String generatedPath, String sourceMapJson, int prependedLineCount,
-                                      boolean preserveUnmapped) {
+    private NormalizedSourceMap parse(String generatedPath, String sourceMapJson, int prependedLineCount) {
         if (sourceMapJson == null || sourceMapJson.isBlank()) {
             return NormalizedSourceMap.empty(generatedPath, prependedLineCount);
         }
@@ -193,19 +192,20 @@ public final class SourceMapRegistry implements NekoSourceMapView {
             if (mappings == null || mappings.isEmpty()) {
                 return new NormalizedSourceMap(generatedPath, file, prependedLineCount, List.of(), sources, sourcesContent, names);
             }
-            return new NormalizedSourceMap(generatedPath, file, prependedLineCount, parseMappings(mappings, sources.size(), names.size(), preserveUnmapped), sources, sourcesContent, names);
+            return new NormalizedSourceMap(generatedPath, file, prependedLineCount, parseMappings(mappings, sources.size(), names.size()), sources, sourcesContent, names);
         } catch (Exception e) {
             LOGGER.warning("Failed to parse source map for " + generatedPath + ": " + e.getMessage() + "; stack traces will point at generated code");
             return NormalizedSourceMap.empty(generatedPath, prependedLineCount);
         }
     }
 
-    private static List<int[]> parseMappings(String mappings, int sourceCount, int nameCount, boolean preserveUnmapped) {
-        List<int[]> lineMappings = new ArrayList<>();
+    private static List<MappingLine> parseMappings(String mappings, int sourceCount, int nameCount) {
+        List<MappingLine> lineMappings = new ArrayList<>();
         // Pack each segment's five fields into one line array instead of allocating a record.
         // Copy completed lines so reusing the scratch buffer cannot change published mappings.
         int[] entries = new int[MAPPING_ENTRY_WIDTH * 4];
         int entrySize = 0;
+        boolean ordered = true;
         // Reuse five field slots across segments; extra fields are still fully validated.
         int[] values = new int[5];
 
@@ -238,10 +238,11 @@ public final class SourceMapRegistry implements NekoSourceMapView {
                     }
                 }
                 // A one-field segment ends the previous mapping without changing the authored deltas.
-                if (entrySourceIndex >= 0 || (preserveUnmapped && count == 1)) {
+                if (entrySourceIndex >= 0 || count == 1) {
                     if (entries.length - entrySize < MAPPING_ENTRY_WIDTH) {
                         entries = Arrays.copyOf(entries, entries.length * 2);
                     }
+                    if (entrySize > 0 && generatedColumn < entries[entrySize - MAPPING_ENTRY_WIDTH]) ordered = false;
                     entries[entrySize++] = generatedColumn;
                     entries[entrySize++] = entrySourceIndex;
                     entries[entrySize++] = originalLine;
@@ -250,12 +251,13 @@ public final class SourceMapRegistry implements NekoSourceMapView {
                 }
             }
             if (end == mappings.length()) {
-                lineMappings.add(Arrays.copyOf(entries, entrySize));
+                lineMappings.add(new MappingLine(Arrays.copyOf(entries, entrySize), ordered));
                 break;
             }
             if (mappings.charAt(end) == ';') {
-                lineMappings.add(Arrays.copyOf(entries, entrySize));
+                lineMappings.add(new MappingLine(Arrays.copyOf(entries, entrySize), ordered));
                 entrySize = 0;
+                ordered = true;
                 generatedColumn = 0;
             }
             start = end + 1;
@@ -444,11 +446,32 @@ public final class SourceMapRegistry implements NekoSourceMapView {
         return value;
     }
 
+    private record MappingLine(int[] entries, boolean ordered) {
+        int segment(int column) {
+            if (!ordered) {
+                // Some third-party maps contain backwards deltas. Keep their
+                // encoded-order lookup, including the first-entry fallback.
+                int match = 0;
+                for (int i = 0; i < entries.length && entries[i] <= column; i += MAPPING_ENTRY_WIDTH) match = i;
+                return match;
+            }
+            // Include explicit gaps and leave the prefix before the first
+            // authored column unmapped.
+            int low = 0, high = entries.length / MAPPING_ENTRY_WIDTH;
+            while (low < high) {
+                int mid = (low + high) >>> 1;
+                if (entries[mid * MAPPING_ENTRY_WIDTH] <= column) low = mid + 1;
+                else high = mid;
+            }
+            return (low - 1) * MAPPING_ENTRY_WIDTH;
+        }
+    }
+
     private record NormalizedSourceMap(
             String generatedPath,
             String file,
             int prependedLineCount,
-            List<int[]> lineMappings,
+            List<MappingLine> lineMappings,
             List<String> sources,
             List<String> sourcesContent,
             List<String> names
@@ -462,31 +485,15 @@ public final class SourceMapRegistry implements NekoSourceMapView {
         }
 
         OriginalPosition map(int jsLine, int jsColumn) {
-            return map(jsLine, jsColumn, false);
-        }
-
-        OriginalPosition map(int jsLine, int jsColumn, boolean strict) {
             int adjustedLine = jsLine - Math.max(0, prependedLineCount);
             int lineIndex = adjustedLine - 1;
             if (lineIndex < 0 || lineIndex >= lineMappings.size()) {
                 return new OriginalPosition(adjustedLine > 0 ? adjustedLine : jsLine, jsColumn, null);
             }
 
-            int[] entries = lineMappings.get(lineIndex);
-            if (entries == null || entries.length == 0) {
-                return new OriginalPosition(adjustedLine > 0 ? adjustedLine : jsLine, jsColumn, null);
-            }
-
-            int targetColumn = Math.max(0, jsColumn - 1);
-            int bestMatch = strict ? -1 : 0;
-            for (int index = 0; index < entries.length; index += MAPPING_ENTRY_WIDTH) {
-                if (entries[index] <= targetColumn) {
-                    bestMatch = index;
-                } else {
-                    break;
-                }
-            }
-
+            var line = lineMappings.get(lineIndex);
+            int[] entries = line.entries();
+            int bestMatch = line.segment(Math.max(0, jsColumn - 1));
             if (bestMatch < 0 || entries[bestMatch + 1] < 0) {
                 return new OriginalPosition(adjustedLine > 0 ? adjustedLine : jsLine, jsColumn, null);
             }

@@ -2,8 +2,8 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -25,7 +25,6 @@ import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -49,7 +48,7 @@ class PythonExamplesSmokeTest {
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("examples/py"));
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+        BuiltinFrontend.PYTHON.register(compilers);
         SandboxConfig config = SandboxConfig.defaultConfig();
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, config),

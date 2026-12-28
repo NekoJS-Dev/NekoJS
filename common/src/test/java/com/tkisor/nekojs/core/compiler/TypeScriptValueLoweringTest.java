@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TypeScriptValueLoweringTest {
 
     private static String emit(String source) {
-        return NekoTypeScriptCompiler.eraseTypescript(Path.of("values.ts"), source);
+        return BuiltinFrontend.TYPESCRIPT.compile(Path.of("values.ts"), source);
     }
 
     @Test

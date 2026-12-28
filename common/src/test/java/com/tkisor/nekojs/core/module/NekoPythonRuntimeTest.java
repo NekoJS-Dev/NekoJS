@@ -2,9 +2,9 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -27,13 +27,11 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -55,7 +53,7 @@ class NekoPythonRuntimeTest {
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("src"));
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+        BuiltinFrontend.PYTHON.register(compilers);
         SandboxConfig config = SandboxConfig.defaultConfig();
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, config),
@@ -274,7 +272,7 @@ class NekoPythonRuntimeTest {
         assertEquals(4, staged.sourceLine(),
                 "the raise must be reported at its authored Python line, not at a generated prelude line: "
                         + staged.detail());
-        assertEquals(9, staged.sourceColumn(), staged.detail());
+        assertEquals("        raise ".length() + 1, staged.sourceColumn(), staged.detail());
         assertInstanceOf(PolyglotException.class, staged.getCause(),
                 "the guest cause must remain available for diagnostics");
     }
@@ -295,7 +293,7 @@ class NekoPythonRuntimeTest {
         assertEquals("server_scripts/src/cjs-mode.py", staged.sourcePath().replace('\\', '/'));
         assertEquals(3, staged.sourceLine(),
                 "generated helper lines must not be reported as the authored Python line: " + staged.detail());
-        assertEquals(1, staged.sourceColumn(), staged.detail());
+        assertEquals("print(10 ".length() + 1, staged.sourceColumn(), staged.detail());
     }
 
     @Test

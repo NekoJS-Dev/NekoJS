@@ -2,6 +2,7 @@
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.state.GenerationGlobals;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
 import com.tkisor.nekojs.script.ScriptManager;
@@ -40,7 +41,6 @@ import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.platform.cursor.CursorType;
 import com.tkisor.nekojs.TestGameDirs;
 import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
 import com.tkisor.nekojs.platform.IModInfo;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;
@@ -147,7 +147,7 @@ final class NativeUiScreenFixture implements AutoCloseable {
         try (var input = getClass().getResourceAsStream("/nekojs/node/modules/jsx-runtime.ts")) {
             if (input == null) throw new IllegalStateException("Canonical UI runtime is absent");
             String source = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-            String runtime = NekoTypeScriptCompiler.eraseTypescript(
+            String runtime = BuiltinFrontend.TYPESCRIPT.compile(
                     Path.of("jsx-runtime.ts"), source);
             context.eval("js", "globalThis.__nekoNodeDefine = (ids, exports) => { globalThis.UI = exports.UI }");
             context.eval("js", runtime);

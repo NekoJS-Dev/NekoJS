@@ -435,6 +435,21 @@
       "date": "2026-12-12",
       "supersedes": [],
       "detail": ""
+    },
+    {
+      "id": "GT-35",
+      "scope": [
+        "script_compilers",
+        "module_pipeline"
+      ],
+      "text": "The registry selects a compiler, language and revision together. Explicit extension lists limit automatic selection. BuiltinFrontend owns the language metadata and delegates to per-file parsers. TypeScript and TSX can emit local findings. Python binding and lowering use the same physical positions. Both paths print JavaScript through MappedWriter and SourceMapVlq. CommonJS skips ESM parsing.",
+      "constraint": "Keep one compilation path per dialect. Type warnings must leave generated JavaScript and maps unchanged. Only built-in compiler identities qualify for shared transform reuse. Keep per-column identity maps, one VLQ codec, forward lexical scanning and exhaustive Python syntax traversal without reflection.",
+      "source": "common/src/test/java/com/tkisor/nekojs/core/compiler/ScriptCompilerRegistryFrontendTest.java, LocalTypeCheckingTest.java, PythonSourceBoundaryTest.java and core/module/BuiltinModuleReuseTest.java",
+      "date": "2026-12-28",
+      "supersedes": [
+        "GT-16"
+      ],
+      "detail": ""
     }
   ],
   "graveyard": [

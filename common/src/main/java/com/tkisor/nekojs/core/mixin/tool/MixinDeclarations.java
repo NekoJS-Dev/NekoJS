@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.mixin.tool;
 
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import com.tkisor.nekojs.core.mixin.MixinPlan;
 import com.tkisor.nekojs.core.module.esm.*;
 import graal.graalvm.polyglot.*;
@@ -209,7 +210,8 @@ final class MixinDeclarations implements AutoCloseable {
             byte[] bytes = Files.readAllBytes(path);
             sources.put(root.relativize(path).toString().replace((char) 92, (char) 47), bytes);
             String code = new String(bytes, StandardCharsets.UTF_8);
-            if (path.toString().endsWith(".ts")) code = NekoTypeScriptCompiler.eraseTypescript(path, code);
+            if (path.toString().endsWith(".ts")) code = BuiltinFrontend.TYPESCRIPT.compile(path, code,
+                    CompileOptions.builtin(CompileOptions.Purpose.MIXIN_DECLARATION)).artifact().code();
             var ast = new NekoEsmParser(path, code).parse();
             if (ast.topLevelAwait() || !ast.runtimeExpressions().isEmpty() || !ast.exports().isEmpty()) throw MixinPlan.invalid("Declarations allow static imports, not exports, dynamic imports or top-level await");
             var dependencies = new ArrayList<Value>();

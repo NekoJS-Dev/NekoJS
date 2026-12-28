@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.compiler.python;
 
 import com.tkisor.nekojs.core.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.source.SourceText;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -11,11 +12,13 @@ import java.util.Set;
 
 /// Tokenizes the Python subset, including indentation, logical lines and string prefixes.
 /// Tabs expand to eight-column stops; mixed indentation is not checked as in CPython.
-public final class PythonLexer {
+final class PythonLexer {
 
     private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
 
+    private final SourceText source;
     private final String src;
+    private int tokenStart;
     private final int n;
     private int pos;            // index into src
     private int line = 1;
@@ -26,8 +29,13 @@ public final class PythonLexer {
     private int parenDepth = 0;
     private boolean atLineStart = true;
 
-    public PythonLexer(String source) {
-        this.src = source == null ? "" : source;
+    PythonLexer(String source) {
+        this(new SourceText(null, source, true));
+    }
+
+    PythonLexer(SourceText source) {
+        this.source = source;
+        this.src = source.text();
         this.n = this.src.length();
         this.indentStack.push(0);
     }
@@ -40,10 +48,13 @@ public final class PythonLexer {
         return lexer.tokenize();
     }
 
-    public List<PythonToken> tokenize() {
+    List<PythonToken> tokenize() {
+        if (src.startsWith("\uFEFF")) advance();
         while (pos < n) {
+            tokenStart = pos;
             if (atLineStart && parenDepth == 0) {
                 if (handleLineStart()) continue;
+                tokenStart = pos;
             }
             char c = peek();
             if (isNewline(c)) {
@@ -67,16 +78,17 @@ public final class PythonLexer {
             if (isIdStart(c)) { lexNameOrStringPrefix(); continue; }
             lexOperator();
         }
+        tokenStart = pos;
         // end of input: close the last logical line if open
         if (!atLineStart) {
-            tokens.add(new PythonToken(PythonToken.Type.NEWLINE, "\\n", line, col));
+            add(PythonToken.Type.NEWLINE, "\\n", line, col);
             atLineStart = true;
         }
         while (indentStack.size() > 1) {
             indentStack.pop();
-            tokens.add(new PythonToken(PythonToken.Type.DEDENT, "", line, col));
+            add(PythonToken.Type.DEDENT, "", line, col);
         }
-        tokens.add(new PythonToken(PythonToken.Type.EOF, "", line, col));
+        add(PythonToken.Type.EOF, "", line, col);
         return tokens;
     }
 
@@ -103,11 +115,11 @@ public final class PythonLexer {
         int top = indentStack.peek();
         if (indent > top) {
             indentStack.push(indent);
-            tokens.add(new PythonToken(PythonToken.Type.INDENT, "", startLine, startCol));
+            add(PythonToken.Type.INDENT, "", startLine, startCol);
         } else if (indent < top) {
             while (indentStack.size() > 1 && indentStack.peek() > indent) {
                 indentStack.pop();
-                tokens.add(new PythonToken(PythonToken.Type.DEDENT, "", startLine, startCol));
+                add(PythonToken.Type.DEDENT, "", startLine, startCol);
             }
             if (indentStack.peek() != indent) {
                 throw errorAt(startLine, startCol, "inconsistent indentation (dedent to unknown level)");
@@ -126,11 +138,12 @@ public final class PythonLexer {
     }
 
     private void consumeNewline() {
+        int startLine = line, startCol = col;
+        advanceOverNewline();
         if (parenDepth == 0) {
-            tokens.add(new PythonToken(PythonToken.Type.NEWLINE, "\\n", line, col));
+            add(PythonToken.Type.NEWLINE, "\\n", startLine, startCol);
             atLineStart = true;
         }
-        advanceOverNewline();
     }
 
     private void advanceOverNewline() {
@@ -227,6 +240,7 @@ public final class PythonLexer {
         boolean triple = pos + 2 < n && src.charAt(pos + 1) == quote && src.charAt(pos + 2) == quote;
         int quoteLen = triple ? 3 : 1;
         for (int i = 0; i < quoteLen; i++) advance();
+        var content = formatted ? new PythonToken.ContentMap(source, pos) : null;
         StringBuilder sb = new StringBuilder();
         while (true) {
             if (pos >= n) throw errorAt(startLine, startCol, "unterminated string");
@@ -243,17 +257,35 @@ public final class PythonLexer {
                 if (!triple) throw errorAt(line, col, "unterminated string (single-line strings must close on the same line)");
                 sb.append('\n');
                 advanceOverNewline();
+                if (formatted) content.resume(sb.length(), pos);
+                continue;
+            }
+            if (formatted && c == '{') {
+                if (pos + 1 < n && peek(1) == '{') {
+                    sb.append("{{");
+                    advanceN(2);
+                    continue;
+                }
+                int end = FStringParser.fieldEnd(src, pos);
+                if (end < 0) throw errorAt(line, col, "unclosed '{' in f-string interpolation");
+                while (pos < end) {
+                    sb.append(isNewline(peek()) ? '\n' : peek());
+                    advance();
+                    content.resume(sb.length(), pos);
+                }
                 continue;
             }
             if (c == '\\') {
                 readEscape(sb, raw, formatted);
+                if (formatted) content.resume(sb.length(), pos);
                 continue;
             }
             sb.append(c);
             advance();
         }
-        add(formatted ? PythonToken.Type.FSTRING : PythonToken.Type.STRING, sb.toString(),
-                startLine, formatted ? startCol + quoteLen : startCol);
+        SourceText.Position start = source.at(tokenStart);
+        tokens.add(new PythonToken(formatted ? PythonToken.Type.FSTRING : PythonToken.Type.STRING, sb.toString(),
+                start.line() + 1, start.column() + 1, tokenStart, pos, content));
     }
 
     private void readEscape(StringBuilder sb, boolean raw, boolean formatted) {
@@ -338,7 +370,7 @@ public final class PythonLexer {
     private String slice(int begin) { return src.substring(begin, pos); }
     private String safeSlice(int len) { return pos + len <= n ? src.substring(pos, pos + len) : ""; }
     private void add(PythonToken.Type t, String text, int l, int c) {
-        tokens.add(new PythonToken(t, text, l, c));
+        tokens.add(new PythonToken(t, text, l, c, tokenStart, pos, null));
     }
     private static boolean isDigit(char c) { return c >= '0' && c <= '9'; }
     private static boolean isIdStart(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'; }

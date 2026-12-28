@@ -110,7 +110,7 @@ class TypeScriptErasureValueTest {
     }
 
     private static String erase(String source) {
-        String erased = NekoTypeScriptCompiler.eraseTypescript(Path.of("input.ts"), source);
+        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("input.ts"), source);
         assertEquals(source.length(), erased.length(), source);
         for (int i = 0; i < source.length(); i++) {
             if (source.charAt(i) == '\n' || source.charAt(i) == '\r') {

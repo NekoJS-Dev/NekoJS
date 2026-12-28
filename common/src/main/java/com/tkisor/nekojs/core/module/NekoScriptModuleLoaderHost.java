@@ -10,9 +10,7 @@ import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkCache;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinker;
-import com.tkisor.nekojs.core.module.esm.NekoEsmModuleRecord;
 import com.tkisor.nekojs.core.module.esm.NekoEsmModuleRecordCache;
-import com.tkisor.nekojs.core.module.esm.NekoEsmModuleState;
 import com.tkisor.nekojs.core.module.esm.NekoEsmSpan;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
@@ -27,7 +25,6 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -327,6 +324,9 @@ public final class NekoScriptModuleLoaderHost {
             recordDependency(parentPath, resolved);
             if (resolved.special()) {
                 if (ApiModuleNamespace.isReserved(resolved.specifier())) return esmRewriter.apiModuleUri(resolved.specifier()).toString();
+                if ("nekojs:types".equals(resolved.specifier())) {
+                    return esmRewriter.syntheticNamedModuleUri(resolved.specifier(), "Schema").toString();
+                }
                 if ("nekojs/jsx-runtime".equals(resolved.specifier())) {
                     // Native ESM linking needs the runtime names before guest evaluation.
                     return esmRewriter.syntheticNamedModuleUri(resolved.specifier(), "jsx", "jsxs", "Fragment", "UI").toString();

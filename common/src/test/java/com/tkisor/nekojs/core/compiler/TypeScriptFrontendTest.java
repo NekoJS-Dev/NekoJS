@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Checks TypeScript erasure and the JavaScript it preserves. Selected cases also
 /// parse or evaluate the output in a restricted GraalJS Context.
-class NekoTypeScriptCompilerTest {
+class TypeScriptFrontendTest {
 
     @Test
     void erasesTypeAliasContinuingPastObjectBody() {
@@ -25,7 +25,7 @@ class NekoTypeScriptCompilerTest {
             type List = { id: number }[]
             const value = 1
             """;
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertFalse(out.contains("|"), out);
         assertFalse(out.contains("readonly"), out);
         assertFalse(out.contains("number"), out);
@@ -44,7 +44,7 @@ class NekoTypeScriptCompilerTest {
               greet(): string { return this.name }
             }
             """;
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertFalse(out.contains("private"), out);
         assertFalse(out.contains("protected"), out);
         assertFalse(out.contains("readonly"), out);
@@ -64,7 +64,7 @@ class NekoTypeScriptCompilerTest {
               static listenerCount(e: EE, name: string): number { return 0 }
             }
             """;
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("static defaultMaxListeners"), out);
         assertTrue(out.contains("static listenerCount"), out);
         assertTrue(out.contains("on"), out);
@@ -79,7 +79,7 @@ class NekoTypeScriptCompilerTest {
         // for a type annotation; as Type is erased
         String src = "const p = typeof f === 'function' ? (f as Promise<unknown>) : f\n" +
             "const r = k === 'string' ? v as string : undefined";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         // The false branch of the ternary is kept (: f / : undefined)
         assertTrue(out.contains(": undefined"), out);
         // as expressions are erased
@@ -93,7 +93,7 @@ class NekoTypeScriptCompilerTest {
         // must not read past it
         String src = "const f = function (n: number): number { return wrap(n) as number }\n" +
             "const g = function (s: string): string { return s as string }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         long braces = out.chars().filter(c -> c == '}').count();
         assertEquals(2, braces, "两个函数体闭合 } 都保留: " + out);
         assertFalse(out.contains("as number"), out);
@@ -106,7 +106,7 @@ class NekoTypeScriptCompilerTest {
         // function body, not an object literal, so the second parameter b: must not be taken for an
         // object property and left unerased
         String src = "const g = (() => { function add(a: number, b: number): number { return a + b } return add })()";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         // Both parameter annotations and the return type are erased (the eraser keeps length by
         // replacing with spaces, so compact formatting is not required)
         assertFalse(out.contains(": number"), out);
@@ -119,7 +119,7 @@ class NekoTypeScriptCompilerTest {
     void erasesOptionalParamsAndPreservesTernary() {
         String src = "function f(a: number, b?: string): boolean { return b ? true : false }\n" +
             "const g = (n: number): string => (n > 0 ? 'pos' : 'neg')";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         // The optional parameter marker ?: is erased
         assertFalse(out.contains("b?"), out);
         assertFalse(out.contains("?: string"), out);
@@ -134,12 +134,12 @@ class NekoTypeScriptCompilerTest {
         // assertion; erasing it to a single ! would invert the logic
         String src = "function f(x: unknown): boolean { return !!x }\n" +
             "function g(x: unknown): string { return typeof !!x }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("return !!x"), out);
         assertTrue(out.contains("typeof !!x"), out);
         // A real non-null assertion is still erased
         String assertion = "const v = a!.b;";
-        String erased = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), assertion);
+        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), assertion);
         assertFalse(erased.contains("a!."), erased);
     }
 
@@ -148,7 +148,7 @@ class NekoTypeScriptCompilerTest {
         // The annotation on the 2nd and later parameters of a method shorthand must not be taken
         // for a property colon by objectLiteralPropertyColon and left behind
         String src = "const o = { m(a: string, b: number, c?: boolean): void { return null } }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         String flat = out.replaceAll("\\s+", " ");
         assertTrue(flat.contains("m(a , b , c ) { return null }"), out);
         assertFalse(out.contains("b: number"), out);
@@ -163,7 +163,7 @@ class NekoTypeScriptCompilerTest {
             "const keepCall = { k: f('('), v: 2 }\n" +
             "const keepFn = { m(a: string) { return a } , n: 3 }\n" +
             "class C { m(a: string, b: number): void {} }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("a: 1, b: 2, c: '('"), out);
         assertTrue(out.contains("f('('), v: 2"), out);
         assertTrue(out.contains("n: 3"), out);
@@ -178,7 +178,7 @@ class NekoTypeScriptCompilerTest {
         String src = "function f(a, b?) {}\n" +
             "const g = (x?, y) => x\n" +
             "const o = { m(a?) { return a } }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertFalse(out.contains("b?"), out);
         assertFalse(out.contains("x?"), out);
         assertFalse(out.contains("a?"), out);
@@ -186,7 +186,7 @@ class NekoTypeScriptCompilerTest {
         assertTrue(flat.contains("function f(a, b )"), out);
         // The ternary, optional chaining and nullish coalescing are unaffected
         String keep = "const t = x ? y : z\nconst o2 = a?.b ?? c";
-        String kept = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), keep);
+        String kept = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), keep);
         assertTrue(kept.contains("x ? y : z"), kept);
         assertTrue(kept.contains("a?.b ?? c"), kept);
     }
@@ -196,7 +196,7 @@ class NekoTypeScriptCompilerTest {
         // A namespace inside an arrow function body: the transform must declare `var` up front, otherwise
         // (name||(name={})) throws ReferenceError in strict mode
         String src = "const f = () => { namespace g { export const x = 1 } return g.x }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("var g"), "namespace 转换须前置 var 声明: " + out);
         assertFalse(out.contains("namespace g"), "namespace 关键字须被转换: " + out);
     }
@@ -206,7 +206,7 @@ class NekoTypeScriptCompilerTest {
         // Generic arrow <T>(x: T) => T: <T> must be erased even when the preceding character is =,
         // otherwise GraalJS rejects the leftover <T>
         String src = "const id = <T>(x: T): T => x";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertFalse(out.contains("<T>"), "泛型箭头的 <T> 须擦除: " + out);
         assertFalse(out.contains(": T"), "参数与返回类型注解须擦除: " + out);
         assertTrue(out.contains("(x"), "参数名保留: " + out);
@@ -217,7 +217,7 @@ class NekoTypeScriptCompilerTest {
     void erasesGenericArrowInCallArgument() {
         // A generic arrow passed as a call argument: foo(<T>(x: T) => x) must also have <T> erased
         String src = "const r = wrap(<U>(y: U): U => y)";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertFalse(out.contains("<U>"), "泛型箭头 <U> 须擦除: " + out);
         assertTrue(out.contains("(y"), "参数名保留: " + out);
     }
@@ -226,7 +226,7 @@ class NekoTypeScriptCompilerTest {
     void doesNotMisinterpretComparisonAsGenericArgs() {
         // The comparison before the ternary is not a generic argument list.
         String src = "const ok = arr[i] > 0 ? pos : neg";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("> 0"), "比较 > 0 须保留（不被当泛型右尖括号）: " + out);
         assertTrue(out.contains("? pos : neg"), "三元保留: " + out);
     }
@@ -236,7 +236,7 @@ class NekoTypeScriptCompilerTest {
         // TS 4.5+ inline type modifier: import { real, type T } from 'x'
         // Only type T is erased; real and the whole import statement stay
         String src = "import { real, type T } from 'mod'";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("real"), "内联 import 的运行时绑定 real 须保留: " + out);
         assertTrue(out.contains("from"), "import ... from 须保留: " + out);
         assertFalse(out.contains("type T"), "内联 type T 须擦除: " + out);
@@ -246,7 +246,7 @@ class NekoTypeScriptCompilerTest {
     void preservesMixedValueAndTypeInlineImport() {
         // Several value bindings plus several inline types: import { a, b, type X, type Y } from 'm'
         String src = "import { a, b, type X, type Y } from 'm'";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("a"), "值绑定 a 须保留: " + out);
         assertTrue(out.contains("b"), "值绑定 b 须保留: " + out);
         assertFalse(out.contains("type X"), "内联 type X 须擦除: " + out);
@@ -257,7 +257,7 @@ class NekoTypeScriptCompilerTest {
     void erasesWholeImportTypeStatement() {
         // A pure import type { T }, where the whole statement is a type import, is still removed entirely
         String src = "import type { T } from 'mod'\nconst x = 1";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertFalse(out.contains("import type"), "纯 import type 整条须擦除: " + out);
         assertFalse(out.contains("from 'mod'"), "纯 import type 的 from 须擦除: " + out);
         assertTrue(out.contains("const x = 1"), "后续语句保留: " + out);
@@ -267,7 +267,7 @@ class NekoTypeScriptCompilerTest {
     void enumNumericAutoIncrementFromExplicitValue() {
         // enum E { A = 1, B }: B auto-increments to 2
         String src = "enum E { A = 1, B }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         // A=1 and B=2 with the reverse mapping
         assertTrue(out.contains("[\"A\"] = 1"), "A=1 须保留: " + out);
         assertTrue(out.contains("[\"B\"] = 2"), "B 应自增为 2: " + out);
@@ -277,7 +277,7 @@ class NekoTypeScriptCompilerTest {
     void enumComputedMemberPropagatesToNext() {
         // The next enum member must increment the computed value at runtime.
         String src = "enum E { A = base(), B }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("[\"A\"] = base()"), "A 的计算表达式须保留: " + out);
         assertTrue(out.contains("E[\"A\"] + 1"), "B 应运行时基于 A 自增（E[\"A\"] + 1）: " + out);
         assertFalse(out.matches("(?s).*\\[\"B\"\\] = \\[E\\[\\[E\\[\"B\"\\].*"), "B 不应被当作已知数字双向映射: " + out);
@@ -288,7 +288,7 @@ class NekoTypeScriptCompilerTest {
         // export interface inside a namespace: phase1 erases the interface, but the namespace transform must
         // also strip export, otherwise the leftover export inside the IIFE body is a syntax error
         String src = "namespace N { export interface I { x: number } export const v = 1 }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         // N.v must be exported as N.v = v, which shows the const member was handled
         assertTrue(out.contains("N.v = v"), "const 成员 v 须被 namespace 导出: " + out);
         // No bare export may remain: export inside an IIFE body is invalid syntax
@@ -302,7 +302,7 @@ class NekoTypeScriptCompilerTest {
     void namespaceExportTypeAliasStripped() {
         // export type X = ... inside a namespace: phase1 erases the type, and the transform strips export
         String src = "namespace N { export type T = number; export function f(): void {} }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("N.f = f"), "function 成员 f 须被 namespace 导出: " + out);
         assertFalse(out.matches("(?s)\\(function \\(N\\)[^}]*\\bexport\\s+(type|interface)"),
             "namespace IIFE 体内不应残留 export type/interface: " + out);
@@ -311,7 +311,7 @@ class NekoTypeScriptCompilerTest {
     @Test
     void derivedConstructorParameterPropertyInitializesAfterSuper() {
         String src = "class Base {} class Derived extends Base { constructor(public x: number) { super() } } new Derived(1).x";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
 
         try (CompilerExecutionAssertions.Evaluation evaluation = CompilerExecutionAssertions.eval(out)) {
             assertEquals(1, evaluation.value().asInt(), "derived parameter property must initialize after super(): " + out);
@@ -321,7 +321,7 @@ class NekoTypeScriptCompilerTest {
     @Test
     void baseConstructorParameterPropertyInitializesAtBodyStart() {
         String src = "class Base { constructor(public x: number) { this.seen = this.x } } new Base(2).seen";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
 
         try (CompilerExecutionAssertions.Evaluation evaluation = CompilerExecutionAssertions.eval(out)) {
             assertEquals(2, evaluation.value().asInt(), "base parameter property must initialize at constructor body start: " + out);
@@ -331,7 +331,7 @@ class NekoTypeScriptCompilerTest {
     @Test
     void ordinaryTypedConstructorParameterDoesNotBecomeProperty() {
         String src = "class C { constructor(x: number) {} } new C(1).x";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("ordinary-parameter.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("ordinary-parameter.ts"), src);
 
         assertFalse(out.contains("this.x"), "ordinary constructor parameters must not produce property assignments: " + out);
         try (CompilerExecutionAssertions.Evaluation evaluation = CompilerExecutionAssertions.eval(out)) {
@@ -344,7 +344,7 @@ class NekoTypeScriptCompilerTest {
         String src = "class Base { constructor(value) { this.value = value } } "
             + "class Derived extends Base { constructor(public x: number) { super(({ value: (x + 1) }).value) } } "
             + "const d = new Derived(2); d.value * 10 + d.x";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
 
         try (CompilerExecutionAssertions.Evaluation evaluation = CompilerExecutionAssertions.eval(out)) {
             assertEquals(32, evaluation.value().asInt(), "assignment must follow the complete nested super(...) call: " + out);
@@ -356,7 +356,7 @@ class NekoTypeScriptCompilerTest {
         String src = "class Base {} class Derived extends Base { constructor(public x: number) { "
             + "/* super('comment') */ const text = 'super(\"string\")'; const template = `super(${x})`; super(); this.text = text + template "
             + "} } new Derived(3).x";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
 
         try (CompilerExecutionAssertions.Evaluation evaluation = CompilerExecutionAssertions.eval(out)) {
             assertEquals(3, evaluation.value().asInt(), "pseudo-super text must not select the insertion point: " + out);
@@ -368,7 +368,7 @@ class NekoTypeScriptCompilerTest {
         String src = "class Base {} class Derived extends Base { constructor(public x: number) { "
             + "const obj = { super() { return 0 } }; obj.super(); obj?.super(); super(); "
             + "} } new Derived(4).x";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("property-super.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("property-super.ts"), src);
 
         try (CompilerExecutionAssertions.Evaluation evaluation = CompilerExecutionAssertions.eval(out)) {
             assertEquals(4, evaluation.value().asInt(),
@@ -381,7 +381,7 @@ class NekoTypeScriptCompilerTest {
         String src = "class Base {} class Derived extends Base { constructor(public x: number) { "
             + "const pseudo = /super()/; const delimiters = /[})]/; super(); "
             + "} } new Derived(5).x";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("regex-super.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("regex-super.ts"), src);
 
         assertTrue(out.contains("super();"),
             "super() statement must survive erasure when inside a regex-sandwiched constructor: " + out);
@@ -397,7 +397,7 @@ class NekoTypeScriptCompilerTest {
             + "class Derived extends Base { constructor(public x: number) { "
             + "super(/* ) } */ /[})]/.test('x') ? x : x); // trailing comment\n"
             + "this.after = this.x; } } const d = new Derived(6); d.value * 100 + d.after";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("trivia-super.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("trivia-super.ts"), src);
 
         assertTrue(out.contains("super("),
             "super(...) call must survive erasure with trivia-separated comment: " + out);
@@ -409,7 +409,7 @@ class NekoTypeScriptCompilerTest {
     void derivedParameterPropertyAcceptsAsiTerminatedSuperBeforeNextStatement() {
         String src = "class Base {} class Derived extends Base { constructor(public x: number) { "
             + "super() /* trailing trivia */\nthis.y = 1 } } const d = new Derived(7); d.x * 10 + d.y";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("asi-super.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("asi-super.ts"), src);
 
         try (CompilerExecutionAssertions.Evaluation evaluation = CompilerExecutionAssertions.eval(out)) {
             assertEquals(71, evaluation.value().asInt(),
@@ -429,7 +429,7 @@ class NekoTypeScriptCompilerTest {
 
         for (String src : sources) {
             IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("non-standalone-super.ts"), src));
+                () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("non-standalone-super.ts"), src));
             assertTrue(ex.getMessage().contains("top-level super"),
                 "non-standalone super use must fail closed: " + ex.getMessage());
         }
@@ -443,7 +443,7 @@ class NekoTypeScriptCompilerTest {
             + "} }";
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("missing-super.ts"), src));
+            () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("missing-super.ts"), src));
         assertTrue(ex.getMessage().contains("top-level super"),
             "错误信息须明确说明缺少顶层 super 调用: " + ex.getMessage());
         assertTrue(ex.getMessage().contains("missing-super.ts"),
@@ -454,7 +454,7 @@ class NekoTypeScriptCompilerTest {
     void classDecoratorThrowsUnsupported() {
         String src = "@Component\nclass Foo {}";
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src));
+            () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src));
         assertTrue(ex.getMessage().toLowerCase().contains("decorator"),
             "错误信息须提及 decorator: " + ex.getMessage());
     }
@@ -464,7 +464,7 @@ class NekoTypeScriptCompilerTest {
         // A decorator on a class member must fail with the same error
         String src = "class Foo {\n  @Log\n  greet() {}\n}";
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src));
+            () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src));
         assertTrue(ex.getMessage().toLowerCase().contains("decorator"),
             "错误信息须提及 decorator: " + ex.getMessage());
     }
@@ -474,7 +474,7 @@ class NekoTypeScriptCompilerTest {
     @Test
     void enumValidNumericLiteralsCompile() {
         String src = "enum E { A = 1e5, B = .5, C = 1., D = 0x1F, E2 = 0o7, F = 0b101, G = -2 }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("[\"A\"] = 100000"), out);
         // Floating-point literals are not truncated: .5 must stay 0.5, not become 0
         assertTrue(out.contains("[\"B\"] = 0.5"), out);
@@ -490,7 +490,7 @@ class NekoTypeScriptCompilerTest {
     void enumRejectsExponentWithoutDigits() {
         String src = "enum E { A = 1e }";
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src));
+            () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src));
         assertTrue(ex.getMessage().contains("1e"), "error must mention literal: " + ex.getMessage());
     }
 
@@ -498,7 +498,7 @@ class NekoTypeScriptCompilerTest {
     void enumRejectsExponentSignWithoutDigits() {
         String src = "enum E { A = 1e+ }";
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src));
+            () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src));
         assertTrue(ex.getMessage().contains("1e+"), "error must mention literal: " + ex.getMessage());
     }
 
@@ -507,7 +507,7 @@ class NekoTypeScriptCompilerTest {
         // 1 + 2 / 0xff + 1 / .5 + 1 / 1 << 2 are computed members, not numeric literals;
         // they must stay runtime expressions and must not be mistaken for malformed literals.
         String src = "enum E { A = 1 + 2, B = 0xff + 1, C = .5 + 1, D = 1 << 2 }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("[\"A\"] = 1 + 2"), out);
         assertTrue(out.contains("[\"B\"] = 0xff + 1"), out);
         assertTrue(out.contains("[\"C\"] = .5 + 1"), out);
@@ -518,7 +518,7 @@ class NekoTypeScriptCompilerTest {
     void enumValidExponentNumericLiteralsCompile() {
         // 1e+5 and 1.5e-2 must be accepted (exponent has at least one digit after optional sign).
         String src = "enum E { A = 1e+5, B = 1.5e-2 }";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src);
         assertTrue(out.contains("[\"A\"] = 100000"), out);
         // Floating-point enum values are not truncated: 1.5e-2 must stay 0.015, not become 0
         assertTrue(out.contains("[\"B\"] = 0.015"), out);
@@ -529,7 +529,7 @@ class NekoTypeScriptCompilerTest {
         for (String literal : new String[]{"0b2", "0o8", "0xG"}) {
             String src = "enum E { A = " + literal + " }";
             IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"), src),
+                () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"), src),
                 "enum literal " + literal + " must be rejected");
             assertTrue(ex.getMessage().contains(literal),
                 "error must mention literal '" + literal + "': " + ex.getMessage());
@@ -542,7 +542,7 @@ class NekoTypeScriptCompilerTest {
     void importAliasIsPreservedAsValueAlias() {
         // The `as` in import { A as B } is a native JS value alias. Erasing it as a type assertion leaves
         // the alias out, so the binding is missing at runtime (ReferenceError)
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "import { Items as ItemRegistry } from './registry';\nItemRegistry.air();");
         assertTrue(out.contains("Items as ItemRegistry"), out);
         assertTrue(out.contains("ItemRegistry.air();"), out);
@@ -551,7 +551,7 @@ class NekoTypeScriptCompilerTest {
 
     @Test
     void exportAliasIsPreserved() {
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "export { default as x, y as z } from './m';");
         assertTrue(out.contains("default as x"), out);
         assertTrue(out.contains("y as z"), out);
@@ -562,7 +562,7 @@ class NekoTypeScriptCompilerTest {
     void typeAssertionAfterImportStillErased() {
         // `as any` inside an export/import declaration body is still a type assertion and must be erased as
         // usual; the alias exemption covers only named clauses
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "export const n = 1 as const;\nexport const s = getValue() as string;");
         assertTrue(out.matches("(?s).*export const n = 1[ ]*;.*"), out);
         assertTrue(out.matches("(?s).*export const s = getValue[(][)][ ]*;.*"), out);
@@ -575,7 +575,7 @@ class NekoTypeScriptCompilerTest {
     void switchCaseBodyIsNotErased() {
         // The colon in `case 1:` must not be taken for a type annotation (digits are identifier characters),
         // otherwise the whole case body is erased
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "switch (n) {\n  case 1: doOne(); break;\n  case 'a': doA(); break;\n  default: doOther(); break;\n}");
         assertTrue(out.contains("case 1: doOne();"), out);
         assertTrue(out.contains("case 'a': doA();"), out);
@@ -587,7 +587,7 @@ class NekoTypeScriptCompilerTest {
     void switchCaseWithIdentifierConstBodyIsNotErased() {
         // A case that uses an identifier constant (the preceding character is an identifier character) must
         // also survive erasure
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "const BIG = 2;\nswitch (n) { case BIG: doBig(); break; }");
         assertTrue(out.contains("case BIG: doBig();"), out);
         CompilerExecutionAssertions.parse(out);
@@ -597,7 +597,7 @@ class NekoTypeScriptCompilerTest {
     void ternaryInsideCaseExpressionKeepsRealCaseColon() {
         // A ternary colon inside the case expression is not the case colon: only the matching ':' belongs to
         // the case
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "switch (n) { case flag ? 1 : 2: doIt(); break; }");
         assertTrue(out.contains("case flag ? 1 : 2: doIt();"), out);
         CompilerExecutionAssertions.parse(out);
@@ -606,7 +606,7 @@ class NekoTypeScriptCompilerTest {
     @Test
     void labeledStatementIsNotGutted() {
         // The label colon in `outer: for` must not turn the whole loop into a type annotation
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "outer: for (let i = 0; i < 3; i++) {\n  for (let j = 0; j < 3; j++) {\n    if (j > i) continue outer;\n  }\n}");
         assertTrue(out.contains("outer: for"), out);
         assertTrue(out.contains("continue outer;"), out);
@@ -618,7 +618,7 @@ class NekoTypeScriptCompilerTest {
         // Label detection must not damage class field type annotations, including generic ones. A field
         // whose annotation type starts with '{', as in x: { a: number }, is a known gap and is not
         // covered here
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "class C {\n  width: number = 2;\n  table: Map<string, number> = new Map();\n}");
         assertTrue(out.matches("(?s).*width[ ]*= 2;.*"), out);
         assertFalse(out.contains(": number"), out);
@@ -629,7 +629,7 @@ class NekoTypeScriptCompilerTest {
     @Test
     void optionalChainGenericTypeArgumentsAreErased() {
         // a?.<T>(x): generic arguments after '.' must be recognized; a leftover <T> is a SyntaxError
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "const r = source?.<string>(arg);");
         assertFalse(out.contains("<string>"), out);
         assertTrue(out.contains("source?"), out);
@@ -640,7 +640,7 @@ class NekoTypeScriptCompilerTest {
     void declareConstIsErasedWholeStatement() {
         // Erasing only the `declare` keyword of `declare const` leaves an uninitialized const, which is a
         // SyntaxError; erase the whole statement
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "declare const VERSION: string;\nconst local = 1;");
         assertFalse(out.contains("VERSION"), out);
         assertTrue(out.contains("const local = 1;"), out);
@@ -649,7 +649,7 @@ class NekoTypeScriptCompilerTest {
 
     @Test
     void exportDeclareIsErasedWholeStatement() {
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "export declare function helper(a: number): string;\nconst local = 2;");
         assertFalse(out.contains("helper"), out);
         assertFalse(out.contains("export ;"), out);
@@ -662,7 +662,7 @@ class NekoTypeScriptCompilerTest {
         // export { type Config, createConfig }: the inline type must be handled in export clauses, not only
         // in import clauses, otherwise the leftover is invalid JS. Module parsing checks that the
         // exported binding exists, so the test defines createConfig
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "const createConfig = () => 1;\nexport { type Config, createConfig };");
         assertFalse(out.contains("type Config"), out);
         assertTrue(out.contains("createConfig"), out);
@@ -673,7 +673,7 @@ class NekoTypeScriptCompilerTest {
     void importDefaultBindingWithInlineTypeSpecifierIsErased() {
         // A default binding plus a named clause: the named clause must be recognized even when its '{' does
         // not directly follow import
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "import def, { type Only, real } from './m';\ndef(real);");
         assertFalse(out.contains("type Only"), out);
         assertTrue(out.contains("real"), out);
@@ -684,7 +684,7 @@ class NekoTypeScriptCompilerTest {
     void abstractClassMembersAreElided() {
         // An abstract member is a placeholder with no implementation. TS elides it, and a bodyless method
         // left in a JS class is a SyntaxError
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "abstract class Base {\n  abstract name: string;\n  abstract move(): void;\n  concrete(): number { return 1; }\n}\nclass Impl extends Base {\n  name = 'x';\n  move() {}\n}");
         assertFalse(out.contains("abstract"), out);
         assertFalse(out.contains(": void"), out);
@@ -697,7 +697,7 @@ class NekoTypeScriptCompilerTest {
 
     @Test
     void enumFloatValueIsNotTruncated() {
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("test.ts"),
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("test.ts"),
             "enum Rarity { Half = 0.5, Full = 1 }");
         assertTrue(out.contains("[\"Half\"] = 0.5"), out);
         assertTrue(out.contains("[\"Full\"] = 1]"), out);
@@ -717,7 +717,7 @@ class NekoTypeScriptCompilerTest {
             }
             const map: Record<string, string> = { endpoint: "http://localhost:8080", backup: "https://host/api" };
             """;
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("url.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("url.ts"), src);
         assertTrue(out.contains("this.label = label;"), "derived constructor parameter property must be lowered: " + out);
         assertTrue(out.contains("obj.class.public"), "property access named 'public' after 'obj.class' must stay intact: " + out);
         assertTrue(out.contains("\"http://localhost:8080\""), "URL literal before colon/comma must stay intact: " + out);
@@ -739,7 +739,7 @@ class NekoTypeScriptCompilerTest {
             }
             const after: RegExp = /ok/;
             """;
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("multiline-context.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("multiline-context.ts"), src);
         assertTrue(out.contains("N.f = f;"), "namespace must not close early on '}' inside regex after multiline block comment: " + out);
         assertTrue(out.contains("N.half = half;"), "namespace must preserve member after multiline template with '//': " + out);
         assertFalse(out.contains(": RegExp"), "return and variable type annotations must be erased: " + out);
@@ -763,7 +763,7 @@ class NekoTypeScriptCompilerTest {
             }
             const tail = /tail/;
             """;
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("postfix-and-of.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("postfix-and-of.ts"), src);
         assertTrue(out.contains("N.x = x;"), "postfix ++ / 2 must not swallow namespace closing brace: " + out);
         assertTrue(out.contains("N.z = z;"), "postfix -- / 2 must not swallow namespace closing brace: " + out);
         assertTrue(out.contains("this.initial = initial;"), "constructor parameter property default with ++ / 2 must be lowered: " + out);
@@ -785,7 +785,7 @@ class NekoTypeScriptCompilerTest {
         String src = lineDivisions.toString();
 
         String out = assertTimeoutPreemptively(Duration.ofSeconds(2),
-                () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("many-divisions.ts"), src));
+                () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("many-divisions.ts"), src));
         assertFalse(out.contains(": number"), "trailing type annotation must be erased: " + out);
         CompilerExecutionAssertions.parse(out);
     }
@@ -817,7 +817,7 @@ class NekoTypeScriptCompilerTest {
         String src = sb.toString();
 
         String out = assertTimeoutPreemptively(Duration.ofSeconds(2),
-                () -> NekoTypeScriptCompiler.eraseTypescript(Path.of("many-classes.ts"), src));
+                () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("many-classes.ts"), src));
         CompilerExecutionAssertions.parse(out);
         assertTrue(out.contains("this.baseId = baseId;"), "base parameter property must be lowered");
         assertTrue(out.contains("this.id = id; this.label = label;"), "item parameter properties must be lowered");
@@ -830,7 +830,7 @@ class NekoTypeScriptCompilerTest {
     @Test
     void erasesGenericsAndLowersConstructorsWithInlineClassInExtendsClause() {
         String simpleSrc = "class Child<T> extends class {} {}\nnew Child() instanceof Child;";
-        String simpleOut = NekoTypeScriptCompiler.eraseTypescript(Path.of("inline-extends-simple.ts"), simpleSrc);
+        String simpleOut = BuiltinFrontend.TYPESCRIPT.compile(Path.of("inline-extends-simple.ts"), simpleSrc);
         assertFalse(simpleOut.contains("<T>"), "outer generic type parameter must be erased: " + simpleOut);
         CompilerExecutionAssertions.parse(simpleOut);
         try (var eval = CompilerExecutionAssertions.eval(simpleOut)) {
@@ -846,7 +846,7 @@ class NekoTypeScriptCompilerTest {
             const c = new Child<string>();
             c.baseVal + ':' + c.childVal;
             """;
-        String nestedOut = NekoTypeScriptCompiler.eraseTypescript(Path.of("inline-extends-nested.ts"), nestedSrc);
+        String nestedOut = BuiltinFrontend.TYPESCRIPT.compile(Path.of("inline-extends-nested.ts"), nestedSrc);
         assertFalse(nestedOut.contains("<T>"), "outer generic type parameter must be erased: " + nestedOut);
         assertFalse(nestedOut.contains("public"), "both inline and outer parameter property modifiers must be erased: " + nestedOut);
         assertTrue(nestedOut.contains("this.baseVal = baseVal;"), "inline class parameter property must be lowered: " + nestedOut);
@@ -862,7 +862,7 @@ class NekoTypeScriptCompilerTest {
         String src = """
             const n = +{} / 2; class C { constructor(public x = 7) {} } console.log(new C().x / 1);
             """;
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("obj-literal-div.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("obj-literal-div.ts"), src);
         assertFalse(out.contains("constructor(public"), "constructor parameter modifier after object literal division must be erased: " + out);
         assertTrue(out.contains("this.x = x;"), "constructor parameter property after object literal division must be lowered: " + out);
         CompilerExecutionAssertions.parse(out);
@@ -877,7 +877,7 @@ class NekoTypeScriptCompilerTest {
             })();
             Number.isNaN(n) + ':' + logged + ':' + blockThenRegex;
             """;
-        String evalOut = NekoTypeScriptCompiler.eraseTypescript(Path.of("obj-literal-div-eval.ts"), evalSrc);
+        String evalOut = BuiltinFrontend.TYPESCRIPT.compile(Path.of("obj-literal-div-eval.ts"), evalSrc);
         CompilerExecutionAssertions.parse(evalOut);
         try (var eval = CompilerExecutionAssertions.eval(evalOut)) {
             assertEquals("true:7:true", eval.value().asString());
@@ -896,7 +896,7 @@ class NekoTypeScriptCompilerTest {
             const c = new C();
             c.matched + ':' + c.x;
             """;
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("extends-regex.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("extends-regex.ts"), src);
         assertFalse(out.contains("constructor(public"), "parameter property modifier must be erased: " + out);
         assertTrue(out.contains("; this.x = x;"), "derived constructor parameter property must be lowered after super(): " + out);
         CompilerExecutionAssertions.parse(out);
@@ -908,7 +908,7 @@ class NekoTypeScriptCompilerTest {
     @Test
     void trailingDecimalPointOnNumericLiteralDoesNotHideFollowingConstructor() {
         String src = "class C { value = 1.\n constructor(public x = 7) {} }\nconst c = new C();\nc.value + ':' + c.x + ':' + 1..toString() + ':' + 0x10.toString();";
-        String out = NekoTypeScriptCompiler.eraseTypescript(Path.of("trailing-dot-number.ts"), src);
+        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("trailing-dot-number.ts"), src);
         assertFalse(out.contains("constructor(public"), "parameter property modifier after trailing decimal literal must be erased: " + out);
         assertTrue(out.contains("this.x = x;"), "constructor parameter property after trailing decimal literal must be lowered: " + out);
         CompilerExecutionAssertions.parse(out);

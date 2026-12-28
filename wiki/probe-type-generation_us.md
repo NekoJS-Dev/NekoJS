@@ -57,7 +57,7 @@ Probe maintains the `jsconfig.json` in each script folder for you. It:
 
 Completion is most accurate when you open **one script folder** in VS Code, such as `nekojs/server_scripts`. Opening the whole game directory also works, but declarations for different script types get mixed.
 
-Add `// @ts-check` at the top of a `.js` file to get type errors in VS Code. NekoJS does not type-check at runtime; this only affects the editor.
+Add `// @ts-check` at the top of a `.js` file to get type errors in VS Code. This only affects the editor. In-game local type warnings apply to `.ts` and `.tsx`.
 
 <a id="wiki-section-6"></a>
 ### Python

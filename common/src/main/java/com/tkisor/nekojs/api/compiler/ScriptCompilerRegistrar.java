@@ -7,7 +7,7 @@ import java.util.Set;
 public interface ScriptCompilerRegistrar {
 
     /// Registers a named compiler frontend once in both the selectable frontend catalog and
-    /// automatic extension lookup.
+    /// automatic extension lookup. Both lookups use only the declared extensions.
     ///
     /// @param id                     unique lowercase namespaced frontend ID (e.g. `"example:py"`)
     /// @param implementationRevision nonempty revision string bumped when output semantics change
@@ -21,15 +21,16 @@ public interface ScriptCompilerRegistrar {
     /// Registers an unnamed script compiler matched via [IScriptCompiler#canCompile(String)].
     void register(IScriptCompiler compiler);
 
-    /// Registers an extra script extension together with an unnamed compiler.
+    /// Binds an unnamed compiler to exactly one extension for discovery and automatic lookup.
     void register(String extension, IScriptCompiler compiler);
 
-    /// Registers a language entry for `id` mapping `extensions` to `compiler` (automatic lookup
-    /// only, without adding a named frontend catalog entry).
+    /// Registers a language for automatic lookup. A nonempty set limits matching to those
+    /// extensions. With an empty set, [IScriptCompiler#canCompile(String)] decides each match.
     void registerLanguage(String id, Set<String> extensions, IScriptCompiler compiler);
 
     /// Replaces any existing automatic-lookup entries with the given language `id` without removing
-    /// explicitly registered named frontends.
+    /// explicitly registered named frontends. Uses the same matching rules as
+    /// [#registerLanguage(String, Set, IScriptCompiler)].
     void replaceLanguage(String id, Set<String> extensions, IScriptCompiler compiler);
 
     /// Marks an additional file extension as a recognized script extension.

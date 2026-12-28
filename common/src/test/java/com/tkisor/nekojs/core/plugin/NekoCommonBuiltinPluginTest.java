@@ -12,7 +12,6 @@ import java.util.List;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// The common plugin alone registers built-in languages, script properties and module declarations.
@@ -36,13 +35,13 @@ class NekoCommonBuiltinPluginTest {
         NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
                 List.of(new NekoCommonBuiltinPlugin()), scriptProps);
 
-        assertNotNull(runtime.scriptCompilers().getLanguage(".ts"), "TypeScript language must be registered");
-        assertNotNull(runtime.scriptCompilers().getLanguage(".jsx"), "JSX language must be registered");
-        assertNotNull(runtime.scriptCompilers().getLanguage(".tsx"), "TSX language must be registered");
-        assertEquals("typescript", runtime.scriptCompilers().getLanguage(".ts").id());
-        assertEquals("jsx", runtime.scriptCompilers().getLanguage(".jsx").id());
-        assertEquals("tsx", runtime.scriptCompilers().getLanguage(".tsx").id(),
-                "tsx keeps its own language identity instead of collapsing into jsx");
+        var registry = runtime.scriptCompilers();
+        for (String language : List.of("typescript", "jsx", "tsx")) {
+            String extension = language.equals("typescript") ? ".ts" : "." + language;
+            var capture = registry.capture(extension);
+            assertEquals(language, capture.language().id());
+            assertEquals("nekojs:" + language, capture.frontend().id());
+        }
 
         for (ScriptProperty<?> prop : List.of(ScriptProperty.AFTER, ScriptProperty.MODLOADED,
                 ScriptProperty.DISABLE, ScriptProperty.PRIORITY)) {

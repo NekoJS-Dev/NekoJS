@@ -1,8 +1,7 @@
-package com.tkisor.nekojs.core.compiler;
+package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.python.PythonLexer;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
-import com.tkisor.nekojs.core.compiler.python.PythonToken;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.core.compiler.NekoCompileException;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -42,7 +41,7 @@ class PythonLiteralTest {
 
     @Test
     void rawFormattedStringsKeepBackslashesAndEscapedBracesStayLiteral() throws Exception {
-        assertEquals("var x = `\\\\n${v}`;", emit("rf'\\n{v}'"));
+        assertEquals("var x = `\\\\n${__nekoPyStr(v)}`;", emit("rf'\\n{v}'"));
         assertEquals(emit("rf'\\n{v}'"), emit("Fr'\\n{v}'"));
         assertEquals(emit("f'{{v}}'"), emit("f'\\x7bv\\x7d'"));
         assertEquals("var x = \"A中😀A\";", emit("'\\x41\\u4e2d\\U0001f600\\101'"));
@@ -97,7 +96,7 @@ class PythonLiteralTest {
     }
 
     private static String emit(String literal) throws Exception {
-        String output = new PythonToJsCompiler().compile(Path.of("literal.py"), "x = " + literal);
-        return output.lines().findFirst().orElseThrow();
+        String output = BuiltinFrontend.PYTHON.compile(Path.of("literal.py"), "x = " + literal);
+        return output.lines().filter(line -> line.startsWith("var x = ")).findFirst().orElseThrow();
     }
 }

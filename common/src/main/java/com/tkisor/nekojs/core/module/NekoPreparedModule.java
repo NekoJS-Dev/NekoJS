@@ -1,8 +1,11 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
+import com.tkisor.nekojs.core.compiler.frontend.Compilation.Finding;
 import com.tkisor.nekojs.core.module.cjs.CjsModuleRecord;
 import com.tkisor.nekojs.core.module.esm.NekoEsmModuleAst;
+
+import java.util.List;
 
 /// A prepared module snapshot for resolution and execution. The constructor keeps an
 /// explicit cache key or derives one from normalized inputs when the key is null or blank.
@@ -18,7 +21,8 @@ public record NekoPreparedModule(
         CjsModuleRecord cjsRecord,
         int prependedLineCount,
         String cacheKey,
-        String diagnosticSourceMap
+        String diagnosticSourceMap,
+        List<Finding> compilerFindings
 ) {
     public NekoPreparedModule(String languageId, String sourcePath, String code, String sourceMap,
                               NekoModuleMode mode, NekoEsmModuleAst esmAst, CjsModuleRecord cjsRecord,
@@ -26,12 +30,20 @@ public record NekoPreparedModule(
         this(languageId, sourcePath, code, sourceMap, mode, esmAst, cjsRecord, prependedLineCount, cacheKey, sourceMap);
     }
 
-    NekoPreparedModule withPreparationIdentity(String bindKey, String diagnosticMap) {
+    public NekoPreparedModule(String languageId, String sourcePath, String code, String sourceMap,
+                              NekoModuleMode mode, NekoEsmModuleAst esmAst, CjsModuleRecord cjsRecord,
+                              int prependedLineCount, String cacheKey, String diagnosticSourceMap) {
+        this(languageId, sourcePath, code, sourceMap, mode, esmAst, cjsRecord,
+                prependedLineCount, cacheKey, diagnosticSourceMap, List.of());
+    }
+
+    NekoPreparedModule withPreparationIdentity(String bindKey, String diagnosticMap, List<Finding> findings) {
         return new NekoPreparedModule(languageId, sourcePath, code, sourceMap, mode, esmAst, cjsRecord,
-                prependedLineCount, NekoModuleHash.sha256(cacheKey + "\0" + bindKey), diagnosticMap);
+                prependedLineCount, NekoModuleHash.sha256(cacheKey + "\0" + bindKey), diagnosticMap, findings);
     }
 
     public NekoPreparedModule {
+        compilerFindings = List.copyOf(compilerFindings);
         languageId = languageId == null || languageId.isBlank() ? "unknown" : languageId;
         if (code == null) {
             code = "";

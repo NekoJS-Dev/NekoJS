@@ -4,7 +4,8 @@ import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Descriptor;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Scope;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.core.compiler.FrontendDescriptor;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.EngineConfigException;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -42,7 +43,7 @@ public final class LanguagePipelineSelection {
                 throw new EngineConfigException(path, "Frontend selection failed for " + extension
                         + ": " + failure.getMessage(), failure);
             }
-            if (".json".equals(extension) || (capture.compiler() == null && capture.frontend() == null)) {
+            if (".json".equals(extension) || capture.language() == null) {
                 throw new EngineConfigException(path, "No executable frontend for " + extension
                         + "; available extensions: " + compilers.supportedExtensionsInOrder());
             }
@@ -103,9 +104,7 @@ public final class LanguagePipelineSelection {
         if (builtin == null) return Checks.NONE;
         var frontend = capture.frontend();
         var semantics = frontend == null ? null : frontend.semantics();
-        boolean nativeJs = capture.compiler() == NekoBuiltinCompilers.JAVASCRIPT
-                || capture.compiler() == null && frontend != null;
-        if (nativeJs) {
+        if (capture.compiler() == BuiltinFrontend.JAVASCRIPT) {
             if (semantics == null || compatible(builtin, Stage.SOURCE, semantics)) {
                 return new Checks(List.of(builtin), List.of());
             }
@@ -122,8 +121,8 @@ public final class LanguagePipelineSelection {
     }
 
     /** The frontend descriptor actually frozen for each configured extension, if it has one. */
-    public Map<String, ScriptCompilerRegistry.FrontendDescriptor> configuredFrontends() {
-        var result = new LinkedHashMap<String, ScriptCompilerRegistry.FrontendDescriptor>();
+    public Map<String, FrontendDescriptor> configuredFrontends() {
+        var result = new LinkedHashMap<String, FrontendDescriptor>();
         configured.forEach((extension, effective) -> {
             var frontend = effective.capture().frontend();
             if (frontend != null) result.put(extension, frontend);

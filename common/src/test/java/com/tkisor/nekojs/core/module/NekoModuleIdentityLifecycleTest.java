@@ -1,15 +1,14 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.PolyglotException;
@@ -73,8 +72,8 @@ class NekoModuleIdentityLifecycleTest {
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("src"));
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
+        BuiltinFrontend.TYPESCRIPT.register(compilers);
+        BuiltinFrontend.JSX.register(compilers);
         cache = new NekoModulePipelineCache(new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());

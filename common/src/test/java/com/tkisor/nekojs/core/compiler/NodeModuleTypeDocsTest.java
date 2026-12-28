@@ -72,7 +72,7 @@ class NodeModuleTypeDocsTest {
     @Test
     void erasedAssertExportsItsActualCallableAndBooleanHelper() throws Exception {
         String source = readResource("nekojs/node/modules/assert.ts");
-        String erased = NekoTypeScriptCompiler.eraseTypescript(Path.of("assert.ts"), source);
+        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("assert.ts"), source);
         try (Context context = Context.newBuilder("js")
                 .allowHostClassLookup(name -> false).allowCreateProcess(false).allowCreateThread(false).build()) {
             context.eval("js", "globalThis.modules = {}; globalThis.__nekoNodeDefine = "
@@ -109,7 +109,7 @@ class NodeModuleTypeDocsTest {
                   globalThis.__nekoNodeDefine(['sample', 'node:sample'], sample)
                 })()
                 """;
-        String js = NekoTypeScriptCompiler.eraseTypescript(Path.of("sample.ts"), src);
+        String js = BuiltinFrontend.TYPESCRIPT.compile(Path.of("sample.ts"), src);
         assertFalse(js.contains("interface SampleInfo"), "interface must be erased:\n" + js);
         assertFalse(js.contains("type Status"), "type alias must be erased:\n" + js);
         assertFalse(js.contains(": number"), "parameter type annotation must be erased:\n" + js);

@@ -1,14 +1,16 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.api.event.ScriptBindingSchema;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,13 +37,19 @@ class BuiltinModuleReuseTest {
         TestPlatformInit.ensureInitialized(gameDir);
         paths = NekoJSPaths.fromGameDir(gameDir);
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
+        new PythonTranspilerPlugin().registerScriptCompilers(compilers);
     }
 
     @Test
     void unchangedBuiltinTransformsSurviveGenerationCloseButMapsStayLocal() throws Exception {
-        for (String extension : new String[]{"js", "mjs", "cjs", "ts"}) {
-            Path file = write("probe." + extension, "const value = 1;\n");
+        for (String extension : new String[]{"js", "mjs", "cjs", "ts", "jsx", "tsx", "py"}) {
+            String source = switch (extension) {
+                case "jsx", "tsx" -> "const view = <panel key={0}/>;\n";
+                case "py" -> "value = len('🍊')\n";
+                default -> "const value = 1;\n";
+            };
+            Path file = write("probe." + extension, source);
             try (NekoModulePipelineCache owner = owner(NekoTrustContext.local())) {
                 NekoPreparedModule first = prepare(owner, file);
                 try (NekoModulePipelineCache next = owner.openSession()) {
@@ -65,11 +73,11 @@ class BuiltinModuleReuseTest {
             @Override public boolean canCompile(String extension) { return ".js".equals(extension); }
             @Override public String compile(Path file, String source) throws Exception {
                 calls.incrementAndGet();
-                return NekoBuiltinCompilers.JAVASCRIPT.compile(file, source);
+                return BuiltinFrontend.JAVASCRIPT.compile(file, source);
             }
             @Override public ScriptCompileResult compileDetailed(Path file, String source) throws Exception {
                 calls.incrementAndGet();
-                return NekoBuiltinCompilers.JAVASCRIPT.compileDetailed(file, source);
+                return BuiltinFrontend.JAVASCRIPT.compileDetailed(file, source);
             }
         });
         Path file = write("custom-plugin.js", "const value = 1;\n");
@@ -185,12 +193,35 @@ class BuiltinModuleReuseTest {
     }
 
     private NekoModulePipelineCache owner(NekoTrustContext trust) {
-        return new NekoModulePipelineCache(new NekoModulePipeline(compilers,
-                SandboxConfig.defaultConfig()), new SourceMapRegistry(paths.root()),
+        return owner(trust, SandboxConfig.defaultConfig());
+    }
+
+    private NekoModulePipelineCache owner(NekoTrustContext trust, SandboxConfig policy) {
+        return new NekoModulePipelineCache(new NekoModulePipeline(compilers, policy), new SourceMapRegistry(paths.root()),
                 new NekoEsmVirtualModuleRegistry(paths.root()), trust);
     }
 
     private NekoPreparedModule prepare(NekoModulePipelineCache owner, Path file) throws Exception {
         try (NekoModulePipelineCache session = owner.openSession()) { return session.prepare(file); }
+    }
+
+    @Test void ownerPoliciesIsolateChecksModuleModeAndJsxEmission() throws Exception {
+        Path file = write("view.tsx", "const count: number = '1'\nconst view = <panel count={count}/>\n");
+        var automatic = new SandboxConfig(false, false, false, false, true, true, true, true,
+                SandboxConfig.PACK_SYNC_OFF, false, false, Map.of(), false);
+        var cjsOnly = new SandboxConfig(false, false, false, false, false, true, true, true);
+        try (var classic = owner(NekoTrustContext.local());
+             var esm = owner(NekoTrustContext.local(), automatic);
+             var cjs = owner(NekoTrustContext.local(), cjsOnly)) {
+            var checked = prepare(classic, file);
+            var unchecked = prepare(esm, file);
+            assertEquals(1, checked.compilerFindings().size());
+            assertTrue(unchecked.compilerFindings().isEmpty());
+            assertTrue(checked.code().contains("__nekoJsxFactory"));
+            assertTrue(unchecked.code().contains("nekojs/jsx-runtime"));
+            assertThrows(IOException.class, () -> prepare(cjs, file));
+            assertSame(checked, prepare(classic, file));
+            assertSame(unchecked, prepare(esm, file));
+        }
     }
 }

@@ -278,7 +278,7 @@
     return addNode(createTest(args.name, args.options, args.fn, false))
   } as NekoNodeTestRunner
 
-  function describe(name: unknown, options?: unknown, fn?: unknown): unknown {
+  const describe = function describe(name: unknown, options?: unknown, fn?: unknown): unknown {
     ensureTestScripts()
     const args = normalizeArgs(name, options, fn)
     const suite = createSuite(args.name, args.options, currentSuite())

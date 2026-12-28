@@ -1,13 +1,13 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -172,7 +172,7 @@ class NativeWorkspacePresentationTest {
                 """);
         try (var source = getClass().getResourceAsStream("/nekojs/node/modules/jsx-workspace.ts")) {
             assertNotNull(source, "Canonical workspace runtime must be present");
-            fixture.context.eval("js", NekoTypeScriptCompiler.eraseTypescript(
+            fixture.context.eval("js", BuiltinFrontend.TYPESCRIPT.compile(
                     Path.of("jsx-workspace.ts"), new String(source.readAllBytes(), StandardCharsets.UTF_8)));
         }
     }

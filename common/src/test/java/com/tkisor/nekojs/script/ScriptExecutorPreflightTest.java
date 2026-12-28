@@ -1,14 +1,13 @@
 package com.tkisor.nekojs.script;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.data.ScriptId;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoCompileException;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.DiagnosticPhase;
@@ -67,8 +66,8 @@ class ScriptExecutorPreflightTest {
         paths = NekoJSPaths.fromGameDir(GAME_DIR);
         Files.createDirectories(paths.serverScripts());
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
-        compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+        BuiltinFrontend.TYPESCRIPT.register(compilers);
+        BuiltinFrontend.PYTHON.register(compilers);
         tracker = new DefaultErrorTracker(paths, config);
         cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
         IOAccess ioAccess = IOAccess.newBuilder()

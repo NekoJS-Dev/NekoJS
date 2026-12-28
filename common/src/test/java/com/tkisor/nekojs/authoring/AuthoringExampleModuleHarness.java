@@ -3,7 +3,6 @@ package com.tkisor.nekojs.authoring;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -20,6 +19,7 @@ import com.tkisor.nekojs.core.module.NekoScriptModuleLoaderHost;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
@@ -48,9 +48,7 @@ final class AuthoringExampleModuleHarness implements AutoCloseable {
         paths = NekoJSPaths.fromGameDir(gameDir);
         paths.initFolders();
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.TSX_LANGUAGE);
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
         new PythonTranspilerPlugin().registerScriptCompilers(compilers);
         SandboxConfig config = SandboxConfig.defaultConfig();
         NekoModulePipelineCache cache = new NekoModulePipelineCache(

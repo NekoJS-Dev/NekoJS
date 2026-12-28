@@ -3,10 +3,9 @@ package com.tkisor.nekojs.core.module;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeAll;
@@ -61,13 +60,13 @@ class NekoModulePipelinePreflightGateTest {
     @Test
     void unnamedBuiltinJavaScriptLanguagePreparesWithSourcePreflightEnabled() throws Exception {
         ScriptCompilerRegistry languageRegistry = ScriptCompilerRegistry.createRuntimeRegistry();
-        languageRegistry.register(NekoBuiltinCompilers.JAVASCRIPT_LANGUAGE);
+        languageRegistry.register(BuiltinFrontend.JAVASCRIPT.language());
         assertTrue(prepare(languageRegistry, "unnamed-language.js", "Fixture.valid();").isEmpty());
         assertTrue(prepare(languageRegistry, "unnamed-language.js", "Fixture.missing();").stream()
                 .anyMatch(d -> message(d).contains("missing")));
 
         ScriptCompilerRegistry compilerRegistry = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilerRegistry.register(NekoBuiltinCompilers.JAVASCRIPT);
+        compilerRegistry.register(BuiltinFrontend.JAVASCRIPT);
         assertTrue(prepare(compilerRegistry, "unnamed-compiler.js", "Fixture.valid();").isEmpty());
         assertTrue(prepare(compilerRegistry, "unnamed-compiler.js", "Fixture.missing();").stream()
                 .anyMatch(d -> message(d).contains("missing")));
@@ -80,7 +79,7 @@ class NekoModulePipelinePreflightGateTest {
 
         ScriptCompilerRegistry outputCompatible = ScriptCompilerRegistry.createRuntimeRegistry();
         outputCompatible.registerFrontend("vendor:custom-to-js", "1",
-                new NekoScriptLanguage("custom", Set.of(".custom"), NekoBuiltinCompilers.JAVASCRIPT),
+                new NekoScriptLanguage("custom", Set.of(".custom"), BuiltinFrontend.JAVASCRIPT),
                 new FrontendSemantics(customSource, FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of()));
         assertTrue(prepare(outputCompatible, "custom-js.custom", "Fixture.valid();").isEmpty());
         assertTrue(prepare(outputCompatible, "custom-js.custom", "Fixture.missing();").stream()
@@ -88,7 +87,7 @@ class NekoModulePipelinePreflightGateTest {
 
         ScriptCompilerRegistry opaque = ScriptCompilerRegistry.createRuntimeRegistry();
         opaque.registerFrontend("vendor:opaque", "1",
-                new NekoScriptLanguage("opaque", Set.of(".opaque"), NekoBuiltinCompilers.JAVASCRIPT),
+                new NekoScriptLanguage("opaque", Set.of(".opaque"), BuiltinFrontend.JAVASCRIPT),
                 new FrontendSemantics(customSource, customOutput, Set.of()));
         assertTrue(prepare(opaque, "opaque.opaque", "Fixture.missing();").isEmpty());
     }
@@ -96,7 +95,7 @@ class NekoModulePipelinePreflightGateTest {
     @Test
     void pythonSourcePreparesWithoutJsPreflightMisfires() throws Exception {
         ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        registry.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+        BuiltinFrontend.PYTHON.register(registry);
         assertTrue(prepare(registry, "python.py", "# comment\ndef greet():\n    return 7\nFixture.valid()\ngreet()\n").isEmpty());
         assertTrue(prepare(registry, "python.py", "Fixture.missing()\n").stream()
                 .anyMatch(d -> message(d).contains("missing")));
@@ -105,7 +104,7 @@ class NekoModulePipelinePreflightGateTest {
     @Test
     void typescriptSourcePreparesWithoutJsPreflightMisfires() throws Exception {
         ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        registry.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
+        BuiltinFrontend.TYPESCRIPT.register(registry);
         assertTrue(prepare(registry, "typescript.ts", "interface Block { getName(): string }\n"
                 + "const width: number = 3;\nFixture.valid();\n").isEmpty());
         assertTrue(prepare(registry, "typescript.ts", "const width: number = 3;\nFixture.missing();\n")

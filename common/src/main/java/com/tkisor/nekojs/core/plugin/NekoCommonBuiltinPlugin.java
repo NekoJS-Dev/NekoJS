@@ -1,26 +1,24 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
-import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
+import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry;
+import com.tkisor.nekojs.api.facade.IdFacade;
 import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.bindings.static_access.ClientDataJS;
 import com.tkisor.nekojs.bindings.static_access.OnceJS;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.core.api.facade.DefaultIdFacade;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NodeModuleTypeDocs;
 import com.tkisor.nekojs.core.preflight.BuiltinJavaScriptPreflight;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
-import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
-import com.tkisor.nekojs.api.data.Binding;
-import com.tkisor.nekojs.api.facade.IdFacade;
-import com.tkisor.nekojs.core.api.facade.DefaultIdFacade;
 import java.util.List;
-import java.util.Set;
 
 /// Registers platform-independent bindings, compilers, preflights, script properties and type docs.
 /// Platform plugins supply game- and loader-specific registrations. Automatic compiler lookup
@@ -50,17 +48,9 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoin
         if (registrar == null) {
             throw new IllegalArgumentException("ScriptCompilerRegistrar must not be null");
         }
-        registrar.registerFrontend("nekojs:typescript", "1", "typescript", Set.of(".ts"),
-                NekoBuiltinCompilers.TYPESCRIPT, typedFrontend("nekojs:typescript"));
-        registrar.registerFrontend("nekojs:jsx", "1", "jsx", Set.of(".jsx"),
-                NekoBuiltinCompilers.JSX, typedFrontend("nekojs:jsx"));
-        registrar.registerFrontend("nekojs:tsx", "1", "tsx", Set.of(".tsx"),
-                NekoBuiltinCompilers.TSX, typedFrontend("nekojs:tsx"));
-    }
-
-    private static FrontendSemantics typedFrontend(String dialect) {
-        return new FrontendSemantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, dialect),
-                FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING));
+        BuiltinFrontend.TYPESCRIPT.register(registrar);
+        BuiltinFrontend.JSX.register(registrar);
+        BuiltinFrontend.TSX.register(registrar);
     }
 
     @Override

@@ -170,9 +170,13 @@ class ScriptPreflightContractTest {
             assertEquals(new Position(1, 2, 1), reports.get(1).diagnostic().position());
             assertEquals(new Position(1, 2, -1), reports.get(2).authoredPosition().position());
         }
-        // The existing stack-trace lookup deliberately keeps its older nearest-mapping behavior.
-        assertEquals(1, maps.getMappedPosition(request.path().toString(), 1, 2).column);
-        assertNotNull(maps.getMappedPosition(request.path().toString(), 1, 2).path);
+        // Published stack traces and preflight must agree about synthetic spans.
+        var synthetic = maps.getMappedPosition(request.path().toString(), 1, 2);
+        assertNull(synthetic.path);
+        assertEquals(2, synthetic.column);
+        var next = maps.getMappedPosition(request.path().toString(), 1, 3);
+        assertEquals("server_scripts/authored.py", next.path);
+        assertEquals(2, next.column);
     }
 
     private static Diagnostic findingAt(int column) {

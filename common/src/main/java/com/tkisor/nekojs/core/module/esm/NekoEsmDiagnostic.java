@@ -22,7 +22,7 @@ public record NekoEsmDiagnostic(
     }
 
     private String location() {
-        if (file == null || span == null) {
+        if (file == null || line <= 0 || column <= 0) {
             return "";
         }
         return " at " + file + ":" + line + ":" + column;

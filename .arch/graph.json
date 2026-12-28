@@ -1,5 +1,5 @@
 {
-  "step": 265,
+  "step": 267,
   "topology": "star",
   "nodes": [
     {
@@ -301,19 +301,22 @@
           "status": "solid",
           "type": "service",
           "stage": "",
-          "spec": "Extensible IScriptCompiler registry supporting TypeScript type erasure (rejecting decorators), JSX/TSX lowering (classic and automatic nekojs/jsx-runtime), and source-mapped Python subset transpilation alongside native JS.",
+          "spec": "BuiltinFrontend declares native JavaScript, TypeScript, JSX, TSX and Python alongside plugin compilers. The ECMAScript dialects share a parser. Python binds its own syntax tree. Both paths emit JavaScript with v3 source maps. Typed modules support local warnings and explicit schemas.",
           "file_path": [
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/BuiltinFrontend.java",
             "common/src/main/java/com/tkisor/nekojs/core/compiler/ScriptCompilerRegistry.java",
-            "common/src/main/java/com/tkisor/nekojs/core/compiler/NekoTypeScriptCompiler.java",
-            "common/src/main/java/com/tkisor/nekojs/core/compiler/NekoJsxCompiler.java",
-            "common/src/main/java/com/tkisor/nekojs/core/compiler/python/PythonToJsCompiler.java"
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/frontend/CompileOptions.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/EcmaParser.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/JsxParser.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/python/PythonToJsCompiler.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/MappedWriter.java"
           ],
           "last_tag": "",
           "role": "entry",
           "impl": "built",
           "verify": {
             "level": "unit",
-            "date": "2026-12-09"
+            "date": "2026-12-28"
           }
         },
         {

@@ -164,7 +164,7 @@ See [Python scripts](python-scripts_us).
 <a id="wiki-section-25"></a>
 ### A .ts file with type errors still runs
 
-That is expected. NekoJS removes type annotations when running TypeScript and does not check types; VS Code reports type errors. Adding `// @ts-check` at the top of a `.js` file also makes VS Code check its types.
+Type warnings allow the script to run. NekoJS checks a subset of local conflicts by default. Use your editor to check the whole project. To validate JSON at runtime, [create a schema](typescript-and-jsx_us).
 
 <a id="wiki-section-26"></a>
 ## npm and modules

@@ -34,7 +34,9 @@ ServerEvents.recipes(event => {
 
 Run `/nekojs reload` to apply it, just like a `.js` file.
 
-**NekoJS does not check types.** It strips the type annotations and runs the result as plain JavaScript. A script with type errors still runs. To check types, use your editor: run `/nekojs probe`, then open the script folder in VS Code, and it underlines type errors.
+**By default, NekoJS warns about clear local type mismatches at load time.** For example, `const speed: number = "8"` triggers `NEKO-1034`. The script still runs and `speed` remains a string. Checks cover explicit annotations, `satisfies`, simple objects and arrays, calls and return values of local functions, and props of local TSX components in automatic mode. Dynamic values, assertions and unresolved imported types can pass without a warning.
+
+To disable these warnings, set `mode = "off"` under `[typeChecking]` in the [engine configuration](configuration_us). For project-wide checks, run `/nekojs probe` and open the script folder in VS Code.
 
 <a id="wiki-section-3"></a>
 ### Supported syntax
@@ -43,13 +45,13 @@ Run `/nekojs reload` to apply it, just like a `.js` file.
 |---|---|
 | Type annotations, `type`, `interface`, generics, union types | Removed |
 | `as`, `satisfies`, non-null assertions `x!` | Removed |
-| `import type`, `export type`, `import { x, type T }` | Type parts removed, normal imports kept |
+| `import type`, `export type`, `import { x, type T }` | Type parts removed, normal imports kept. Use `export type` for names with no runtime value |
 | `declare`, `declare module`, `declare global` | Removed |
 | Optional parameters `name?: T`, overload signatures, `implements` | Removed |
 | `public`, `private`, `protected`, `readonly`, `abstract`, `override` | Modifier removed, `static` kept |
-| Parameter properties `constructor(public x: number)` | Turned into `this.x = x` |
+| Parameter properties `constructor(public x: number)` | Define fields before other instance fields and assign their values in the constructor. A derived class needs one standalone top-level `super(...)` statement |
 | `enum`, `const enum` | Turned into a plain object |
-| `namespace` | Turned into a plain object |
+| `namespace` | Declarations with the same name share an object. Writes to an exported variable are visible both inside and outside the namespace |
 
 <a id="wiki-section-4"></a>
 ### Unsupported syntax
@@ -65,7 +67,7 @@ Run `/nekojs reload` to apply it, just like a `.js` file.
 const Foo = register(class Foo {})
 ```
 
-Features that need type information at runtime (such as reflection based on types) are not available either. Types do not exist at runtime at all.
+An `as` assertion or ordinary type declaration does not validate data at runtime. The compiler also rejects `import =`, `export =` and `using`.
 
 <a id="wiki-section-5"></a>
 ### Share types between files
@@ -89,6 +91,28 @@ console.info(`Config version ${config.version}`)
 ```
 
 For working with several files, see [Module system](module-system_us).
+
+**To validate JSON data**, import `Schema` directly in the file that defines the type. Export the validator as a normal value. This requires ES modules.
+
+```typescript
+import { Schema } from 'nekojs:types'
+
+interface Machine {
+  id: string
+  speed: number
+  mode?: 'auto' | 'manual'
+}
+
+export const machine = Schema.of<Machine>()
+const result = machine.safeParse({ id: 'mill', speed: '8' })
+if (!result.ok) console.info(result.issues[0].path) // $.speed
+```
+
+On success, `safeParse` returns `{ ok: true, value }` with a copy that preserves extra JSON fields. On failure it returns `{ ok: false, issues }`. The `parse` method returns the copy directly or throws an error with `issues`. Validation never coerces values. You can omit an optional field, but an explicit `undefined` fails.
+
+Supported types include strings, booleans, finite numbers, `null`, literal unions, constant enums, objects, arrays, fixed tuples, `T | null`, and resolvable local generic and recursive structures. Object unions need a required literal field with distinct values in each branch, as in `{kind: "a", x: number} | {kind: "b", y: string}`. A request involving `any`, a function or an unresolved external type fails compilation with `NEKO-1035`. Other files can import `machine` directly.
+
+Each validator supports up to 2,048 descriptor nodes. The combined descriptors in one file can contain up to 4,194,304 UTF-16 code units. When validating the same shape in several places, call `Schema.of<T>()` once and reuse the validator. A validation call processes up to 65,536 values at paths up to 64 levels deep and reports up to 20 issues.
 
 <a id="wiki-section-6"></a>
 ### Java types in code completion
@@ -154,6 +178,8 @@ How the two modes differ:
 | Children | Passed as extra arguments | Placed in `props.children` |
 | `key` prop | Stays in props | Passed separately as the third argument |
 | Customising | Replace the two global functions | Uses the built-in module; cannot be replaced |
+
+Attributes, spreads and `key` are evaluated from left to right before children. Check expressions with side effects when upgrading. With `i` initially `0`, `<label key={i++}>{i++}</label>` in Automatic mode has key `"0"` and child `1`. If the explicit `key` is `undefined`, the built-in runtime uses the `key` supplied by spread props.
 
 <a id="wiki-section-10"></a>
 ## Editor setup

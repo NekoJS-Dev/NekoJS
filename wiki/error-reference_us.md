@@ -66,6 +66,10 @@ Codes such as `CONTROL_DISABLED` and `INDEX_UNAVAILABLE` returned by the AI quer
 | `NEKO-1030` | engine configuration or pipeline selection rejected | Script initialization stops; check the engine config path, extension, requested ID or compatibility detail; also check for overlapping Probe outputs or managed `.old` and `.staging` trees, then restart |
 | `NEKO-1031` | finding from a third-party script preflight check | Reports the provider, phase, scope and rule; ordinary findings do not stop scripts |
 | `NEKO-1032` | engine-selected Probe generation rejected | Check `probe.toml` for invalid paths or overlap between outputs or managed `.old` and `.staging` trees; the run does not write declarations |
+| `NEKO-1033` | script compilation failed | Check the syntax, module mode and supported features at the reported source location |
+| `NEKO-1034` | local type check warning | Compare the TS or TSX value with its declaration. If checking stopped early, run `tsc --noEmit`. This warning allows the script to load |
+| `NEKO-1035` | invalid schema request or descriptor | Import `Schema` directly from `nekojs:types` and choose a data type defined in this file. Check the version and node IDs of handwritten descriptors |
+| `NEKO-1036` | schema validation failed | `parse` rejected the input. Fix the data at the paths in `error.issues` or use `safeParse` to handle failure |
 
 <a id="wiki-section-5"></a>
 ## Log output limit

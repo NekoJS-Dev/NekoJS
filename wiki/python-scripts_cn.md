@@ -46,7 +46,7 @@ from nekojs import Item
 
 这一行只是给编辑器看的。NekoJS 转换代码时会把它直接去掉，运行时的绑定本来就存在。所以不写它脚本也能跑，只是编辑器不认识 `Item` 等普通 Binding。这个编辑器专用导入不会加载事件模块，也不会创建事件组全局。
 
-不要写成 `import nekojs`，也不要用 `as` 起别名（比如 `from nekojs import Item as I`）。NekoJS 只会去掉 `from nekojs import ...` 这种写法。`import nekojs` 会被当成导入一个叫 `nekojs` 的文件而报错；别名会在运行时变成未定义的名字。
+不要写成 `import nekojs`，也不要用 `as` 起别名（比如 `from nekojs import Item as I`）。NekoJS 只会去掉 `from nekojs import ...` 这种写法。`import nekojs` 会被当成导入一个叫 `nekojs` 的文件而报错；对编辑器导入起别名会在编译时直接报错。
 
 还是没有补全时，按顺序检查：
 
@@ -114,7 +114,9 @@ print(total(1, 2, 3))               # 6
 print(describe('gem', color='red')) # gem (red)
 ```
 
-只有声明了 `**kwargs` 的函数才能用关键字传参。上面的 `greet` 没有 `**kwargs`，所以 `greet(name='x')` 会报错。内置的 `print(sep=...)`、`sorted(key=..., reverse=...)`、`min(key=...)`、`max(key=...)` 例外。
+编译器能确定本文件中的函数或方法签名时，可以写 `greet(name='x')`。未知参数名会报错，除非函数用 `**kwargs` 接收额外参数。调用导入的函数、Java 对象或其他未知目标时，请用位置参数。内置函数支持 `print(sep=...)`、`sorted(key=..., reverse=...)`、`min(key=...)` 和 `max(key=...)`。
+
+默认值在执行函数定义时从左到右计算一次。如果默认值是列表，多次调用会共用同一个列表。需要独立列表时，用 `None` 作默认值，并在函数内新建列表。
 
 <a id="wiki-section-7"></a>
 ### 类
@@ -151,7 +153,7 @@ print(c, c.doubled)   # Counter(8) 16
 - 只支持一个父类。
 - `@property` 只读，不能写 setter。
 - 类体里直接写的 `x = 5` 是每个实例各有一份，用 `self.x` 读，不是 Python 那种共享的类属性。
-- 在 `@classmethod` 里创建实例要写类名，比如 `Counter()`。写 `cls()` 会报错。
+- 在 `@classmethod` 里可以用 `cls(...)` 创建实例。通过子类调用时，返回的是子类实例。
 
 <a id="wiki-section-8"></a>
 ### 字符串格式化
@@ -297,8 +299,8 @@ kit = make_kit('starter', ['minecraft:bread'])
 | `match` / `case` | 部分 | 见上文 |
 | `with`、装饰器 | 能 | 装饰器不能带参数 |
 | 切片 `xs[1:3]`、`xs[::-1]`、`xs[-1]` | 能 | |
-| `a, b = b, a`、`a = b = 0`、`+=` 等 | 能 | `a, *rest = xs` 不能用 |
-| 海象运算符 `:=` | 能 | 变量要先赋过值，见“已知问题” |
+| `a, b = b, a`、`a = b = 0`、`+=` 等 | 能 | 每层解包可以有一个星号目标，如 `a, *rest = xs` |
+| 海象运算符 `:=` | 能 | 可以直接引入新变量 |
 | `assert`、`del d[k]`、`del obj.attr` | 能 | `del x`（删除变量）不能用 |
 | 类型注解 `x: int = 5`、`-> str` | 能 | 会被忽略，不做检查 |
 | `import` / `from ... import ...` | 能 | 只能导入脚本目录里的文件 |
@@ -317,9 +319,9 @@ kit = make_kit('starter', ['minecraft:bread'])
 | 类型 | 支持的方法 |
 |---|---|
 | 字符串 | `upper` `lower` `strip` `lstrip` `rstrip` `find` `rfind` `index` `count` `replace` `split` `join` `startswith` `endswith` `ljust` `rjust` `zfill` |
-| 列表 | `append` `insert` `remove` `pop` `sort` `reverse` `copy` |
-| 字典 | `get` `keys` `values` `items` `update` |
-| 集合 | `add` `discard` |
+| 列表 | `append` `extend` `insert` `remove` `pop` `sort` `reverse` `copy` |
+| 字典 | `get` `keys` `values` `items` `update` `pop` `copy` |
+| 集合 | `add` `discard` `remove` `pop` `copy` `update` |
 
 `strip()` 这类方法只支持不带参数的写法。其他没列出的方法会原样调用，对象本身有这个方法就能用。
 
@@ -327,7 +329,11 @@ kit = make_kit('starter', ['minecraft:bread'])
 
 `xs += [2]` 会直接扩展列表。如果之前写过 `seen = xs`，那么 `seen` 也能看到新增的 `2`。想保留原列表时，用 `xs = xs + [2]`。
 
-> **同名方法可能被误判。** NekoJS 会按名称转换部分调用。如果配方事件的 `event.find(...)` 或文本的 `.append(...)` 被当成 Python 内置方法，请用方括号调用，例如 `event['find']({'output': 'minecraft:stone'})`。
+字典合并 `a | b` 会创建新对象，`a |= b` 会原地修改左侧字典，同名键采用右侧值。`list(d)` 和 `iter(d)` 遍历字典的自有键。集合支持 `|`、`&`、`-`、`^` 和相应的原地运算。
+
+列表和普通字典的 `==` 会递归比较内容，`is` 判断对象身份。字符串的长度、索引和切片按 Unicode 码点计算。`i = -1` 时，`'🍊x'[i]` 得到 `'x'`。`round(2.5)` 得到 `2`，正好在中间时向偶数舍入。
+
+`range` 按需生成数值。`map`、`filter`、`enumerate` 和 `zip` 返回迭代器。`any` 和 `all` 短路后仍可继续读取同一迭代器。耗尽时，`next(it)` 抛出 `StopIteration`，`next(it, None)` 返回 `None`。
 
 <a id="wiki-section-16"></a>
 ## 和标准 Python 不一样的地方
@@ -337,16 +343,10 @@ kit = make_kit('starter', ['minecraft:bread'])
 | 写法 | 区别 | 建议 |
 |---|---|---|
 | 字典的键 | 只能是字符串，数字键会变成字符串，不能用元组当键 | 用字符串做键 |
-| `list(d)`、`iter(d)`（`d` 是字典） | 会报错 | 用 `d.keys()` 或 `for k in d:` |
-| `==` 比较列表或字典 | 只判断是不是同一个对象。若 `xs = [1]`，`xs == [1] == tail()` 会跳过 `tail()` | 需要比较内容时逐项检查 |
+| 列表和元组 | 两者都用数组表示，无法可靠区分 | 不要依赖类型区分或元组的不可变性 |
+| 集合成员 | 使用 JavaScript `Set` 的成员判断，容器按引用判断 | 优先使用字符串或数字元素 |
 | 元组 `t` 的 `t += (2,)` | 元组和列表都用数组表示。`+=` 会修改原数组，指向它的其他变量也会看到变化 | 想保留原值时用 `t = t + (2,)` |
-| `xs[i]`，`i` 是负数变量 | 得到 `None`，不会从末尾取 | 写 `xs[len(xs) + i]`；直接写 `xs[-1]` 没问题 |
-| `round(2.5)`、`round(-1.5)` | 得到 `3` 和 `-1`，不是 Python 的 `2` 和 `-2` | 需要精确舍入时自己处理 |
-| 很大的整数 | 超过 2^53 会丢失精度 | 避免依赖大整数运算 |
-| `int('abc')` | 得到 NaN，不会抛 `ValueError` | 先检查字符串内容 |
-| `next(gen)` 取完以后 | 返回 `None`，不抛 `StopIteration` | 用 `for` 遍历 |
-| 集合的 `\|` `&` `-`、字典的 `\|` | 不是集合或字典运算，结果没有意义 | 字典合并用 `{**a, **b}` |
-| `s.update(...)`（`s` 是集合） | 不会往集合里加元素 | 用 `for x in other: s.add(x)` |
+| 大整数 | 整数字面量和 `int` 转换的绝对值上限为 `2^53 - 1`。一般算术仍采用 JavaScript 数值 | 避免依赖任意精度运算 |
 | 函数里给外层变量赋值 | 会新建一个局部变量；也没有 `global` / `nonlocal` | 把要修改的数据放进字典或列表里改 |
 | `print(..., end='')` | `end` 被忽略，每次都换行 | 先拼好字符串再打印 |
 
@@ -365,7 +365,6 @@ kit = make_kit('starter', ['minecraft:bread'])
 | 多个父类 | 改成单继承或组合 |
 | 仅限位置参数 `def f(a, /, b)`、仅限关键字参数 `def f(a, *, b)` | 用普通参数，或改用 `**kwargs` |
 | `str.format` | f-string |
-| `a, *rest = xs` | `a = xs[0]`，`rest = xs[1:]` |
 | 矩阵乘 `@` | 自己写函数 |
 | `b'...'` 字节串、复数、`...` | 不支持 |
 | Python 标准库（`math`、`json`、`re` 等） | 用 JavaScript 自带的 `Math`、`JSON` 或 NekoJS 绑定 |
@@ -384,13 +383,13 @@ Python 写错时，错误信息会写明文件和行列号：
 python transpile failed in server_scripts/foo.py: python parse error at line 12, col 5: ...
 ```
 
-执行 `/nekojs error` 或查看 `logs/nekojs/<类型>.log`。运行时错误能映射回 `.py` 源码时，行列号指向出错语句的开头。例如，`raise` 前有八个空格时会指向第 9 列。同一条语句里的多个表达式可能指向同一位置。
+执行 `/nekojs error` 或查看 `logs/nekojs/<类型>.log`。运行时错误映射到 `.py` 文件时，会优先标出出错的调用或运算符。例如 `print(10 / 0)` 指向第 10 列的 `/`。没有对应源码的辅助代码不会占用其他语句的位置。
 
 <a id="wiki-section-20"></a>
 ## 已知问题
 
-- **`isinstance` 检查内置类型**：同一个文件里，如果既用了 `isinstance(x, str)` 这类内置类型检查（`int`、`float`、`str`、`list`、`dict` 等），又用了 `print`、`str()` 或 `%` 格式化，整个文件会加载失败，报 `Identifier '__nekoPyStr' has already been declared`。检查自己定义的类或异常类型不受影响。在修复之前，把内置类型检查放到单独的文件里。
-- **海象运算符**：`:=` 赋值的变量必须先用普通赋值定义过，否则运行时报“未定义”。先写一行 `n = 0`，再用 `if (n := len(items)) > 3:`。
+- `with` 会按逆序清理成功进入的上下文。`__exit__` 不接收异常三元组，也不能抑制异常。
+- 类体赋值会创建实例字段。需要多个实例共享状态时，请使用模块变量。
 
 <a id="wiki-section-21"></a>
 ## 接下来

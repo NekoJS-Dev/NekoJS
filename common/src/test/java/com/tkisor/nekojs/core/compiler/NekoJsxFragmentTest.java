@@ -12,10 +12,10 @@ class NekoJsxFragmentTest {
 
     @Test
     void lowersEmptyAndNestedClassicFragments() {
-        String empty = NekoJsxCompiler.compileJsx(Path.of("empty.jsx"),
-            "globalThis.result = <></>").code();
-        String nested = NekoJsxCompiler.compileJsx(Path.of("nested.jsx"),
-            "globalThis.result = <><>inner</><span/></>").code();
+        String empty = BuiltinFrontend.JSX.compile(Path.of("empty.jsx"),
+            "globalThis.result = <></>");
+        String nested = BuiltinFrontend.JSX.compile(Path.of("nested.jsx"),
+            "globalThis.result = <><>inner</><span/></>");
         String runtime = "globalThis.__nekoJsxFactory = (type, props, ...children) => ({ type, children });\n"
             + "globalThis.__nekoJsxFragment = (...children) => children;\n";
 
@@ -31,8 +31,8 @@ class NekoJsxFragmentTest {
 
     @Test
     void lowersFragmentInsideExpressionChild() {
-        String out = NekoJsxCompiler.compileJsx(Path.of("expression.jsx"),
-            "globalThis.result = <div>{true && <>value</>}</div>").code();
+        String out = BuiltinFrontend.JSX.compile(Path.of("expression.jsx"),
+            "globalThis.result = <div>{true && <>value</>}</div>");
         String runtime = "globalThis.__nekoJsxFactory = (type, props, ...children) => ({ type, children });\n"
             + "globalThis.__nekoJsxFragment = (...children) => children;\n";
 
@@ -45,7 +45,7 @@ class NekoJsxFragmentTest {
     @Test
     void rejectsElementClosingTagForFragment() {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-            () -> NekoJsxCompiler.compileJsx(Path.of("mismatch.jsx"), "const value = <>x</div>"));
+            () -> BuiltinFrontend.JSX.compileDetailed(Path.of("mismatch.jsx"), "const value = <>x</div>"));
 
         assertTrue(error.getMessage().contains("expected '</>'"), error.getMessage());
     }

@@ -3,12 +3,12 @@ package com.tkisor.nekojs.core.module;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,9 +46,7 @@ class NekoTypeScriptJsxPrepareTest {
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts());
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.TSX_LANGUAGE);
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
@@ -233,16 +231,19 @@ class NekoTypeScriptJsxPrepareTest {
         assertTrue(tsx.code().contains("__nekoJsxFactory('div'"), tsx.code());
         assertUsableMap(tsx, tsxSource);
 
-        // Malformed ESM import syntax that NekoEsmParser rejects must be skipped in CJS-only mode.
-        String esmInvalidTs = "import * from './broken';\nconst v: number = 1;\n";
-        Path esmInvalidFile = write("prepare/cjs-skip-esm.ts", esmInvalidTs);
-        NekoPreparedModule skippedEsm = cjsPipeline.prepare(esmInvalidFile, esmInvalidTs);
-        assertEquals(NekoModuleMode.COMMONJS, skippedEsm.mode());
-        assertNull(skippedEsm.esmAst());
+        String invalid = "import * from './broken';\nconst v: number = 1;\n";
+        Path invalidFile = write("prepare/cjs-invalid.ts", invalid);
+        for (var pipeline : java.util.List.of(cjsPipeline, new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()))) {
+            var error = assertThrows(NekoModuleError.class, () -> pipeline.prepare(invalidFile, invalid));
+            assertEquals(NekoModuleError.Stage.PREPARE, error.stage());
+            assertEquals(1, error.sourceLine());
+        }
 
-        NekoModulePipeline esmPipeline = new NekoModulePipeline(compilers, SandboxConfig.defaultConfig());
-        assertThrows(Exception.class, () -> esmPipeline.prepare(esmInvalidFile, esmInvalidTs),
-                "ESM mode must invoke NekoEsmParser and reject malformed import syntax");
+        // The host must still skip ESM analysis when a third-party frontend supplies arbitrary CJS.
+        compilers.replaceLanguage("typescript", Set.of(".ts"), prefixingCompiler(".ts", ""));
+        var unchecked = cjsPipeline.prepare(invalidFile, invalid);
+        assertEquals(NekoModuleMode.COMMONJS, unchecked.mode());
+        assertNull(unchecked.esmAst());
     }
 
     private static IScriptCompiler prefixingCompiler(String extension, String prefix) {

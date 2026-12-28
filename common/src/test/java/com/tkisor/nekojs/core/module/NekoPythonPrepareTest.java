@@ -3,9 +3,9 @@ package com.tkisor.nekojs.core.module;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
@@ -45,7 +45,7 @@ class NekoPythonPrepareTest {
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts());
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.registerLanguage("python", Set.of(".py"), new PythonToJsCompiler());
+        BuiltinFrontend.PYTHON.register(compilers);
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
@@ -176,7 +176,7 @@ class NekoPythonPrepareTest {
     }
 
     @Test
-    void pythonEmitterErrorCarriesTheAuthoredStatementLine() throws Exception {
+    void pythonLoweringErrorCarriesTheAuthoredStatementLine() throws Exception {
         // `del <name>` cannot unbind in JS, so it is an emit-stage error, not a lexer or parser error.
         Path file = write("py/bad_emit.py", "value = 1\nother = 2\ndel other\n");
 

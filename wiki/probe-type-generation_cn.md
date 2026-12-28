@@ -57,7 +57,7 @@ Probe 会自动维护每个脚本目录下的 `jsconfig.json`，你不需要手�
 
 用 VS Code 打开**某个脚本目录**，例如 `nekojs/server_scripts`，补全最准确。打开整个游戏目录也能用，但不同脚本类型的声明会混在一起。
 
-在 `.js` 文件顶部加 `// @ts-check`，VS Code 会提示类型错误。NekoJS 运行时不做类型检查，这只是编辑器提示。
+在 `.js` 文件顶部加 `// @ts-check`，VS Code 会提示类型错误。这只影响编辑器。游戏内的局部类型提示适用于 `.ts` 和 `.tsx`。
 
 <a id="wiki-section-6"></a>
 ### Python

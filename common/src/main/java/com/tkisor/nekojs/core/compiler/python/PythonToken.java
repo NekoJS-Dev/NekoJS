@@ -1,7 +1,33 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-/// A token and its source position from [PythonLexer].
-public record PythonToken(Type type, String text, int line, int col) {
+import com.tkisor.nekojs.core.compiler.source.SourceText;
+
+import java.util.NavigableMap;
+import java.util.TreeMap;
+
+/// Physical extent is independent of the decoded literal and logical statement boundaries.
+record PythonToken(Type type, String text, int line, int col, int start, int end, ContentMap content) {
+
+    /// Escapes and normalized newlines change how string offsets relate to physical positions.
+    /// Keep only the breakpoints where that relationship changes.
+    public static final class ContentMap {
+        private final SourceText source;
+        private final NavigableMap<Integer, Integer> deltas = new TreeMap<>();
+
+        ContentMap(SourceText source, int origin) {
+            this.source = source;
+            deltas.put(0, origin);
+        }
+
+        void resume(int decoded, int physical) {
+            int delta = physical - decoded;
+            if (deltas.lastEntry().getValue() != delta) deltas.put(decoded, delta);
+        }
+
+        SourceText.Position at(int decoded) {
+            return source.at(decoded + deltas.floorEntry(decoded).getValue());
+        }
+    }
 
     public enum Type {
         NAME,       // Identifiers and keywords; the parser distinguishes them by text.
@@ -21,6 +47,6 @@ public record PythonToken(Type type, String text, int line, int col) {
     /// Tests the literal text of an operator or punctuation token.
     public boolean isOp(String op) { return type == Type.OP && text.equals(op); }
 
-    /** True if this is a NAME token with the given keyword text. */
+    /// True if this is a NAME token with the given keyword text.
     public boolean isKw(String kw) { return type == Type.NAME && text.equals(kw); }
 }

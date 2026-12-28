@@ -27,6 +27,13 @@ outputChecks = ["nekojs:javascript"]
 - **`scriptMemberValidation = false`** skips preflight checks only (config, compiler, and sandbox checks still run).
 - **Restart required**: restart the game or dedicated server after editing `engine.toml`. Invalid pipeline config prevents NekoJS startup (`NEKO-1030`).
 
+## Compiler behavior
+
+- Built-in TS and TSX issue `NEKO-1034` for definite local type mismatches. Warnings do not change values, output or load order. In `engine.toml`, set `mode = "off"` under `[typeChecking]` to disable these warnings. The default is `"warn"`. Dynamic values, imported types and many overloads have no local checks.
+- For JSON data, use `import { Schema } from "nekojs:types"` and `const schema = Schema.of<Config>()` in the TS or TSX file that defines the data type. `schema.safeParse(value)` returns a result with an `ok` flag. `schema.parse(value)` throws on invalid data. Export the schema as a value for other scripts to use. Explicit validation stays active when warnings are off. Type assertions have no runtime effect.
+- In Automatic JSX, attributes, spreads and `key` run in source order before children. A non-undefined explicit key takes precedence over spread keys. Use ES module exports with the automatic runtime.
+- Python lists and tuples both use arrays. Ordinary dictionaries use string keys. List and dictionary equality compares contents, while `is` compares identity. Use positional arguments with JS, Java and imported functions. Local Python functions and methods with known signatures accept named arguments.
+
 ## Select a Probe declaration backend
 
 Optionally pin which Probe backend generates editor declarations for an extension:

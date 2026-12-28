@@ -1,6 +1,6 @@
 package com.tkisor.nekojs.probe;
 
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry.FrontendDescriptor;
+import com.tkisor.nekojs.core.compiler.FrontendDescriptor;
 import com.tkisor.nekojs.core.config.EngineConfigException;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;

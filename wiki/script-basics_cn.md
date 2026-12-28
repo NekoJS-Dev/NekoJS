@@ -36,7 +36,7 @@ NekoJS 根据文件所在的目录决定脚本在什么时机运行、能调用�
 |---|---|
 | `.js` | 标准 JavaScript（新手首选） |
 | `.mjs` / `.cjs` | 显式声明为 ES Module / CommonJS 模块（详见 [模块系统](module-system_cn)） |
-| `.ts` | TypeScript（加载时自动擦除类型标注直接运行，不在游戏内做类型检查） |
+| `.ts` | TypeScript。加载时擦除类型标注，并提示能确定的局部类型冲突。 |
 | `.jsx` / `.tsx` | 带 JSX 语法的脚本，常用于写客户端界面（详见 [TypeScript 与 JSX](typescript-and-jsx_cn)） |
 | `.py` | NekoJS 内置支持的 Python 子集，电脑无需安装 Python（详见 [Python 脚本](python-scripts_cn)） |
 
@@ -131,11 +131,12 @@ ServerEvents.tickPost(event => {
 
 加载前的成员检查可以提示常见的 API 拼写错误。遇到误报时，可在 `nekojs/config/engine.toml` 中设 `scriptMemberValidation = false` 关闭提示。
 
+<a id="wiki-section-12"></a>
 ### 避免阻塞游戏
 
 不要在同步回调里写没有退出条件的循环。顶层 `await` 会等待异步操作完成，务必让 Promise 能够结束。每个 tick 都会运行的代码也要尽量简短。
 
-<a id="wiki-section-12"></a>
+<a id="wiki-section-13"></a>
 ## 6. 下一步看什么
 
 - [脚本属性](script-properties_cn)：`priority`、`modloaded`、`disable`、`after` 的全部用法。

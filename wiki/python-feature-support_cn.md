@@ -19,8 +19,8 @@ NekoJS 会把 Python 代码转成 JavaScript 再运行，只支持 Python 的一
 <a id="wiki-section-2"></a>
 ## 先看结论
 
-- 能用：海象运算符 `:=`、`match` / `case`（部分模式）、类型注解（包括 `int | str`、`list[int]`、`Self` 等写法，都会被忽略）。
-- 不能用：`async` / `await`、仅限位置参数 `/` 和仅限关键字参数 `*`、`except*`、`type` 语句和 `[T]` 泛型语法、t-string、字典合并 `|`。
+- 能用：字典合并 `|`、海象运算符 `:=`、`match` / `case`（部分模式）、类型注解（包括 `int | str`、`list[int]`、`Self` 等写法，都会被忽略）。
+- 不能用：`async` / `await`、仅限位置参数 `/` 和仅限关键字参数 `*`、`except*`、`type` 语句和 `[T]` 泛型语法、t-string。
 - 没有 Python 标准库，所以 `typing`、`asyncio`、`tomllib` 等模块都不能导入。类型注解里可以写 `Self`、`List`，但不要写 `from typing import ...`。
 
 <a id="wiki-section-3"></a>
@@ -28,16 +28,16 @@ NekoJS 会把 Python 代码转成 JavaScript 再运行，只支持 Python 的一
 
 | 特性 | 示例 | 状态 | 说明 |
 |---|---|---|---|
-| 海象运算符 | `if (n := len(xs)) > 3:` | 部分 | 变量要先用普通赋值定义过，见 [Python 脚本](python-scripts_cn) 的“已知问题” |
+| 海象运算符 | `if (n := len(xs)) > 3:` | 能用 | 可以直接定义 `n` |
 | 仅限位置参数 | `def f(a, /, b):` | 不能用 | 报解析错误 |
-| f-string 的 `=` 调试写法 | `f'{x=}'` | 不能用 | 不报错，但只输出值，没有 `x=` 前缀 |
+| f-string 的 `=` 调试写法 | `f'{x=}'` | 不能用 | 编译时会报错。可写成 `f'x={x}'` |
 
 <a id="wiki-section-4"></a>
 ## Python 3.9
 
 | 特性 | 示例 | 状态 | 说明 |
 |---|---|---|---|
-| 字典合并运算符 | `a \| b`、`a \|= b` | 不能用 | 不报错，但结果不对。用 `{**a, **b}` |
+| 字典合并运算符 | `a \| b`、`a \|= b` | 能用 | 使用字符串键，右侧覆盖同名键。`\|=` 原地修改左侧字典 |
 | 内置类型做泛型注解 | `x: list[int] = []` | 能用 | 注解被忽略 |
 | `str.removeprefix` / `removesuffix` | `s.removeprefix('a')` | 不能用 | 运行时报错。可以用切片代替 |
 
@@ -67,7 +67,7 @@ NekoJS 会把 Python 代码转成 JavaScript 再运行，只支持 Python 的一
 |---|---|---|---|
 | `type` 语句 | `type Pair = tuple[int, int]` | 不能用 | 报解析错误 |
 | 泛型参数语法 | `def first[T](xs):` | 不能用 | 报解析错误。去掉 `[T]` 即可 |
-| 更宽松的 f-string | `f"{f"{x}"}"` | 部分 | 表达式里用另一种引号可以（`f"{'a'}"`）；嵌套同种引号、在 `{}` 里写注释不行 |
+| 更宽松的 f-string | `f"{f"{x}"}"` | 部分 | 支持同种引号嵌套和字段内注释。动态格式宽度和调试字段仍会报错 |
 | `@override` | `@override` | 不能用 | 方法上只能用 `@staticmethod`、`@classmethod`、`@property` |
 
 <a id="wiki-section-8"></a>
@@ -96,7 +96,6 @@ NekoJS 会把 Python 代码转成 JavaScript 再运行，只支持 Python 的一
 |---|---|---|
 | `async` / `await`、`async for`、`async with` | 不能用 | 改用事件回调 |
 | `global` / `nonlocal` | 不能用 | 把状态放进字典或列表 |
-| 星号解包赋值 `a, *rest = xs` | 不能用 | `a = xs[0]`，`rest = xs[1:]` |
 | `str.format` | 不能用 | f-string |
 | 多个父类 | 不能用 | 单继承或组合 |
 

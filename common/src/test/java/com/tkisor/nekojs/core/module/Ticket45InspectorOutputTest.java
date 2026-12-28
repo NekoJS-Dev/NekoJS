@@ -9,7 +9,6 @@ import com.tkisor.nekojs.api.ui.InspectorViewport;
 import com.tkisor.nekojs.api.ui.ResourceStatus;
 import com.tkisor.nekojs.api.ui.UiErrorCodes;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -18,6 +17,7 @@ import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
@@ -74,9 +74,7 @@ class Ticket45InspectorOutputTest {
 
     private void boot(SandboxConfig sandboxConfig) throws Exception {
         ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilers.register(NekoBuiltinCompilers.TYPESCRIPT_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.JSX_LANGUAGE);
-        compilers.register(NekoBuiltinCompilers.TSX_LANGUAGE);
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, sandboxConfig),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),

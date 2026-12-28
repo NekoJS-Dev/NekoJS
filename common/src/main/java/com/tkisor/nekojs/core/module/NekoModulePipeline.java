@@ -1,18 +1,18 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Scope;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
 import com.tkisor.nekojs.core.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions.JsxRuntime;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.module.cjs.CjsStaticAnalyzer;
@@ -25,7 +25,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 
 /// Compiles and analyzes CommonJS and ESM modules without executing them.
 /// The runtime's [NekoModulePipelineCache] owns the pipeline. It uses the
@@ -109,6 +108,7 @@ public final class NekoModulePipeline {
             NekoPreparedModule prepared = transforms == null
                     ? prepareModule(file, source, binding)
                     : transforms.prepare(file, source, binding, () -> prepareModule(file, source, binding));
+            findings.addAll(PipelinePreflight.localTypes(prepared));
             findings.addAll(preflight.check(file, type, binding, Stage.OUTPUT, Scope.FULL,
                     prepared.code(), prepared.diagnosticSourceMap(), schema));
             ensureBindingCurrent(file, binding);
@@ -154,12 +154,16 @@ public final class NekoModulePipeline {
     private NekoPreparedModule prepareModule(Path file, String rawSource,
                                              LanguageBinding binding) throws Exception {
         NekoModuleMode requestedMode = binding.identity().requestedMode();
-        NekoScriptLanguage language = binding.language();
+        NekoScriptLanguage language = binding.capture().language();
         String languageId = binding.identity().languageId();
         String sourcePath = NekoModuleError.displayPath(file);
 
-        ScriptCompileResult compiled = Objects.requireNonNull(
-                language.compile(file, rawSource, config.jsxAutomaticRuntime()),
+        var runtime = config.jsxAutomaticRuntime() ? JsxRuntime.AUTOMATIC : JsxRuntime.CLASSIC;
+        boolean modulesAllowed = config.enableEsmAuthoring() && requestedMode != NekoModuleMode.COMMONJS;
+        var options = new CompileOptions(runtime, modulesAllowed, CompileOptions.Purpose.USER_MODULE,
+                config.localTypeChecking());
+        var compilation = language.compile(file, rawSource, options);
+        ScriptCompileResult compiled = Objects.requireNonNull(compilation.artifact(),
                 "Script compiler returned null result for " + sourcePath);
         String code = compiled.code();
         String sourceMap = compiled.sourceMap();
@@ -168,7 +172,7 @@ public final class NekoModulePipeline {
         String diagMap = hasCompilerMap ? sourceMap : (rawSource.equals(code) ? map : null);
 
         NekoPreparedModule prepared;
-        if (!config.enableEsmAuthoring() || requestedMode == NekoModuleMode.COMMONJS) {
+        if (!modulesAllowed) {
             // CJS static analysis must run on compiled output; skip NekoEsmParser completely.
             prepared = NekoPreparedModule.commonJs(languageId, sourcePath, code, map,
                     CjsStaticAnalyzer.analyze(code));
@@ -181,7 +185,7 @@ public final class NekoModulePipeline {
                 prepared = NekoPreparedModule.esm(languageId, sourcePath, code, map, ast);
             }
         }
-        return prepared.withPreparationIdentity(binding.cacheIdentity(), diagMap);
+        return prepared.withPreparationIdentity(binding.cacheIdentity(), diagMap, compilation.findings());
     }
 
     LanguageBinding captureBinding(Path file) {
@@ -190,18 +194,11 @@ public final class NekoModulePipeline {
         var effective = selection.capture(extension, compilers);
         var capture = effective.capture();
         NekoScriptLanguage language = capture.language();
-        if (language == null && capture.compiler() != null) {
-            language = new NekoScriptLanguage("legacy:" + extension.substring(1),
-                    Set.of(extension), capture.compiler());
-        }
-        if (language == null && !ScriptCompilerRegistry.isNativeScriptExtension(extension)) {
+        if (language == null) {
             throw new IllegalArgumentException("No script compiler registered for " + extension + " module: " + file);
         }
-        if (language == null) {
-            language = NekoBuiltinCompilers.JAVASCRIPT_LANGUAGE;
-        }
-        return new LanguageBinding(new NekoModuleIdentity(language.id(), requestedMode), language, capture.revision(),
-                capture.frontend(), memberValidationEnabled() ? effective.checks() : LanguagePipelineSelection.Checks.NONE);
+        return new LanguageBinding(new NekoModuleIdentity(language.id(), requestedMode), capture,
+                memberValidationEnabled() ? effective.checks() : LanguagePipelineSelection.Checks.NONE);
     }
 
     private LanguageBinding captureBindingChecked(Path file) throws NekoModuleError {
@@ -214,7 +211,7 @@ public final class NekoModulePipeline {
     }
 
     void ensureBindingCurrent(Path file, LanguageBinding binding) throws NekoModuleError {
-        if (compilers.revision() != binding.registryRevision()) {
+        if (compilers.revision() != binding.capture().revision()) {
             throw NekoModuleError.prepare(NekoModuleError.displayPath(file), binding.identity().languageId(),
                     binding.identity().requestedMode(), "compiler registry changed during preparation", null);
         }
@@ -229,17 +226,14 @@ public final class NekoModulePipeline {
         return dot < 0 ? "" : fileName.substring(dot).toLowerCase(Locale.ROOT);
     }
 
-    record LanguageBinding(NekoModuleIdentity identity, NekoScriptLanguage language, long registryRevision,
-                           ScriptCompilerRegistry.FrontendDescriptor frontend, LanguagePipelineSelection.Checks checks) {
-        IScriptCompiler compiler() {
-            return language.compiler();
-        }
-
+    record LanguageBinding(NekoModuleIdentity identity, ScriptCompilerRegistry.Capture capture,
+                           LanguagePipelineSelection.Checks checks) {
         String cacheIdentity() {
+            var frontend = capture.frontend();
             var material = new StringBuilder();
             append(material, frontend == null ? "" : frontend.id());
             append(material, frontend == null ? "" : frontend.implementationRevision());
-            append(material, Long.toString(registryRevision));
+            append(material, Long.toString(capture.revision()));
             append(material, identity.requestedMode().name());
             for (var stage : Stage.values()) {
                 append(material, stage.name());
@@ -253,10 +247,6 @@ public final class NekoModulePipeline {
 
         private static void append(StringBuilder target, String text) {
             target.append(text.length()).append(':').append(text);
-        }
-
-        LanguageBinding(NekoModuleIdentity identity, NekoScriptLanguage language, long registryRevision) {
-            this(identity, language, registryRevision, null, LanguagePipelineSelection.Checks.NONE);
         }
     }
 }

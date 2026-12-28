@@ -164,7 +164,7 @@ from nekojs import *
 <a id="wiki-section-25"></a>
 ### .ts 文件写错了类型也能运行
 
-正常。NekoJS 运行 TypeScript 时只是去掉类型标注，不做类型检查。类型错误由 VS Code 提示。在 `.js` 文件顶部加 `// @ts-check` 也能让 VS Code 检查类型。
+类型提示不会阻止脚本运行。NekoJS 默认检查部分局部冲突。完整的工程检查请使用编辑器。需要在运行时校验 JSON 数据时，可以[创建 Schema](typescript-and-jsx_cn)。
 
 <a id="wiki-section-26"></a>
 ## npm 和模块

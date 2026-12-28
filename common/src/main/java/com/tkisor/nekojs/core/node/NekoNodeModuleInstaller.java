@@ -2,7 +2,9 @@ package com.tkisor.nekojs.core.node;
 
 import com.tkisor.nekojs.core.api.ApiModuleNamespace;
 
-import com.tkisor.nekojs.core.compiler.NekoTypeScriptCompiler;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.ErrorTracker;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
@@ -10,7 +12,6 @@ import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.module.NekoScriptModuleLoaderHost;
 import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
-import com.tkisor.nekojs.api.ScriptType;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Source;
 
@@ -73,7 +74,8 @@ public final class NekoNodeModuleInstaller {
             Source prepared = preparationCache.prepareBuiltinSource(resourcePath, () -> {
                 String source = readResource(resourcePath);
                 String js = entry.endsWith(".ts")
-                        ? NekoTypeScriptCompiler.eraseTypescript(Path.of(resourcePath), source)
+                        ? BuiltinFrontend.TYPESCRIPT.compile(Path.of(resourcePath), source,
+                                CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_NODE)).artifact().code()
                         : source;
                 try {
                     return Source.newBuilder("js", js, resourcePath).build();
@@ -103,7 +105,7 @@ public final class NekoNodeModuleInstaller {
         if (modules.isEmpty()) return;
         for (Map.Entry<String, String> entry : modules.entrySet()) {
             String id = entry.getKey();
-            if (ApiModuleNamespace.isReserved(id)) {
+            if (ApiModuleNamespace.isReserved(id) || id.equals("nekojs:types")) {
                 throw new IllegalArgumentException("[NEKO-4057] Plugin Node module uses a reserved API route: " + id);
             }
             String source = entry.getValue();

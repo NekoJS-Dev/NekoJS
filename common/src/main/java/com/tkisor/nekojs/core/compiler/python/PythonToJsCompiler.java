@@ -1,52 +1,30 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
-import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
+import com.tkisor.nekojs.core.compiler.MappedWriter;
+import com.tkisor.nekojs.core.compiler.frontend.Compilation;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.core.compiler.source.SourceText;
 
 import java.nio.file.Path;
 import java.util.List;
 
-/// Transpiles the Python subset registered for `.py` by [PythonTranspilerPlugin].
-/// [#compileDetailed] returns JavaScript and a statement-level [PythonSourceMap].
-/// An [IllegalArgumentException] includes the file path and any position reported
-/// by [PythonLexer], [PythonParser] or [PythonEmitter].
-public final class PythonToJsCompiler implements IScriptCompiler {
+/// Compiles one Python module. Parser and binding state never outlive the call.
+public final class PythonToJsCompiler {
+    private PythonToJsCompiler() {}
 
-    @Override
-    public boolean canCompile(String extension) {
-        if (extension == null) return false;
-        String e = extension.toLowerCase();
-        return e.equals(".py") || e.equals("py");
-    }
-
-    @Override
-    public String compile(Path file, String sourceCode) throws Exception {
-        return compileDetailed(file, sourceCode).code();
-    }
-
-    @Override
-    public ScriptCompileResult compileDetailed(Path file, String sourceCode) throws Exception {
+    public static Compilation compile(Path file, String sourceCode, CompileOptions options) {
+        SourceText source = new SourceText(file, sourceCode, true);
         try {
-            List<PythonToken> tokens = new PythonLexer(sourceCode).tokenize();
-            PythonParser parser = new PythonParser(tokens);
-            PythonNode ast = parser.parseModule();
-            PythonEmitter emitter = new PythonEmitter(parser.srcLines(), parser.srcColumns());
-            String js = emitter.emit((PythonNode.Module) ast);
-            int totalLines = countLines(js);
-            // A basename alone would resolve relative to the generated module, not the original script.
-            String authoredPath = file == null ? "python" : file.normalize().toString().replace('\\', '/');
-            String sourceMap = PythonSourceMap.build(authoredPath, sourceCode, emitter.mappings(), totalLines);
-            return new ScriptCompileResult(js, sourceMap);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("python transpile failed in " + file + ": " + e.getMessage(), e);
+            var origins = new PythonOrigins(source);
+            var parser = new PythonParser(new PythonLexer(source).tokenize(), origins);
+            var bindings = new PythonModuleBindings(parser.parseModule(), origins);
+            var program = new PythonLowerer(bindings).lower(options.modulesAllowed());
+            var writer = new MappedWriter(source);
+            program.print(writer);
+            return new Compilation(writer.finish(), List.of());
+        } catch (IllegalArgumentException failure) {
+            throw new IllegalArgumentException("[NEKO-1033] python transpile failed in " + source.name()
+                    + ": " + failure.getMessage(), failure);
         }
-    }
-
-    private static int countLines(String s) {
-        if (s == null || s.isEmpty()) return 0;
-        int count = 0;
-        for (int i = 0; i < s.length(); i++) if (s.charAt(i) == '\n') count++;
-        return count;
     }
 }

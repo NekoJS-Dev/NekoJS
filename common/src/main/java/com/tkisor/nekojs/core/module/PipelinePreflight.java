@@ -3,19 +3,19 @@ package com.tkisor.nekojs.core.module;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.api.preflight.ScriptPreflight;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Position;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Scope;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
-import com.tkisor.nekojs.core.compiler.NekoBuiltinCompilers;
+import com.tkisor.nekojs.api.preflight.ScriptPreflight;
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.module.esm.NekoEsmSpan;
 import com.tkisor.nekojs.core.preflight.BuiltinJavaScriptPreflight;
-import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner;
 import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner.Report;
+import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner;
 
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -39,11 +39,11 @@ final class PipelinePreflight {
             throws NekoModuleError {
         var checks = stage == Stage.SOURCE ? binding.checks().source() : binding.checks().output();
         if (checks.isEmpty()) return List.of();
-        var frontend = binding.frontend();
+        var frontend = binding.capture().frontend();
         var semantics = frontend == null ? null : frontend.semantics();
         var input = semantics != null
                 ? (stage == Stage.SOURCE ? semantics.source() : semantics.output())
-                : stage == Stage.SOURCE && binding.compiler() == NekoBuiltinCompilers.JAVASCRIPT
+                : stage == Stage.SOURCE && binding.capture().compiler() == BuiltinFrontend.JAVASCRIPT
                         ? FrontendSemantics.JAVASCRIPT_SOURCE : FrontendSemantics.JAVASCRIPT_OUTPUT;
         var request = new ScriptPreflight.Request(file, type,
                 frontend == null ? null : frontend.id(), stage, scope, input,
@@ -60,6 +60,17 @@ final class PipelinePreflight {
         return findings;
     }
 
+    static List<Report> localTypes(NekoPreparedModule prepared) {
+        if (prepared.compilerFindings().isEmpty()) return List.of();
+        return prepared.compilerFindings().stream().map(finding -> {
+            var at = finding.position();
+            var diagnostic = new ScriptPreflight.Diagnostic("NEKO-1034", ScriptPreflight.Severity.WARNING,
+                    "[NEKO-1034] " + finding.message(), new Position(at.line() + 1, at.column() + 1, at.offset()),
+                    finding.kind());
+            return new Report("nekojs:local_types", "1", Stage.SOURCE, Scope.FULL, diagnostic, null);
+        }).toList();
+    }
+
     void publish(Path file, ScriptType type, ScriptBindingSchema.View schema, List<Report> reports) {
         // The batch contains only this operation's findings. Never suppress a later entry recheck.
         Set<Finding> published = new HashSet<>();
@@ -73,7 +84,8 @@ final class PipelinePreflight {
                     position == null ? -1 : position.line(), position == null ? -1 : position.column(),
                     diagnostic.position() == null ? -1 : diagnostic.position().offset());
             if (!published.add(key)) continue;
-            boolean builtin = BuiltinJavaScriptPreflight.ID.equals(report.providerId());
+            boolean builtin = BuiltinJavaScriptPreflight.ID.equals(report.providerId())
+                    || "nekojs:local_types".equals(report.providerId());
             String kind = builtin ? diagnostic.dedupKey()
                     : "preflight " + report.providerId() + " " + report.stage() + " " + diagnostic.code();
             String message = builtin ? diagnostic.message() : "[NEKO-1031] " + diagnostic.severity()

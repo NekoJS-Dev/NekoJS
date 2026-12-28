@@ -33,6 +33,9 @@ conciseScriptErrorLogs = true
 jsxAutomaticRuntime = false
 scriptMemberValidation = true
 
+[typeChecking]
+mode = "warn"
+
 [packSync]
 mode = "off"
 allowUnsigned = false
@@ -51,6 +54,7 @@ enabled = false
 | `conciseScriptErrorLogs` | `true` | 错误日志只显示和脚本源码有关的简短信息。改成 `false` 会输出完整堆栈，适合排查疑难问题。 |
 | `jsxAutomaticRuntime` | `false` | JSX 改用 automatic 方式编译，从内置模块 `nekojs/jsx-runtime` 导入。默认是 classic 方式。见 [TypeScript 与 JSX](typescript-and-jsx_cn)。 |
 | `scriptMemberValidation` | `true` | 执行预检查，但不是完整的类型检查。关闭不会绕过流水线配置校验、编译、授权或沙箱检查。 |
+| `typeChecking.mode` | `"warn"` | 在加载 TS 和 TSX 时提示局部类型冲突。`"off"` 关闭这些提示。显式请求的 `Schema.of<T>()` 仍然生效。 |
 | `packSync.mode` | `"off"` | 默认关闭。两端均设为 `all` 才会加载[服务器脚本包](script-packs_cn)。服务端设为 `hashOnly` 时只发哈希，客户端设为该值时不运行远端脚本 |
 | `packSync.allowUnsigned` | `false` | 默认由服务端跳过未签名包，客户端也会拒收。双方都允许时才可使用未签名包。签名无效的包始终被拒绝 |
 | `mixinjs.enabled` | `false` | 启用 MixinJS。见 [MixinJS](mixinjs_cn)。 |

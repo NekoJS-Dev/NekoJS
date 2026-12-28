@@ -2,11 +2,13 @@ package com.tkisor.nekojs.core.compiler;
 
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -14,10 +16,10 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /// Checks JSX and TSX lowering for the classic and automatic runtimes.
-class NekoJsxCompilerTest {
+class JsxFrontendTest {
 
     private static String compile(String src) {
-        return NekoJsxCompiler.compileJsx(Path.of("test.jsx"), src).code();
+        return BuiltinFrontend.JSX.compile(Path.of("test.jsx"), src);
     }
 
     @Test
@@ -87,8 +89,9 @@ class NekoJsxCompilerTest {
 
     @Test
     void automaticRuntimePassesKeyAsThirdArgument() {
-        String out = NekoJsxCompiler.compileJsx(Path.of("key.jsx"),
-                "const a = <Item key={id}/>;\nconst b = <List key=\"k\">{a}{a}</List>", true).code();
+        String out = BuiltinFrontend.JSX.compile(Path.of("key.jsx"),
+                "const a = <Item key={id}/>;\nconst b = <List key=\"k\">{a}{a}</List>",
+                CompileOptions.AUTOMATIC_JSX).artifact().code();
         assertTrue(out.contains("jsx(Item, null, (id))"), "key 表达式须作为第三实参: " + out);
         assertTrue(out.contains("jsxs(List, {children: [(a), (a)]}, 'k')"), "字符串 key 须解码并作为第三实参: " + out);
         assertFalse(out.contains("key: id"), "key 不得留在 props: " + out);
@@ -96,7 +99,7 @@ class NekoJsxCompilerTest {
 
     @Test
     void automaticRuntimeKeepsKeyInPropsForClassic() {
-        String out = NekoJsxCompiler.compileJsx(Path.of("key-classic.jsx"), "const a = <Item key={id}/>", false).code();
+        String out = BuiltinFrontend.JSX.compile(Path.of("key-classic.jsx"), "const a = <Item key={id}/>");
         assertTrue(out.contains("key: (id)"), "classic runtime 的 key 留在 props: " + out);
     }
 
@@ -115,7 +118,7 @@ class NekoJsxCompilerTest {
     void preservesGenericComponentSyntaxInTsx() {
         // Type erasure must remove the type argument without losing the component reference.
         String src = "const el = <Foo<number>/>";
-        String out = NekoJsxCompiler.compileTsx(Path.of("test.tsx"), src).code();
+        String out = BuiltinFrontend.TSX.compile(Path.of("test.tsx"), src);
         assertTrue(out.contains("Foo"), "组件名 Foo 须保留: " + out);
         assertFalse(out.contains("<number>"), "泛型 <number> 须被 TS 擦除: " + out);
     }
@@ -130,7 +133,7 @@ class NekoJsxCompilerTest {
     @Test
     void tsxGenericComponentWithObjectTypePassesComponentValueToFactory() {
         String source = "const Foo = () => 'component'; const value = <Foo<{x: number}>/>; globalThis.result = value";
-        String out = NekoJsxCompiler.compileTsx(Path.of("generic-component.tsx"), source).code();
+        String out = BuiltinFrontend.TSX.compile(Path.of("generic-component.tsx"), source);
         String runtime = "globalThis.__nekoJsxFactory = (type, props) => typeof type;\n";
 
         try (CompilerExecutionAssertions.Evaluation evaluation =
@@ -147,7 +150,7 @@ class NekoJsxCompilerTest {
             "const id = <T,>(x: T) => x; globalThis.result = id(1)"
         };
         for (String source : sources) {
-            String out = NekoJsxCompiler.compileTsx(Path.of("generic-arrow.tsx"), source).code();
+            String out = BuiltinFrontend.TSX.compile(Path.of("generic-arrow.tsx"), source);
             try (CompilerExecutionAssertions.Evaluation evaluation = CompilerExecutionAssertions.eval(out + "\nglobalThis.result")) {
                 assertEquals(1, evaluation.value().asInt(), "generic arrow must compile as TypeScript, not JSX: " + out);
             }
@@ -202,8 +205,9 @@ class NekoJsxCompilerTest {
 
     @Test
     void automaticRuntimeImportLeavesGeneratedLineZeroUnmappedAndShiftsOriginalMappings() {
-        String automaticMap = NekoJsxCompiler.compileJsx(Path.of("automatic.jsx"), "const el = <div/>", true).sourceMap();
-        String classicMap = NekoJsxCompiler.compileJsx(Path.of("classic.jsx"), "const el = <div/>").sourceMap();
+        String automaticMap = BuiltinFrontend.JSX.compile(Path.of("automatic.jsx"), "const el = <div/>",
+                CompileOptions.AUTOMATIC_JSX).artifact().sourceMap();
+        String classicMap = BuiltinFrontend.JSX.compileDetailed(Path.of("classic.jsx"), "const el = <div/>").sourceMap();
 
         String[] automaticLines = JsonParser.parseString(automaticMap).getAsJsonObject()
             .get("mappings").getAsString().split(";", -1);
@@ -220,12 +224,14 @@ class NekoJsxCompilerTest {
 
     @Test
     void automaticRuntimeImportsOnceForNestedTransformAndNotForNonJsxSource() {
-        String nested = NekoJsxCompiler.compileJsx(
-            Path.of("nested.jsx"), "const el = <div>{<span/>}</div>", true).code();
+        String nested = BuiltinFrontend.JSX.compile(
+                Path.of("nested.jsx"), "const el = <div>{<span/>}</div>",
+                CompileOptions.AUTOMATIC_JSX).artifact().code();
         assertEquals(1, nested.split("from 'nekojs/jsx-runtime'", -1).length - 1,
             "nested JSX lowering must emit only the outer runtime import: " + nested);
 
-        String nonJsx = NekoJsxCompiler.compileJsx(Path.of("plain.jsx"), "const value = 1;", true).code();
+        String nonJsx = BuiltinFrontend.JSX.compile(Path.of("plain.jsx"), "const value = 1;",
+                CompileOptions.AUTOMATIC_JSX).artifact().code();
         assertFalse(nonJsx.contains("nekojs/jsx-runtime"),
             "automatic runtime must not inject an import when no JSX was lowered: " + nonJsx);
     }
@@ -233,7 +239,8 @@ class NekoJsxCompilerTest {
     @Test
     void automaticRuntimeEmitsJsxCallAndImport() {
         String src = "const el = <div class=\"x\">hi</div>";
-        String out = NekoJsxCompiler.compileJsx(Path.of("test.jsx"), src, true).code();
+        String out = BuiltinFrontend.JSX.compile(Path.of("test.jsx"), src,
+                CompileOptions.AUTOMATIC_JSX).artifact().code();
         assertTrue(out.contains("import { jsx"), "自动 runtime 须注入 jsx import: " + out);
         assertTrue(out.contains("from 'nekojs/jsx-runtime'"), "须从 nekojs/jsx-runtime 导入: " + out);
         assertTrue(out.contains("jsx("), "须用 jsx() 调用而非 __nekoJsxFactory: " + out);
@@ -242,7 +249,8 @@ class NekoJsxCompilerTest {
 
     @Test
     void automaticRuntimeFragmentUsesFragmentImport() {
-        String out = NekoJsxCompiler.compileJsx(Path.of("test.jsx"), "const f = <>x</>", true).code();
+        String out = BuiltinFrontend.JSX.compile(Path.of("test.jsx"), "const f = <>x</>",
+                CompileOptions.AUTOMATIC_JSX).artifact().code();
         assertTrue(out.contains("import {"), "须有 import: " + out);
         assertTrue(out.contains("Fragment"), "Fragment 须在 import 中: " + out);
         assertTrue(out.contains("jsx(Fragment,"), "fragment 须把 Fragment 作为 type 传给 jsx: " + out);
@@ -293,7 +301,8 @@ class NekoJsxCompilerTest {
     }
 
     private static void assertAutomaticTree(String source, String expectedJson) {
-        String out = NekoJsxCompiler.compileJsx(Path.of("test.jsx"), source, true).code();
+        String out = BuiltinFrontend.JSX.compile(Path.of("test.jsx"), source,
+                CompileOptions.AUTOMATIC_JSX).artifact().code();
         String runtime = """
             const Fragment = Symbol('Fragment');
             const node = (kind, type, props) => ({
@@ -346,14 +355,14 @@ class NekoJsxCompilerTest {
                   />
                 );
                 """;
-        for (boolean automatic : new boolean[] { false, true }) {
-            ScriptCompileResult compiled = NekoJsxCompiler.compileJsx(Path.of("nested-map.jsx"), source, automatic);
+        for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
+            var compiled = BuiltinFrontend.JSX.compile(Path.of("nested-map.jsx"), source, options).artifact();
             SourceMapRegistry registry = new SourceMapRegistry(Path.of("."));
             registry.register("nested-map.jsx", compiled.sourceMap());
 
             assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "computeKey", 4);
             assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "item.id", 5);
-            if (!automatic) {
+            if (options.jsxRuntime() == CompileOptions.JsxRuntime.CLASSIC) {
                 assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "formatTitle", 9);
                 assertMappedTokenLine(registry, "nested-map.jsx", compiled.code(), "innerValue", 11);
             }
@@ -375,7 +384,8 @@ class NekoJsxCompilerTest {
         source.append("  </ul>\n);\n");
 
         ScriptCompileResult result = assertTimeoutPreemptively(Duration.ofSeconds(5),
-                () -> NekoJsxCompiler.compileJsx(Path.of("large-list.jsx"), source.toString(), true));
+                () -> BuiltinFrontend.JSX.compile(Path.of("large-list.jsx"), source.toString(),
+                        CompileOptions.AUTOMATIC_JSX).artifact());
         assertTrue(result.code().contains("jsxs('ul'"), "large list must lower to jsxs call");
         assertTrue(result.sourceMap() != null && !result.sourceMap().isEmpty(), "source map must be produced");
     }

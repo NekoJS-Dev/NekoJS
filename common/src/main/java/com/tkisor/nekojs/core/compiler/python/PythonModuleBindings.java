@@ -1,141 +1,306 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
+import com.tkisor.nekojs.core.compiler.python.ast.PythonNode.*;
 
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
-/// Static imports occupy a module-wide ESM binding. Local parameters and assignments
-/// shadow that binding only inside their own function.
+import static com.tkisor.nekojs.core.compiler.python.PythonRuntime.BUILTIN_EXCEPTIONS;
+
+/// Resolve each read to a declaration before deciding whether to lower a Python builtin.
+/// The scope of a comprehension excludes its first iterable. Defaults use the defining scope.
 final class PythonModuleBindings {
-    private record Binding(String module, String member, int line) {}
+    static final Set<String> JS_RESERVED_IDENTIFIERS = Set.of(
+            "break", "case", "catch", "class", "const", "continue", "debugger", "default",
+            "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for",
+            "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
+            "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
+            "yield", "let", "static", "implements", "interface", "package", "private", "protected",
+            "public", "await", "async", "arguments", "eval", "undefined", "NaN", "Infinity",
+            "constructor", "prototype", "Object", "Set", "Map", "Array", "Math", "String", "Number",
+            "Boolean", "Symbol", "JSON", "BigInt", "Error", "Reflect", "parseInt", "console", "__kw", "__posCount", "__i");
 
-    private final Map<PythonNode, Integer> lines;
-    private final Map<String, Binding> bindings = new HashMap<>();
-    private final Set<PythonNode.Spec> imports = Collections.newSetFromMap(new IdentityHashMap<>());
-    private final Set<PythonNode.Name> locals = Collections.newSetFromMap(new IdentityHashMap<>());
+    private record Binding(String module, String member, int offset, PythonNode definition) {
+        static Binding local(int offset, PythonNode definition) {
+            return new Binding(null, null, offset, definition);
+        }
+    }
+
+    private static final class Scope {
+        final Scope outer;
+        final Map<String, Binding> locals = new HashMap<>();
+
+        Scope(Scope outer) { this.outer = outer; }
+
+        Binding find(String key) {
+            for (Scope current = this; current != null; current = current.outer) {
+                Binding binding = current.locals.get(key);
+                if (binding != null) return binding;
+            }
+            return null;
+        }
+    }
+
+    private final Scope global = new Scope(null);
+    final PythonNode.Module module;
+    final PythonOrigins origins;
+    private final Map<Binding, FunctionDef> receivers = new IdentityHashMap<>();
+    private final Map<Name, Binding> references = new IdentityHashMap<>();
+    private final Set<Spec> imports = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<String> userNames = new HashSet<>();
+    private final Set<String> boundNames = new LinkedHashSet<>();
+    private final Map<String, String> renames = new HashMap<>();
+    final PythonCalls calls = new PythonCalls(this);
+    private final List<Call> keywordCalls = new java.util.ArrayList<>();
+    private final Set<String> exports = new LinkedHashSet<>();
     private boolean futureAnnotations;
+    private int nesting;
 
-    PythonModuleBindings(PythonNode.Module module, Map<PythonNode, Integer> lines) {
-        this.lines = lines;
+    PythonModuleBindings(PythonNode.Module module, PythonOrigins origins) {
+        this.module = module;
+        this.origins = origins;
         boolean header = true;
         for (PythonNode stmt : module.body()) {
-            int line = lines.getOrDefault(stmt, -1);
-            if (stmt == module.body().getFirst() && stmt instanceof PythonNode.ExprStmt e
-                    && e.expr() instanceof PythonNode.StrLit) continue;
-            if (stmt instanceof PythonNode.ImportFrom from && "__future__".equals(from.module())) {
-                if (!header) throw error(line, "future imports must appear at the beginning of the module");
-                if (from.star()) throw error(line, "future imports require an explicit feature");
-                for (var spec : from.specs()) {
+            int offset = origins.anchor(stmt);
+            if (stmt == module.body().getFirst() && stmt instanceof ExprStmt e && e.expr() instanceof StrLit) continue;
+            if (stmt instanceof ImportFrom from && "__future__".equals(from.module())) {
+                if (!header) throw origins.error(offset, "future imports must appear at the beginning of the module");
+                if (from.star()) throw origins.error(offset, "future imports require an explicit feature");
+                for (Spec spec : from.specs()) {
                     if (!"annotations".equals(spec.name()) || spec.alias() != null) {
-                        throw error(line, "only 'from __future__ import annotations' is supported");
+                        throw origins.error(origins.anchor(spec, offset), "only 'from __future__ import annotations' is supported");
                     }
                 }
                 futureAnnotations = true;
                 continue;
             }
             header = false;
-            if (stmt instanceof PythonNode.Import imp) {
-                for (var spec : imp.specs()) addImport(spec, spec.name(), null, line);
-            } else if (stmt instanceof PythonNode.ImportFrom from) {
-                if ("nekojs".equals(from.module())) continue;
-                if (from.star()) throw error(line, "python 'from X import *' is not supported");
-                for (var spec : from.specs()) addImport(spec, from.module(), spec.name(), line);
+            if (stmt instanceof Import imp) {
+                for (Spec spec : imp.specs()) addImport(spec, spec.name(), null, offset);
+            } else if (stmt instanceof ImportFrom from) {
+                if ("nekojs".equals(from.module())) {
+                    for (Spec spec : from.specs()) {
+                        if (spec.alias() != null) {
+                            throw origins.error(origins.anchor(spec, offset),
+                                    "editor-only nekojs imports cannot create runtime aliases");
+                        }
+                    }
+                    continue;
+                }
+                if (from.star()) throw origins.error(offset, "python 'from X import *' is not supported");
+                for (Spec spec : from.specs()) addImport(spec, from.module(), spec.name(), offset);
             } else {
-                collectWrites(stmt, name -> bind(name, new Binding(null, null, line)));
+                if (stmt instanceof FunctionDef f) exports.add(f.name());
+                if (stmt instanceof ClassDef c) exports.add(c.name());
+                if (stmt instanceof Assign a) a.targets().forEach(target -> targetNames(target, exports::add));
+                collect(stmt, global, offset);
             }
         }
-        resolve(module, Set.of(), -1);
+        resolve(module, global, -1);
+        keywordCalls.forEach(calls::resolve);
+        for (String name : boundNames) {
+            if (name.startsWith("__neko") || JS_RESERVED_IDENTIFIERS.contains(name)
+                    || global.locals.containsKey(name) && BUILTIN_EXCEPTIONS.contains(name)) {
+                String replacement = availableName("__neko$" + name);
+                userNames.add(replacement);
+                renames.put(name, replacement);
+            }
+        }
     }
 
-    boolean emits(PythonNode.Spec spec) {
-        return imports.contains(spec);
-    }
+    Set<String> exports() { return exports; }
+    boolean emits(Spec spec) { return imports.contains(spec); }
+    boolean isBound(Name ref) { return references.containsKey(ref); }
+    String identifier(String name) { return renames.getOrDefault(name, name); }
+    String reference(Name name) { return isBound(name) ? identifier(name.id()) : name.id(); }
 
-    boolean declares(String name) {
-        return bindings.containsKey(name);
-    }
-
-    boolean isBound(PythonNode.Name ref) {
-        return declares(ref.id()) || locals.contains(ref);
+    String availableName(String base) {
+        String name = base;
+        for (int i = 1; userNames.contains(name); i++) name = base + "_" + i;
+        return name;
     }
 
     boolean isNamespace(PythonNode receiver) {
-        if (!(receiver instanceof PythonNode.Name name) || locals.contains(name)) return false;
-        Binding binding = bindings.get(name.id());
+        Binding binding = receiver instanceof Name ref ? references.get(ref) : null;
         return binding != null && binding.module() != null && binding.member() == null;
     }
 
-    private void addImport(PythonNode.Spec spec, String module, String member, int line) {
+    PythonNode definition(Name ref) {
+        Binding binding = references.get(ref);
+        return binding == null ? null : binding.definition();
+    }
+
+    FunctionDef receiver(Name ref) { return receivers.get(references.get(ref)); }
+
+    boolean isConstructor(Name ref) {
+        for (int depth = 0; depth < 32; depth++) {
+            if (!isBound(ref)) return BUILTIN_EXCEPTIONS.contains(ref.id());
+            FunctionDef method = receiver(ref);
+            if (method != null) return method.decorators().contains("classmethod");
+            if (definition(ref) instanceof ClassDef) return true;
+            if (!(definition(ref) instanceof Assign a && a.value() instanceof Name alias)) break;
+            ref = alias;
+        }
+        return false;
+    }
+
+    private void addImport(Spec spec, String module, String member, int offset) {
         String local = spec.alias() != null ? spec.alias() : spec.name().substring(spec.name().lastIndexOf('.') + 1);
-        if (bind(local, new Binding(module, member, line))) imports.add(spec);
+        if (bind(global, local, new Binding(module, member, origins.anchor(spec, offset), null))) imports.add(spec);
     }
 
-    private boolean bind(String local, Binding next) {
-        Binding first = bindings.putIfAbsent(local, next);
+    private boolean bind(Scope scope, String name, Binding next) {
+        userNames.add(name);
+        boundNames.add(name);
+        Binding first = scope.locals.putIfAbsent(name, next);
         if (first == null) return true;
-        if (first.module() == null && next.module() == null) return false;
-        if (next.module() != null && next.module().equals(first.module())
-                && Objects.equals(next.member(), first.member())) return false;
-        throw error(next.line(), "import binding '" + local + "' conflicts with line " + first.line() + "; use an explicit alias");
-    }
-
-    private void resolve(PythonNode node, Set<String> scope, int parentLine) {
-        int line = lines.getOrDefault(node, parentLine);
-        if (node instanceof PythonNode.Name ref) {
-            if (scope.contains(ref.id())) locals.add(ref);
-            if (futureAnnotations && "annotations".equals(ref.id()) && !isBound(ref)) {
-                throw error(line, "future annotations is a compile-only directive, not a value");
-            }
-        } else if (node instanceof PythonNode.FunctionDef f) {
-            resolveFunction(f.params(), f.body(), scope, line);
-        } else if (node instanceof PythonNode.Lambda l) {
-            resolveFunction(l.params(), List.of(l.body()), scope, line);
-        } else {
-            PythonEmitter.forEachChild(node, child -> resolve(child, scope, line));
+        if (first.module() == null && next.module() == null) {
+            if (first.definition() != next.definition()) scope.locals.put(name, Binding.local(first.offset(), null));
+            return false;
         }
+        if (next.module() != null && next.module().equals(first.module()) && Objects.equals(next.member(), first.member())) return false;
+        throw origins.error(next.offset(), "import binding '" + name + "' conflicts with line "
+                + origins.line(first.offset()) + "; use an explicit alias");
     }
 
-    private void resolveFunction(List<PythonNode.Param> params, List<PythonNode> body, Set<String> outer, int line) {
-        Set<String> scope = new HashSet<>(outer);
-        for (var param : params) {
-            if (param.defaultValue() != null) resolve(param.defaultValue(), outer, line);
-            scope.add(param.name());
-        }
-        for (var stmt : body) collectWrites(stmt, scope::add);
-        for (var stmt : body) resolve(stmt, scope, line);
+    private void collect(PythonNode node, Scope scope, int parentOffset) {
+        if (++nesting > 160) throw origins.error(parentOffset, "syntax nesting limit exceeded");
+        try {
+            collectBindings(node, scope, origins.anchor(node, parentOffset));
+        } finally { nesting--; }
     }
 
-    private static void collectWrites(PythonNode node, Consumer<String> bind) {
+    private void collectBindings(PythonNode node, Scope scope, int offset) {
+        Consumer<String> declare = name -> bind(scope, name, Binding.local(offset, node));
         switch (node) {
-            case PythonNode.FunctionDef f -> { bind.accept(f.name()); return; }
-            case PythonNode.ClassDef c -> { bind.accept(c.name()); return; }
-            case PythonNode.Lambda ignored -> { return; }
-            case PythonNode.Assign a -> a.targets().forEach(target -> bindTarget(target, bind));
-            case PythonNode.AugAssign a -> bindTarget(a.target(), bind);
-            case PythonNode.For f -> bindTarget(f.target(), bind);
-            case PythonNode.With w -> w.items().forEach(item -> bindTarget(item.target(), bind));
-            case PythonNode.Walrus w -> bind.accept(w.name());
+            case FunctionDef f -> { declare.accept(f.name()); return; }
+            case ClassDef c -> { declare.accept(c.name()); return; }
+            case Lambda ignored -> { return; }
+            case Assign a -> a.targets().forEach(t -> targetNames(t, declare));
+            case AugAssign a -> targetNames(a.target(), declare);
+            case For f -> targetNames(f.target(), declare);
+            case With w -> w.items().forEach(item -> targetNames(item.target(), declare));
+            case Walrus w -> declare.accept(w.name());
+            case Try t -> t.excepts().forEach(e -> { if (e.name() != null) declare.accept(e.name()); });
+            case Match m -> m.cases().forEach(c -> patternNames(c.pattern(), declare));
             default -> {}
         }
-        PythonEmitter.forEachChild(node, child -> collectWrites(child, bind));
+        PythonWalker.forEachChild(node, child -> collect(child, scope, offset));
     }
 
-    private static void bindTarget(PythonNode target, Consumer<String> bind) {
-        if (target instanceof PythonNode.Name n) bind.accept(n.id());
-        else if (target instanceof PythonNode.TupleLit tuple) tuple.elements().forEach(t -> bindTarget(t, bind));
+    private static void targetNames(PythonNode target, Consumer<String> declare) {
+        if (target instanceof Name n) declare.accept(n.id());
+        else if (target instanceof TupleLit tuple) tuple.elements().forEach(t -> targetNames(t, declare));
+        else if (target instanceof ListLit list) list.elements().forEach(t -> targetNames(t, declare));
+        else if (target instanceof Starred star) targetNames(star.value(), declare);
     }
 
-    private static IllegalArgumentException error(int line, String message) {
-        return line > 0 ? new NekoCompileException(message + " (python source line " + line + ")", line, 1)
-                : new IllegalArgumentException(message);
+    static void patternNames(Pattern pattern, Consumer<String> declare) {
+        switch (pattern) {
+            case CapturePat c -> { if (!c.name().equals("_")) declare.accept(c.name()); }
+            case SequencePat s -> {
+                if (s.starName() != null && !s.starName().equals("_")) declare.accept(s.starName());
+                s.elements().forEach(p -> patternNames(p, declare));
+            }
+            case MappingPat m -> {
+                m.valueNames().stream().filter(name -> !name.equals("_")).forEach(declare);
+                if (m.restName() != null) declare.accept(m.restName());
+            }
+            case ClassPat c -> c.keyword().values().forEach(p -> patternNames(p, declare));
+            case OrPat or -> patternNames(or.alts().getFirst(), declare);
+            case LiteralPat ignored -> {}
+        }
+    }
+
+    private void resolve(PythonNode node, Scope scope, int parentOffset) {
+        if (++nesting > 160) throw origins.error(parentOffset, "syntax nesting limit exceeded");
+        try {
+            resolveReferences(node, scope, origins.anchor(node, parentOffset));
+        } finally { nesting--; }
+    }
+
+    private void resolveReferences(PythonNode node, Scope scope, int offset) {
+        switch (node) {
+            case Name ref -> {
+                userNames.add(ref.id());
+                Binding binding = scope.find(ref.id());
+                if (binding != null) references.put(ref, binding);
+                else if (futureAnnotations && "annotations".equals(ref.id())) {
+                    throw origins.error(offset, "future annotations is a compile-only directive, not a value");
+                }
+            }
+            case FunctionDef f -> {
+                f.decorators().forEach(this::reserveDecorator);
+                function(f.params(), f.body(), scope, offset, null);
+            }
+            case ClassDef c -> {
+                c.decorators().forEach(this::reserveDecorator);
+                if (c.base() != null) resolve(c.base(), scope, offset);
+                for (PythonNode item : c.body()) {
+                    if (item instanceof FunctionDef method) {
+                        calls.method(c, method);
+                        function(method.params(), method.body(), scope, origins.anchor(item, offset),
+                                method.decorators().contains("staticmethod") ? null : method);
+                    } else {
+                        resolve(item, scope, offset);
+                    }
+                }
+            }
+            case Call call -> {
+                if (call.args().stream().anyMatch(arg -> arg instanceof Kwarg || arg instanceof Starred s && s.dictSpread())) {
+                    keywordCalls.add(call);
+                }
+                PythonWalker.forEachChild(node, child -> resolve(child, scope, offset));
+            }
+            case Lambda lambda -> function(lambda.params(), List.of(lambda.body()), scope, offset, null);
+            case ListComp c -> comprehension(c.clauses(), scope, offset, c.element());
+            case SetComp c -> comprehension(c.clauses(), scope, offset, c.element());
+            case GenExp c -> comprehension(c.clauses(), scope, offset, c.element());
+            case DictComp c -> comprehension(c.clauses(), scope, offset, c.key(), c.value());
+            default -> PythonWalker.forEachChild(node, child -> resolve(child, scope, offset));
+        }
+    }
+
+    private void reserveDecorator(String name) {
+        int dot = name.indexOf('.');
+        userNames.add(dot < 0 ? name : name.substring(0, dot));
+    }
+
+    private void function(List<Param> params, List<PythonNode> body, Scope outer, int offset, FunctionDef method) {
+        Scope scope = new Scope(outer);
+        for (Param param : params) {
+            if (param.defaultValue() != null) resolve(param.defaultValue(), outer, offset);
+            if (!bind(scope, param.name(), Binding.local(offset, null))) {
+                throw origins.error(offset, "duplicate parameter '" + param.name() + "'");
+            }
+        }
+        for (var stmt : body) collect(stmt, scope, offset);
+        if (method != null && !params.isEmpty()) receivers.put(scope.find(params.getFirst().name()), method);
+        for (var stmt : body) resolve(stmt, scope, offset);
+    }
+
+    private void comprehension(List<CompClause> clauses, Scope outer, int offset, PythonNode... items) {
+        Scope scope = new Scope(outer);
+        for (CompClause clause : clauses) {
+            if (clause instanceof ForComp loop) {
+                targetNames(loop.target(), name -> bind(scope, name, Binding.local(offset, null)));
+            }
+        }
+        for (CompClause clause : clauses) {
+            if (clause instanceof ForComp loop) {
+                resolve(loop.iter(), clause == clauses.getFirst() ? outer : scope, offset);
+                resolve(loop.target(), scope, offset);
+            } else if (clause instanceof IfComp guard) resolve(guard.cond(), scope, offset);
+        }
+        for (PythonNode item : items) resolve(item, scope, offset);
     }
 }

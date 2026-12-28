@@ -94,9 +94,14 @@ public class NekoModuleError extends IOException {
 
     /** Path resolution failure (wraps the original resolver error; message remains unchanged). */
     public static NekoModuleError resolve(String parentPath, String specifier, IOException cause) {
+        return resolve(parentPath, specifier, -1, -1, cause);
+    }
+
+    /// Static imports carry the authored location of the module specifier.
+    public static NekoModuleError resolve(String parentPath, String specifier, int line, int column, IOException cause) {
         String message = cause == null ? "Cannot resolve module: " + specifier : cause.getMessage();
         return new NekoModuleError(Stage.RESOLVE, OWNER_RESOLUTION_CACHE, parentPath, specifier,
-                message, cause);
+                line, column, message, cause);
     }
 
     /** Cache failure (e.g., source snapshot read); preparation errors from the pipeline pass through, they are not re-marked as CACHE. */
@@ -122,7 +127,8 @@ public class NekoModuleError extends IOException {
         String sourcePath = diagnostic == null || diagnostic.file() == null
                 ? null : displayPath(diagnostic.file());
         String message = diagnostic == null ? rootMessage(cause) : diagnostic.toString();
-        return new NekoModuleError(Stage.LINK, OWNER_RESOLUTION_CACHE, sourcePath, null, message, cause);
+        return new NekoModuleError(Stage.LINK, OWNER_RESOLUTION_CACHE, sourcePath, null,
+                diagnostic == null ? -1 : diagnostic.line(), diagnostic == null ? -1 : diagnostic.column(), message, cause);
     }
 
     public Stage stage() {

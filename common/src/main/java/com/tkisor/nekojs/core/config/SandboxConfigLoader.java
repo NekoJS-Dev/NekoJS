@@ -7,7 +7,7 @@ import com.electronwill.nightconfig.core.io.WritingMode;
 import com.electronwill.nightconfig.toml.TomlFormat;
 import com.electronwill.nightconfig.toml.TomlParser;
 import com.electronwill.nightconfig.toml.TomlWriter;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.config.SandboxConfig.LanguagePipeline;
 import com.tkisor.nekojs.core.config.SandboxConfig.ProbeReference;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
@@ -92,10 +92,14 @@ public final class SandboxConfigLoader {
     }
 
     private static SandboxConfig readConfig(UnmodifiableConfig config, Path path) {
-        for (String section : List.of("packSync", "mixinjs")) {
+        for (String section : List.of("packSync", "mixinjs", "typeChecking")) {
             if (config.contains(section) && !(config.get(section) instanceof UnmodifiableConfig)) {
                 throw new EngineConfigException(path, "Expected a TOML table for " + section);
             }
+        }
+        Object typeMode = config.getOrElse("typeChecking.mode", "warn");
+        if (!"warn".equals(typeMode) && !"off".equals(typeMode)) {
+            throw new EngineConfigException(path, "Expected warn or off for typeChecking.mode");
         }
         return new SandboxConfig(
                 requiredBoolean(config, path, "allowThreads", false),
@@ -109,7 +113,7 @@ public final class SandboxConfigLoader {
                 config.get("packSync.mode") instanceof String mode ? mode : SandboxConfig.PACK_SYNC_OFF,
                 booleanValue(config, "packSync.allowUnsigned", false),
                 booleanValue(config, "mixinjs.enabled", false),
-                readLanguagePipelines(config, path)
+                readLanguagePipelines(config, path), "warn".equals(typeMode)
         );
     }
 
@@ -128,7 +132,7 @@ public final class SandboxConfigLoader {
             String setting = "languagePipelines[\"" + key + "\"]";
             String extension;
             try {
-                extension = ScriptCompilerRegistry.normalizeExtension(key);
+                extension = NekoScriptLanguage.normalizeExtension(key);
             } catch (IllegalArgumentException e) {
                 throw new EngineConfigException(path, "Invalid script extension in " + setting, e);
             }
@@ -236,11 +240,14 @@ public final class SandboxConfigLoader {
                 " Enable for ClientUI. The compiler imports jsx, jsxs and Fragment as needed from the built-in 'nekojs/jsx-runtime' for .jsx/.tsx scripts. It passes Fragment as the element type. When disabled, scripts use the classic global factories.");
 
         changed |= setupConfigEntry(config, "scriptMemberValidation", true,
-                " Enables compile-time validation of global-binding and event-callback member accesses. Reports typos and missing members to the in-game error panel. Disable to skip all AST parsing overhead in production modpacks.");
+                " Enables compile-time validation of global-binding and event-callback member accesses. Reports typos and missing members to the in-game error panel.");
 
         changed |= removeConfigEntry(config, "scriptEvaluationTimeoutSeconds");
         changed |= removeConfigEntry(config, "scriptStatementLimit");
         changed |= removeConfigEntry(config, "scriptRunawayTimeoutSeconds");
+
+        changed |= setupConfigEntry(config, "typeChecking.mode", "warn",
+                " Report definite local TypeScript and TSX annotation conflicts (warn or off). Does not affect explicit schemas.");
 
         changed |= setupConfigEntry(config, "packSync.mode", SandboxConfig.PACK_SYNC_OFF,
                 " Multiplayer script packs. off (default) disables sync. hashOnly sends hashes without activating remote scripts. Set all on both ends to sync client_scripts and assets for eligible packs with clientSync enabled. Clients verify the files and trust this server address and port before activation.");

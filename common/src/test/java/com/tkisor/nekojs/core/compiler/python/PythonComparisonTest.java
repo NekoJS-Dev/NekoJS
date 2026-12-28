@@ -1,6 +1,8 @@
 package com.tkisor.nekojs.core.compiler.python;
 
+import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
+import com.tkisor.nekojs.core.compiler.source.SourceText;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -9,13 +11,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PythonComparisonTest {
     private static PythonNode expression(String source) {
-        var parser = new PythonParser(new PythonLexer(source).tokenize());
-        var module = (PythonNode.Module) parser.parseModule();
+        var text = new SourceText(null, source, true);
+        var parser = new PythonParser(new PythonLexer(text).tokenize(), new PythonOrigins(text));
+        var module = parser.parseModule();
         return ((PythonNode.ExprStmt) module.body().getFirst()).expr();
     }
 
     private static String compile(String source) throws Exception {
-        return new PythonToJsCompiler().compileDetailed(Path.of("compare.py"), source).code();
+        return BuiltinFrontend.PYTHON.compile(Path.of("compare.py"), source);
     }
 
     @Test
@@ -26,8 +29,7 @@ class PythonComparisonTest {
         assertEquals(1, outer.steps().size());
         assertInstanceOf(PythonNode.Compare.class, outer.left());
         String js = compile("(1 < 2) == True");
-        assertTrue(js.contains("((1 < 2) === true)"), js);
-        assertFalse(js.contains("&&"), js);
+        assertTrue(js.stripTrailing().endsWith("__nekoEqual((1 < 2), true);"), js);
     }
 
     @Test
@@ -40,8 +42,8 @@ class PythonComparisonTest {
             assertEquals(position, js.lastIndexOf(call), js);
             previous = position;
         }
-        assertEquals(2, js.split("&&", -1).length - 1, js);
-        assertTrue(js.indexOf("&&") < js.indexOf("later()"), js);
+        assertEquals(2, js.substring(js.indexOf("first()")).split("&&", -1).length - 1, js);
+        assertTrue(js.indexOf("&&", js.indexOf("first()")) < js.indexOf("later()"), js);
         assertTrue(js.lastIndexOf("&&") < js.indexOf("last()"), js);
     }
 
@@ -80,7 +82,8 @@ class PythonComparisonTest {
     @Test
     void suspendingOperandsRemainInAGenerator() throws Exception {
         String js = compile("def g():\n    return 0 < (yield 1) < (yield 2)");
-        assertTrue(js.contains("yield*"), js);
+        assertTrue(js.contains("function* g("), js);
+        assertFalse(js.contains("yield*"), js);
         assertTrue(js.contains("yield 1"), js);
         assertEquals(js.indexOf("yield 1"), js.lastIndexOf("yield 1"), js);
         assertTrue(js.indexOf("&&") < js.indexOf("yield 2"), js);

@@ -241,7 +241,8 @@ public final class NekoModuleResolver {
 
     private boolean isBuiltinSpecifier(String specifier) {
         // Keep reserved engine modules ahead of user packages, matching modules.list.
-        if (ApiModuleNamespace.isReserved(specifier) || specifier.equals("nekojs/jsx-runtime") || specifier.equals("nekojs/jsx-workspace")) {
+        if (ApiModuleNamespace.isReserved(specifier) || specifier.equals("nekojs:types")
+                || specifier.equals("nekojs/jsx-runtime") || specifier.equals("nekojs/jsx-workspace")) {
             return true;
         }
         return specifier.equals("fs")
