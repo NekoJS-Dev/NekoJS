@@ -23,12 +23,16 @@ const source = [
     "common.default",
     "overlay.changed",
 ].join('\n');
+const readFile = name => path.resolve(name) === file ? source : ts.sys.readFile(name);
 const service = ts.createLanguageService({
-    ...ts.sys,
+    useCaseSensitiveFileNames: () => ts.sys.useCaseSensitiveFileNames,
+    fileExists: name => path.resolve(name) === file || ts.sys.fileExists(name),
+    readDirectory: ts.sys.readDirectory,
+    readFile,
     getScriptFileNames: () => [file, path.join(root, 'modules.d.ts'), path.join(root, 'cross-language.d.ts')],
     getScriptVersion: () => '1',
     getScriptSnapshot(name) {
-        const text = path.resolve(name) === file ? source : ts.sys.readFile(name);
+        const text = readFile(name);
         return text === undefined ? undefined : ts.ScriptSnapshot.fromString(text);
     },
     getCompilationSettings: () => ({
