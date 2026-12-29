@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": [
+      "ES2022"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "noEmit": true,
+    "skipLibCheck": false,
+    "types": []
+  },
+  "files": [
+    "module-host.d.ts",
+    "../../../build/probe-ts-modules/modules.d.ts"
+  ],
+  "include": [
+    "../../main/resources/nekojs/node/modules/**/*.ts"
+  ]
+}

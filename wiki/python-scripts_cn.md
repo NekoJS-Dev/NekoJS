@@ -7,7 +7,7 @@
 
 NekoJS 本体内置了 Python 支持。把 `.py` 文件放进脚本目录，它就会和 `.js` 一样被加载。
 
-不需要安装 Python，也不需要 `pip install` 任何东西。NekoJS 会先把 Python 代码转成 JavaScript，再交给 Graal 执行。普通 Binding（例如 `Item`）仍可直接使用。Java 插件/原生事件组只通过模块提供；Python 的导入语法不能直接表示这些模块路径，下文配方示例使用本地 JavaScript 桥接文件。
+不需要安装 Python，也不需要 `pip install` 任何东西。NekoJS 会先把 Python 代码转成 JavaScript，再交给 Graal 执行。普通 Binding（例如 `Item`）仍可直接使用。Java 插件和原生事件组通过模块提供，下文的配方示例使用本地 JavaScript 桥接文件。
 
 要注意，这不是完整的 Python。它只支持一部分语法和内置函数，也没有 Python 标准库。本页会讲清楚哪些能用、哪些不能用。
 
@@ -60,7 +60,7 @@ from nekojs import Item
 <a id="wiki-section-4"></a>
 ## 一个实际的例子
 
-先创建 `nekojs/server_scripts/event_bridge.js`。Python 的点分导入只能查找本地文件，所以需要这个 JavaScript 文件从 `nekojs:event/versioned` 导出事件组。
+先创建 `nekojs/server_scripts/event_bridge.js`。这个 JavaScript 文件从 `nekojs:event/versioned` 导出事件组。
 
 ```javascript
 // nekojs/server_scripts/event_bridge.js
@@ -277,13 +277,23 @@ kit = make_kit('starter', ['minecraft:bread'])
 
 规则：
 
-- 模块名按相对当前文件的路径找：`foo` 就是同目录的 `foo.py`（或 `foo.js`），`lib.kits` 就是 `lib/kits.py`。
+- 本地模块的路径相对当前文件。`foo` 就是同目录的 `foo.py`（或 `foo.js`），`lib.kits` 就是 `lib/kits.py`。
 - `import` 只能写在文件顶层，不能写在函数里。
 - 不支持 `from .foo import x` 这种以点开头的写法，也不支持 `from foo import *`（`from nekojs import *` 除外）。
-- 从别的文件导入的类，不能直接用 `Box(1)` 创建实例。请在那个文件里提供一个创建函数（比如上面的 `make_kit`），再导入这个函数。
+- 如果本地文件中定义的类没有对应的模块声明，请在那个文件里提供创建函数（比如上面的 `make_kit`），再导入这个函数。
 - 没有 Python 标准库。`import math`、`from typing import List` 会被当成导入同目录的文件而报错。数学函数可以直接用 JavaScript 的 `Math`，比如 `Math.floor(x)`。
 
-`Item` 等普通全局 Binding 不需要运行时导入。Java 插件/原生事件组必须从模块导入，可使用上面的本地 JavaScript 桥接。Python 没有直接对应 `nekojs:event/versioned` 或带所有者的插件事件模块的点分导入写法。
+**加载插件注册的模块**　`nekojs.modules` 下的导入会在运行时加载模块。比如，`node:path` 可以这样使用。
+
+```python
+from nekojs.modules.node.path import join
+
+print(join("data", "recipes"))
+```
+
+模组注册的 `example:geometry` 对应 `nekojs.modules.example.geometry`。如果前端识别到 `Point` 是只能构造的类，导入后可直接调用 `Point(3)`。同一导出既能普通调用又能构造时，Python 使用普通调用。执行 `/nekojs probe python` 可以查看这些模块的导出和导入路径。含特殊字符或关键字的路径分段会转义。
+
+`Item` 等普通全局 Binding 不需要运行时导入。Java 插件和原生事件组通过模块导入，可使用上面的本地 JavaScript 桥接。
 
 <a id="wiki-section-14"></a>
 ## 支持情况一览

@@ -54,11 +54,12 @@ record PythonInvocations(PythonExpressions expressions, PythonModuleBindings bin
             JsCode result = builtin(name.id(), args, keywords);
             if (result != null) return result;
         }
-        if (!named && call.func() instanceof Attribute attr) {
+        boolean construct = bindings.isConstructor(call.func());
+        if (!named && !construct && call.func() instanceof Attribute attr) {
             return method(attr, args);
         }
         if (named) bindings.calls.validate(call, this::error);
-        String prefix = call.func() instanceof Name name && bindings.isConstructor(name) ? "new " : "";
+        String prefix = construct ? "new " : "";
         JsCode func = expressions.lower(call.func());
         if (!prefix.isEmpty() && call.func() instanceof Name name && bindings.receiver(name) != null) {
             func = js("(", func, ")");

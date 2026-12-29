@@ -96,7 +96,6 @@ import com.tkisor.nekojs.core.plugin.AdaptersPoint;
 import com.tkisor.nekojs.core.plugin.BindingsPoint;
 import com.tkisor.nekojs.core.plugin.ClientEventsPoint;
 import com.tkisor.nekojs.core.plugin.EventsPoint;
-import com.tkisor.nekojs.core.plugin.NodeTypeDocsPoint;
 import com.tkisor.nekojs.core.plugin.RecipeNamespacesPoint;
 import com.tkisor.nekojs.core.plugin.TypeDocsPoint;
 import com.tkisor.nekojs.core.stage.NekoIdAdapter;
@@ -120,7 +119,7 @@ import static com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry.TypeRe
 
 /** Core built-in {@link NekoJSPlugin} registering standard bindings, events, type adapters, and recipe namespaces. */
 @RegisterNekoJSPlugin(priority = NekoJSPlugin.CORE_PRIORITY)
-public class NekoJSCorePlugin implements NekoJSPlugin, BindingsPoint.Contributor, TypeDocsPoint.Contributor, NodeTypeDocsPoint.Contributor, EventsPoint.Contributor, ClientEventsPoint.Contributor, AdaptersPoint.Contributor, RecipeNamespacesPoint.Contributor {
+public class NekoJSCorePlugin implements NekoJSPlugin, BindingsPoint.Contributor, TypeDocsPoint.Contributor, EventsPoint.Contributor, ClientEventsPoint.Contributor, AdaptersPoint.Contributor, RecipeNamespacesPoint.Contributor {
 
     @Override
     public void registerEvents(EventGroupRegistry registry) {

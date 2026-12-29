@@ -55,7 +55,6 @@ class RecipeEventJSRegisterSchemaTest {
         @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
         @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
         @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
-        @Override public Map<String, String> nodeModules() { return Map.of(); }
         @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
         @Override public void afterRecipes(RecipeLifecycleContext context) {}
         @Override public void fireInit() {}

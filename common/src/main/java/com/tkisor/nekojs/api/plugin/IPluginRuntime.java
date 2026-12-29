@@ -9,6 +9,7 @@ import com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.event.EventGroup;
+import com.tkisor.nekojs.api.module.ModuleContract;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
 import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
 import com.tkisor.nekojs.api.ScriptType;
@@ -64,8 +65,10 @@ public interface IPluginRuntime {
         return List.of();
     }
 
-    /** JS modules registered by the plugin: moduleId to CommonJS source. */
-    Map<String, String> nodeModules();
+    /// Public script modules, resolved once during plugin bootstrap.
+    default List<ModuleContract> scriptModules() {
+        return List.of();
+    }
 
     Map<String, RecipeNamespaceEntry> recipeNamespaces();
 

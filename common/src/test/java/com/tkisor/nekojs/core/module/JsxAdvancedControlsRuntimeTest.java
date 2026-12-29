@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -12,6 +11,8 @@ import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
+import com.tkisor.nekojs.core.plugin.ScriptModulesPoint;
+import com.tkisor.nekojs.probe.backend.typescript.TypeScriptModuleDeclarations;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
@@ -21,13 +22,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Exercises the real compiler, module loader and UI runtime with only the platform host replaced. */
@@ -54,9 +53,8 @@ class JsxAdvancedControlsRuntimeTest {
         IOAccess io = IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
                 new SandboxPolicy(config, paths), paths, cache)).build();
         context = Context.newBuilder("js").allowAllAccess(true).allowIO(io).build();
-        runtime = NekoNodeModuleInstaller.install(context, ScriptType.TEST,
-                new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(), new ScriptFilePolicy(compilers)),
-                paths, new DefaultErrorTracker(paths, config), config, cache);
+        runtime = NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
+                new DefaultErrorTracker(paths, config), config, cache);
         loader = context.getBindings("js").getMember("__nekoScriptModuleLoaderHost").asHostObject();
     }
 
@@ -298,23 +296,21 @@ class JsxAdvancedControlsRuntimeTest {
     }
 
     @Test
-    void canonicalAdvancedExportsHaveConcreteImmutableCallableContracts() throws Exception {
-        try (var stream = getClass().getResourceAsStream("/nekojs/node/types/jsx-runtime.d.ts")) {
-            assertNotNull(stream);
-            String declarations = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            for (String component : new String[]{"Tabs", "Dialog"}) {
-                assertTrue(declarations.contains("export const " + component + ": NekoUi" + component), declarations);
-                assertTrue(declarations.contains("(props: NekoUi" + component + "Props) => NekoVNode"), declarations);
-                assertFalse(declarations.contains("export const " + component + ": Function"), declarations);
-            }
-            assertTrue(declarations.contains("export const validateForm: NekoUiValidateForm"), declarations);
-            assertTrue(declarations.contains("export const Validators: NekoUiValidators"), declarations);
-            assertTrue(declarations.contains("readonly errors: Readonly<Record<string, readonly string[]>>"), declarations);
-            assertTrue(declarations.contains("render: () => NekoUiRenderable"), declarations);
-            assertTrue(declarations.contains("onOpenChange: (open: boolean) => void"), declarations);
-            assertTrue(declarations.contains("dialog: NekoUiPrimitivePropsByType['dialog']"), declarations);
-            assertTrue(declarations.contains("item: NekoUiPrimitivePropsByType['item']"), declarations);
+    void canonicalAdvancedExportsHaveConcreteImmutableCallableContracts() {
+        String declarations = TypeScriptModuleDeclarations.render(ScriptModulesPoint.bundled().contracts());
+        for (String component : new String[]{"Tabs", "Dialog"}) {
+            assertTrue(declarations.contains("export const " + component + ": NekoJsxRuntime[\"" + component + "\"]"), declarations);
+            assertTrue(declarations.contains(component + ": NekoUi" + component), declarations);
+            assertTrue(declarations.contains("(props: NekoUi" + component + "Props) => NekoVNode"), declarations);
+            assertFalse(declarations.contains("export const " + component + ": Function"), declarations);
         }
+        assertTrue(declarations.contains("validateForm: NekoUiValidateForm"), declarations);
+        assertTrue(declarations.contains("Validators: NekoUiValidators"), declarations);
+        assertTrue(declarations.contains("readonly errors: Readonly<Record<string, readonly string[]>>"), declarations);
+        assertTrue(declarations.contains("render: () => NekoUiRenderable"), declarations);
+        assertTrue(declarations.contains("onOpenChange: (open: boolean) => void"), declarations);
+        assertTrue(declarations.contains("dialog: NekoUiPrimitivePropsByType['dialog']"), declarations);
+        assertTrue(declarations.contains("item: NekoUiPrimitivePropsByType['item']"), declarations);
     }
 
     private Value run(String source) throws Exception {

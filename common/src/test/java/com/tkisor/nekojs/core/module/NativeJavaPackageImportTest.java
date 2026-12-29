@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -44,9 +43,8 @@ class NativeJavaPackageImportTest {
             IOAccess io = IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
                     new SandboxPolicy(config, paths), paths, cache)).build();
             try (Context context = Context.newBuilder("js").allowAllAccess(true).allowIO(io).build();
-                 var runtime = NekoNodeModuleInstaller.install(context, ScriptType.SERVER,
-                         new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(), new ScriptFilePolicy(compilers)),
-                         paths, new DefaultErrorTracker(paths, config), config, cache)) {
+                 var runtime = NekoNodeModuleInstaller.install(context, ScriptType.SERVER, paths,
+                         new DefaultErrorTracker(paths, config), config, cache)) {
                 Value exports = assertInstanceOf(Value.class, runtime.moduleLoaderHost().loadEntry("server_scripts/java-import.mjs"));
                 assertEquals(42, exports.getMember("answer").asInt());
             }

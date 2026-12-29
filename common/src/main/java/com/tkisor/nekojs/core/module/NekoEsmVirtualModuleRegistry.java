@@ -272,7 +272,7 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
     private static boolean isSharedVirtualModule(String moduleId) {
         return moduleId.startsWith("java:") || moduleId.startsWith("java.")
                 || moduleId.startsWith("java/") || moduleId.startsWith("node:")
-                || ApiModuleNamespace.isReserved(moduleId);
+                || moduleId.startsWith("script-module:") || ApiModuleNamespace.isReserved(moduleId);
     }
 
     private static String stableKey(String moduleId) {

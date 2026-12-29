@@ -30,10 +30,9 @@ final class BuiltinUiModules implements FileSystem {
     private final Map<Path, byte[]> sources;
 
     BuiltinUiModules(String runtime, String dashboard) {
-        // The canonical runtime registers Node exports. Keep that registration local to its ESM adapter.
-        String module = "let registered;\n(function(globalThis){\n" + runtime
-                + "\n})({__nekoNodeDefine:(ids,exports)=>{registered=exports}});\n"
-                + "export const {UI,jsx,jsxs,Fragment}=registered;\n";
+        // The isolated dashboard only exposes the registered CommonJS runtime's public JSX API.
+        String module = "const module = { exports: {} };\n(function(module, exports) {\n" + runtime
+                + "\n})(module, module.exports);\nexport const {UI, jsx, jsxs, Fragment} = module.exports;\n";
         sources = Map.of(RUNTIME, module.getBytes(StandardCharsets.UTF_8),
                 DASHBOARD, dashboard.getBytes(StandardCharsets.UTF_8));
     }

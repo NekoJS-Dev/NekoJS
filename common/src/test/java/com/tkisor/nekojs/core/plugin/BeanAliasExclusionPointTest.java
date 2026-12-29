@@ -21,19 +21,19 @@ class BeanAliasExclusionPointTest {
     }
 
     @Test
-    void commonAndNodeRulesReachEverySnapshotAndFreezeWithTheirBuckets() {
+    void independentRulesReachEverySnapshotAndFreezeWithTheirBuckets() {
         var commonRule = new BeanAliasExclusionCatalogEntry(String.class, "isEmpty", "empty");
-        var nodeRule = new BeanAliasExclusionCatalogEntry(File.class, "getPath", "path");
+        var additionalRule = new BeanAliasExclusionCatalogEntry(File.class, "getPath", "path");
         var common = new CommonContributor(commonRule);
-        NodeTypeDocsPoint.Contributor node = new NodeTypeDocsPoint.Contributor() {
+        TypeDocsPoint.Contributor additional = new TypeDocsPoint.Contributor() {
             @Override
-            public void registerNodeTypeDocs(TypeDocsRegister registry) {
+            public void registerTypeDocs(TypeDocsRegister registry) {
                 registry.registerBeanAliasExclusion(commonRule);
-                registry.registerBeanAliasExclusion(nodeRule);
+                registry.registerBeanAliasExclusion(additionalRule);
             }
         };
-        var runtime = NekoPluginBootstrap.bootstrap(List.of(common, node), new ScriptPropertyRegistry.Impl());
-        var expected = List.of(commonRule, nodeRule);
+        var runtime = NekoPluginBootstrap.bootstrap(List.of(common, additional), new ScriptPropertyRegistry.Impl());
+        var expected = List.of(commonRule, additionalRule);
         assertEquals(expected, runtime.beanAliasExclusions());
         assertEquals(expected, NekoScriptCatalog.snapshot(runtime).beanAliasExclusions());
         for (ScriptType type : ScriptType.values()) {

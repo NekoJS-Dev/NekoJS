@@ -132,7 +132,7 @@ class NativeInputFrameRegressionTest {
             fixture.installWorkspace(240, 200);
             fixture.context.eval("js", """
                     globalThis.text = UI.createSignal('Draft');
-                    globalThis.workspace = __nekoNodeBuiltins['nekojs/jsx-workspace'].createWorkspace(host,
+                    globalThis.workspace = __nekoScriptModules['nekojs/jsx-workspace'].createWorkspace(host,
                       {id: 'native-titlebar-actions', viewport: {width: 240, height: 200}});
                     if (workspace.add('notes', () => UI.element('column', {width: 'fill', padding: 6,
                       children: UI.element('input', {id: 'notes-text', width: 'fill', height: 20,
@@ -253,7 +253,7 @@ class NativeInputFrameRegressionTest {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture()) {
             fixture.installWorkspace(240, 200);
             fixture.context.eval("js", """
-                    globalThis.workspace = __nekoNodeBuiltins['nekojs/jsx-workspace'].createWorkspace(host,
+                    globalThis.workspace = __nekoScriptModules['nekojs/jsx-workspace'].createWorkspace(host,
                       {id: 'drag-frame', viewport: {width: 240, height: 200}});
                     if (workspace.add('notes', () => UI.element('scroll', {width: 'fill', height: 'fill',
                       children: UI.element('column', {width: 'fill', padding: 6, gap: 6, children: [

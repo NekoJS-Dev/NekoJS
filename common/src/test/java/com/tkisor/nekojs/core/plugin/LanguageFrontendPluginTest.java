@@ -5,6 +5,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
+import com.tkisor.nekojs.api.module.ModuleType;
 import com.tkisor.nekojs.core.NekoJSBasePluginManager;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.EngineConfigException;
@@ -21,6 +22,8 @@ import com.tkisor.nekojs.core.module.NekoPreparedModule;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.preflight.ScriptPreflightCatalog;
+import com.tkisor.nekojs.probe.backend.python.PythonModuleDeclarations;
+import com.tkisor.nekojs.probe.backend.typescript.TypeScriptModuleDeclarations;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
@@ -67,6 +70,7 @@ class LanguageFrontendPluginTest {
                         ? List.of(addon, new NekoCommonBuiltinPlugin(), new PythonTranspilerPlugin())
                         : List.of(new NekoCommonBuiltinPlugin(), new PythonTranspilerPlugin(), addon);
                 var runtime = NekoPluginBootstrap.bootstrap(plugins, new ScriptPropertyRegistry.Impl());
+                verifyContributedModule(runtime, loader);
                 var compilers = runtime.scriptCompilers();
                 var checks = runtime.extensionProduct(ScriptPreflightsPoint.ID, ScriptPreflightCatalog.class);
                 var defaults = LanguagePipelineSelection.resolve(configPath, SandboxConfig.defaultConfig(), compilers, checks);
@@ -138,5 +142,23 @@ class LanguageFrontendPluginTest {
                 assertTrue(rejected.getMessage().contains("[exampleaddon:jsx, nekojs:jsx]"));
             }
         }
+    }
+    private static void verifyContributedModule(NekoPluginRuntime runtime, ClassLoader loader) {
+        var catalog = runtime.moduleCatalog();
+        var binding = catalog.module("exampleaddon:tags");
+        assertSame(loader, binding.capture().compiler().getClass().getClassLoader());
+        assertSame(binding, catalog.module("exampleaddon-tags"));
+        var contract = catalog.index().resolve("exampleaddon-tags").orElseThrow();
+        assertTrue(runtime.scriptModules().contains(contract));
+        assertEquals("exampleaddon:jsx", contract.frontend());
+        assertEquals("exampleaddon/tags.jsx", contract.filename());
+        assertEquals(ModuleType.Primitive.STRING, catalog.index().find(contract.id(), "badge").orElseThrow());
+        var options = CompileOptions.builtin(CompileOptions.Purpose.SCRIPT_MODULE).withModules(catalog.index());
+        assertEquals("export const badge = 'badge';", binding.compile(options));
+        var declarations = TypeScriptModuleDeclarations.render(List.of(contract));
+        assertTrue(declarations.contains("badge: string"), declarations);
+        assertTrue(declarations.contains("exampleaddon-tags"), declarations);
+        var stubs = PythonModuleDeclarations.render(List.of(contract));
+        assertTrue(stubs.get("nekojs/modules/exampleaddon/tags/__init__.pyi").contains("badge: str"));
     }
 }

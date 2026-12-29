@@ -55,17 +55,13 @@ public final class NekoEsmParser {
                 } else if ("catch".equals(word)) {
                     recordCatchBinding(end);
                 }
-                if (topLevel() && "import".equals(word)) {
-                    int next = nextNonWhitespace(end);
-                    if (next < length && code.charAt(next) == '(') {
-                        addDynamicImportExpression(i, end);
-                    } else if (next < length && code.charAt(next) == '.') {
-                        int metaEnd = maybeReadImportMeta(i, next + 1);
-                        if (metaEnd > i) {
-                            i = metaEnd;
-                            continue;
-                        }
-                    } else {
+                if ("import".equals(word)) {
+                    int expressionEnd = readImportExpression(i, end);
+                    if (expressionEnd >= 0) {
+                        i = expressionEnd;
+                        continue;
+                    }
+                    if (topLevel()) {
                         i = readModuleStatement(i);
                         continue;
                     }
@@ -78,17 +74,6 @@ public final class NekoEsmParser {
                     continue;
                 } else if (topLevel() && "await".equals(word)) {
                     topLevelAwait = true;
-                } else if ("import".equals(word)) {
-                    int next = nextNonWhitespace(end);
-                    if (next < length && code.charAt(next) == '(') {
-                        addDynamicImportExpression(i, end);
-                    } else if (next < length && code.charAt(next) == '.') {
-                        int metaEnd = maybeReadImportMeta(i, next + 1);
-                        if (metaEnd > i) {
-                            i = metaEnd;
-                            continue;
-                        }
-                    }
                 }
                 if (!"export".equals(word)) {
                     recordLocalDeclaration(i, word);
@@ -861,7 +846,7 @@ public final class NekoEsmParser {
 
     private void addStatement(int start, int end) {
         module = true;
-        markTopLevelAwaitInStatement(start, end);
+        recordStatementExpressions(start, end);
         String raw = code.substring(start, end);
         String trimmed = raw.trim();
         NekoEsmSpan span = new NekoEsmSpan(start, end);
@@ -878,7 +863,7 @@ public final class NekoEsmParser {
         throw error("Unsupported ESM statement: " + oneLine(trimmed));
     }
 
-    private void markTopLevelAwaitInStatement(int start, int end) {
+    private void recordStatementExpressions(int start, int end) {
         int i = start;
         int localBrace = 0;
         int localParen = 0;
@@ -892,9 +877,12 @@ public final class NekoEsmParser {
             }
             if (isIdentifierStart(c)) {
                 int wordEnd = readIdentifierEnd(i + 1);
-                if (localBrace == 0 && localParen == 0 && localBracket == 0 && "await".equals(code.substring(i, wordEnd))) {
+                String word = code.substring(i, wordEnd);
+                if (localBrace == 0 && localParen == 0 && localBracket == 0 && "await".equals(word)) {
                     topLevelAwait = true;
-                    return;
+                } else if (i != start && "import".equals(word)) {
+                    // The main pass skips entire export declarations, including nested functions.
+                    wordEnd = Math.max(wordEnd, readImportExpression(i, wordEnd));
                 }
                 i = wordEnd;
                 continue;
@@ -1017,7 +1005,7 @@ public final class NekoEsmParser {
         }
         if (cursor.consumeText("*")) {
             if (cursor.consumeIdentifier("as")) {
-                String namespaceName = cursor.expectIdentifierName("Expected namespace re-export binding");
+                String namespaceName = cursor.expectExportName("Expected namespace re-export binding");
                 cursor.expectIdentifier("from");
                 Specifier specifier = cursor.expectSpecifier();
                 cursor.skipOptionalSemicolon();
@@ -1090,10 +1078,14 @@ public final class NekoEsmParser {
         cursor.expectText("{");
         List<NekoEsmBinding> bindings = new ArrayList<>();
         while (!cursor.consumeText("}")) {
-            String imported = cursor.expectIdentifierName("Expected named ESM binding");
+            boolean quoted = cursor.peekKind(NekoEsmTokenKind.STRING);
+            String imported = cursor.expectExportName("Expected named ESM binding");
             String local = imported;
             if (cursor.consumeIdentifier("as")) {
-                local = cursor.expectIdentifierName("Expected named ESM binding alias");
+                local = importBindings ? cursor.expectIdentifierName("Expected named ESM binding alias")
+                        : cursor.expectExportName("Expected named ESM binding alias");
+            } else if (quoted && importBindings) {
+                throw error("A quoted import name requires a local alias");
             }
             bindings.add(new NekoEsmBinding(imported, local));
             if (cursor.consumeText(",")) {
@@ -1181,14 +1173,28 @@ public final class NekoEsmParser {
         return expression;
     }
 
-    private void addDynamicImportExpression(int importStart, int importEnd) {
-        int openParen = nextNonWhitespace(importEnd);
-        int specifierStart = nextNonWhitespace(openParen + 1);
+    private int readImportExpression(int start, int end) {
+        int next = nextNonTrivia(end);
+        if (next < length && code.charAt(next) == '(') {
+            // Objects and classes can declare methods named import.
+            int close = matchingCloseParen(next);
+            if (close >= 0 && peek(nextNonTrivia(close + 1)) == '{') return end;
+            addDynamicImportExpression(start, end, next);
+            return end;
+        }
+        if (next < length && code.charAt(next) == '.') {
+            return Math.max(end, maybeReadImportMeta(start, next + 1));
+        }
+        return -1;
+    }
+
+    private void addDynamicImportExpression(int importStart, int importEnd, int openParen) {
+        int specifierStart = nextNonTrivia(openParen + 1);
         if (specifierStart < length) {
             char quote = code.charAt(specifierStart);
             if (quote == '\'' || quote == '"') {
                 int literalEnd = skipString(specifierStart, quote);
-                int closeParen = nextNonWhitespace(literalEnd);
+                int closeParen = nextNonTrivia(literalEnd);
                 if (closeParen < length && code.charAt(closeParen) == ')') {
                     String specifier = code.substring(specifierStart + 1, Math.max(specifierStart + 1, literalEnd - 1));
                     runtimeExpressions.add(new NekoEsmRuntimeExpression(
@@ -1419,6 +1425,10 @@ public final class NekoEsmParser {
             if (!consumeIdentifier(text)) {
                 throw error("Expected '" + text + "' in ESM statement");
             }
+        }
+
+        private String expectExportName(String message) {
+            return peekKind(NekoEsmTokenKind.STRING) ? consume().value() : expectIdentifierName(message);
         }
 
         private String expectIdentifierName(String message) {

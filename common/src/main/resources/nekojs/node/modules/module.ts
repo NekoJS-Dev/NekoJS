@@ -1,30 +1,33 @@
-;(function () {
-  const modulesTable = globalThis.__nekoNodeInternal.modules
+export interface NekoModuleApi {
+  createRequire(metaUrl: string): NekoRequire
+  readonly builtinModules: string[]
+  isBuiltin(id: unknown): boolean
+}
 
-  interface NekoRequire {
-    (id: string): unknown
-    resolve(id: string): string
-  }
+const modulesTable = globalThis.__nekoScriptModules
 
-  function createRequire(metaUrl: string): NekoRequire {
-    return globalThis.__nekoScriptLoader.createRequire(metaUrl)
-  }
+export interface NekoRequire {
+  (id: string): unknown
+  resolve(id: string): string
+}
 
-  function builtinModuleNames(): string[] {
-    return Object.keys(modulesTable).filter((id) => !id.startsWith('node:'))
-  }
+function createRequire(metaUrl: string): NekoRequire {
+  return globalThis.__nekoScriptLoader.createRequire(metaUrl)
+}
 
-  function isBuiltin(id: unknown): boolean {
-    const name = String(id)
-    const bare = name.startsWith('node:') ? name.slice(5) : name
-    return Object.prototype.hasOwnProperty.call(modulesTable, bare)
-  }
+function builtinModuleNames(): string[] {
+  return Object.keys(modulesTable).filter(id => !id.startsWith('node:') ||
+    !Object.hasOwn(modulesTable, id.slice(5)) || modulesTable[id.slice(5)] !== modulesTable[id])
+}
 
-  const moduleApi = {
-    createRequire,
-    get builtinModules(): string[] { return builtinModuleNames() },
-    isBuiltin
-  }
+function isBuiltin(id: unknown): boolean {
+  return Object.hasOwn(modulesTable, String(id))
+}
 
-  globalThis.__nekoNodeDefine(['module', 'node:module'], moduleApi)
-})()
+const moduleApi: NekoModuleApi = {
+  createRequire,
+  get builtinModules(): string[] { return builtinModuleNames() },
+  isBuiltin
+}
+
+module.exports = moduleApi

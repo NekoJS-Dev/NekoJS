@@ -40,9 +40,9 @@ class NekoModuleResolverTest {
         Files.createDirectories(shadow.getParent());
         Files.writeString(shadow, "export const createWorkspace = () => null;");
 
-        assertEquals(NekoModuleKind.BUILTIN,
+        assertEquals(NekoModuleKind.REGISTERED,
                 resolver.resolve("nekojs/client_scripts/main.tsx", "nekojs/jsx-workspace").kind());
-        assertEquals(NekoModuleKind.BUILTIN,
+        assertEquals(NekoModuleKind.REGISTERED,
                 resolver.resolveForRequire("nekojs/client_scripts/main.tsx", "nekojs/jsx-workspace").kind());
     }
 
@@ -73,11 +73,12 @@ class NekoModuleResolverTest {
     }
 
     @Test
-    void preservesBuiltinJavaAndUnknownBareSpecifierClassification() throws Exception {
+    void distinguishesRegisteredApiJavaAndUnknownBareSpecifiers() throws Exception {
         NekoModuleResolver resolver = resolverFor(gameDir);
 
-        assertEquals(NekoModuleKind.BUILTIN, resolver.resolve("nekojs/server_scripts/main.js", "fs").kind());
-        assertEquals(NekoModuleKind.BUILTIN, resolver.resolve("nekojs/server_scripts/main.js", "node:fs").kind());
+        assertEquals(NekoModuleKind.REGISTERED, resolver.resolve("nekojs/server_scripts/main.js", "fs").kind());
+        assertEquals(NekoModuleKind.REGISTERED, resolver.resolve("nekojs/server_scripts/main.js", "node:fs").kind());
+        assertEquals(NekoModuleKind.API, resolver.resolve("nekojs/server_scripts/main.js", "nekojs:event/stable").kind());
         assertEquals(NekoModuleKind.JAVA_MODULE, resolver.resolve("nekojs/server_scripts/main.js", "java:example/Widget").kind());
         assertEquals(NekoModuleKind.SPECIAL, resolver.resolve("nekojs/server_scripts/main.js", "unknown-package").kind());
     }

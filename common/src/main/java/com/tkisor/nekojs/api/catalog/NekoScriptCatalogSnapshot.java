@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.api.catalog;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.module.ModuleContract;
 import com.tkisor.nekojs.api.surface.ApiEnvironmentSnapshot;
 
 import java.util.List;
@@ -27,7 +28,8 @@ public record NekoScriptCatalogSnapshot(
         List<BeanAliasExclusionCatalogEntry> beanAliasExclusions,
         List<BeanMethodProjectionCatalogEntry> beanMethodProjections,
         List<ModuleBindingCatalogEntry> moduleBindings,
-        List<ModuleEventCatalogEntry> moduleEvents
+        List<ModuleEventCatalogEntry> moduleEvents,
+        List<ModuleContract> scriptModules
 ) {
     public NekoScriptCatalogSnapshot {
         scriptTypes = List.copyOf(scriptTypes == null ? List.of() : scriptTypes);
@@ -42,6 +44,7 @@ public record NekoScriptCatalogSnapshot(
         registryBuilderSurfaces = List.copyOf(registryBuilderSurfaces == null ? List.of() : registryBuilderSurfaces);
         registryTypes = List.copyOf(registryTypes == null ? List.of() : registryTypes);
         moduleEvents = List.copyOf(moduleEvents == null ? List.of() : moduleEvents);
+        scriptModules = List.copyOf(scriptModules);
         moduleBindings = List.copyOf(moduleBindings == null ? List.of() : moduleBindings);
         beanMethodProjections = List.copyOf(beanMethodProjections == null ? List.of() : beanMethodProjections);
         beanAliasExclusions = List.copyOf(beanAliasExclusions == null ? List.of() : beanAliasExclusions);
@@ -65,7 +68,7 @@ public record NekoScriptCatalogSnapshot(
             List<ModuleBindingCatalogEntry> moduleBindings) {
         this(scriptTypes, bindings, events, adapters, recipeNamespaces, hostExtensions, snippets,
                 typeDocs, manualDeclarations, classDeclarations, registryBuilderSurfaces, registryTypes,
-                modIds, outputLayout, managedApis, beanAliasExclusions, beanMethodProjections, moduleBindings, List.of());
+                modIds, outputLayout, managedApis, beanAliasExclusions, beanMethodProjections, moduleBindings, List.of(), List.of());
     }
 
     public NekoScriptCatalogSnapshot(

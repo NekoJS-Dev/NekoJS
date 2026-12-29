@@ -100,7 +100,7 @@ frontend = "nekojs:tsx"
 
 未指定前端时，`.js`、`.mjs`、`.cjs` 默认使用 `nekojs:javascript`，`.ts` 使用 `nekojs:typescript`，`.jsx` 使用 `nekojs:jsx`，`.tsx` 使用 `nekojs:tsx`，`.py` 使用 `nekojs:python`。安装插件不会改变这些选择。其他扩展名在没有指定 ID 时使用最后一个匹配的注册项。指定的前端缺失或不支持该扩展名时，启动会报告 `NEKO-1030` 和可用前端，修复后再重启。
 
-引擎自带的 Node 脚本、错误面板和开发环境下的 MixinJS 工作区声明也使用所选前端。更换 JavaScript、TypeScript 或 TSX 前，确认插件支持这些脚本。离线工具默认只加载随包插件。
+这些选项用于用户脚本和开发环境的 MixinJS 工作区声明。插件在注册脚本模块时可以为每个模块指定前端。内置的 Node 模块和错误面板也各自指定了前端，切换用户脚本的编译器不会影响它们。离线工具默认只加载随包插件。
 
 省略 `sourceChecks` 或 `outputChecks` 时使用该阶段的默认检查。声明 JavaScript 源码的前端默认检查原文，其他生成 JavaScript 的前端默认检查产物。空数组只关闭对应阶段。检查按列表顺序运行，检查器必须支持声明的输入、能力和两种检查范围。普通提示不影响执行。检查器抛出异常时，重载失败并保留原来的脚本。
 

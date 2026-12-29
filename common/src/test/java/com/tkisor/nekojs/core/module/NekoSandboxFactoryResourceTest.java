@@ -16,13 +16,15 @@ import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
-import com.tkisor.nekojs.core.plugin.NodeModulesPoint;
+import com.tkisor.nekojs.core.plugin.ScriptModulesPoint;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.Test;
 import java.util.List;
-import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
+import com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar;
+import com.tkisor.nekojs.api.module.ScriptModule;
 import java.net.URI;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -37,16 +39,17 @@ class NekoSandboxFactoryResourceTest {
         ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         SourceMapRegistry sourceMaps = new SourceMapRegistry(paths.root());
         NekoEsmVirtualModuleRegistry virtualModules = new NekoEsmVirtualModuleRegistry(paths.root());
+        var runtime = NekoPluginRuntime.bootstrapOwned(
+                List.of(owned(new BrokenScriptModulePlugin()), owned(new NekoCommonBuiltinPlugin())),
+                new ScriptPropertyRegistry.Impl());
         NekoModulePipelineCache owner = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, config),
-                sourceMaps, virtualModules, NekoTrustContext.local());
+                sourceMaps, virtualModules, NekoTrustContext.local(), runtime.moduleCatalog());
         NekoModulePipelineCache session = owner.openSession();
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
-        NekoPluginRuntime.bootstrapOwned(List.of(owned(new BrokenNodeModulePlugin())),
-                new ScriptPropertyRegistry.Impl());
         NekoSandboxFactory factory = new NekoSandboxFactory(
                 new NekoCoreContext(NekoSharedEngine.get(), config, ClassFilter.INSTANCE, tracker),
-                paths, NekoPluginRuntime.current(), owner);
+                paths, runtime, owner);
 
         try {
             assertThrows(RuntimeException.class, () -> factory.build(ScriptType.SERVER, session),
@@ -66,10 +69,12 @@ class NekoSandboxFactoryResourceTest {
                 URI.create("legacy:" + plugin.getClass().getName())), plugin);
     }
 
-    private static final class BrokenNodeModulePlugin implements NekoJSPlugin, NodeModulesPoint.Contributor {
+    private static final class BrokenScriptModulePlugin implements ScriptModulesPoint.Contributor {
         @Override
-        public void registerNodeModules(NodeModuleRegister registry) {
-            registry.register("broken:installer", "throw new Error('forced sandbox build failure');");
+        public void registerScriptModules(ScriptModuleRegistrar registry) {
+            registry.register(ScriptModule.builder("broken:installer")
+                    .source("broken.js", "throw new Error('forced sandbox build failure');")
+                    .format(ScriptModule.Format.COMMON_JS).build());
         }
     }
 }

@@ -4,6 +4,7 @@ import com.tkisor.nekojs.core.compiler.NekoSourceLexerBase;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -136,6 +137,22 @@ class NekoEsmParserRegexTest {
         assertTrue(ast.runtimeExpressions().isEmpty());
         assertTrue(ast.localBindings().stream().anyMatch(binding -> binding.name().equals("local") && binding.scopeId() != 0));
         assertTrue(ast.hasLocalBinding("after"));
+    }
+
+    @Test
+    void runtimeImportsSurviveExportDeclarationsWithoutRewritingMethodNames() {
+        String src = """
+                export const loader = { import(id) { return id } }
+                export function load(id) { return import /* request */ (loader.import(id)) }
+                export const resolved = import.meta.resolve('addon:one')
+                export const dep = await import('addon:two')
+                """;
+        var ast = new NekoEsmParser(Path.of("test.mjs"), src).parse();
+        assertTrue(ast.topLevelAwait());
+        assertEquals(List.of(NekoEsmRuntimeExpressionKind.DYNAMIC_IMPORT, NekoEsmRuntimeExpressionKind.IMPORT_META_RESOLVE,
+                        NekoEsmRuntimeExpressionKind.DYNAMIC_IMPORT),
+                ast.runtimeExpressions().stream().map(NekoEsmRuntimeExpression::kind).toList());
+        assertEquals("addon:two", ast.runtimeExpressions().getLast().specifier());
     }
 
     private static boolean looksAt(int ignored, String src) {

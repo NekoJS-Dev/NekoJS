@@ -1,6 +1,7 @@
 ;(function () {
   const runtime = globalThis.__nekoNodeRuntime
-  const modules = globalThis.__nekoNodeBuiltins || Object.create(null)
+  const modules = globalThis.__nekoScriptModules
+  const apiModules = Object.create(null)
   const NO_MODULE = globalThis.__nekoNodeNoModule || Symbol('neko.node.no-module')
   const javaNamespaceCache = new Map()
   const javaClassModuleCache = new Map()
@@ -51,14 +52,6 @@
     return id === 'nekojs/api' || id.startsWith('nekojs/api/') ||
       id === 'nekojs/plugins' || id.startsWith('nekojs/plugins/') ||
       id === 'nekojs:event' || id.startsWith('nekojs:event/')
-  }
-
-  function define(names, value) {
-    for (const name of Array.isArray(names) ? names : [names]) {
-      if (isApiModuleId(name)) throw new Error('[NEKO-4057] API module routes are reserved: ' + name)
-      modules[name] = value
-    }
-    return value
   }
 
   function normalizeJsxChildren(children) {
@@ -226,22 +219,25 @@
 
   function resolveSpecialModule(id) {
     if (Object.prototype.hasOwnProperty.call(modules, id)) return modules[id]
+    if (Object.hasOwn(apiModules, id)) return apiModules[id]
     return resolveJavaModule(id)
   }
 
-  globalThis.__nekoNodeBuiltins = modules
-  globalThis.__nekoNodeDefine = define
-  globalThis.__nekoNodeDefineApi = (id, value) => {
-    if (!isApiModuleId(id) || Object.prototype.hasOwnProperty.call(modules, id)) {
+  function installApi(id, value) {
+    if (!isApiModuleId(id) || Object.hasOwn(apiModules, id)) {
       throw new Error('[NEKO-4057] API module route cannot be replaced: ' + id)
     }
-    Object.defineProperty(modules, id, { value, enumerable: true, writable: false, configurable: false })
+    Object.defineProperty(apiModules, id, { value, enumerable: true })
   }
-  globalThis.__nekoNodeNoModule = NO_MODULE
-  globalThis.__nekoNodeResolve = resolveSpecialModule
+
+  // Script modules finish installing before the host publishes managed API namespaces.
+  Object.defineProperties(globalThis, {
+    __nekoNodeDefineApi: { value: installApi },
+    __nekoNodeNoModule: { value: NO_MODULE },
+    __nekoNodeResolve: { value: resolveSpecialModule }
+  })
   globalThis.__nekoNodeInternal = {
     runtime,
-    modules,
     NO_MODULE,
     asError,
     callbackResult,

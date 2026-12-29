@@ -3,6 +3,8 @@ package com.tkisor.nekojs.core.compiler.ecma;
 import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 /// Lazy token cursor. The parser enters regular expressions, template segments and JSX explicitly.
@@ -26,6 +28,7 @@ final class EcmaScanner {
     private int remaining;
     private Token lookahead;
     private Token following;
+    private Map<Integer, String> documentation;
 
     EcmaScanner(SourceText source) {
         this.source = source;
@@ -34,6 +37,8 @@ final class EcmaScanner {
     }
 
     int pos() { return cursor; }
+    void retainDocumentation() { documentation = new HashMap<>(); }
+    String documentation(int start) { return documentation.get(start); }
     int start() { return peek().start; }
     void reset(int offset) {
         cursor = offset;
@@ -105,20 +110,26 @@ final class EcmaScanner {
         if (--remaining < 0) throw source.error(offset, "Parser work limit exceeded");
         int i = offset;
         boolean newline = false;
+        String comment = null;
         while (i < text.length()) {
             char c = ch(i);
             if (SourceText.lineBreak(c)) { newline = true; i++; }
             else if (c == '\ufeff' || Character.isWhitespace(c) || Character.isSpaceChar(c)) i++;
             else if (text.startsWith("//", i) || i == 0 && text.startsWith("#!", i)) {
+                comment = null;
                 while (i < text.length() && !SourceText.lineBreak(ch(i))) i++;
             } else if (text.startsWith("/*", i)) {
                 int start = i;
                 i += 2;
                 while (i < text.length() && !text.startsWith("*/", i)) newline |= SourceText.lineBreak(ch(i++));
                 if (i == text.length()) throw source.error(start, "Unterminated block comment");
+                if (documentation != null) {
+                    comment = i > start + 3 && text.startsWith("/**", start) ? text.substring(start + 3, i) : null;
+                }
                 i += 2;
             } else break;
         }
+        if (comment != null) documentation.put(i, comment);
         if (i == text.length()) return new Token(Kind.END, "", i, i, newline);
         int begin = i;
         char c = ch(i);

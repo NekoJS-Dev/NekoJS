@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -52,9 +51,8 @@ class JsxWorkspaceRuntimeTest {
         IOAccess io = IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
                 new SandboxPolicy(config, paths), paths, cache)).build();
         context = Context.newBuilder("js").allowAllAccess(true).allowIO(io).build();
-        runtime = NekoNodeModuleInstaller.install(context, ScriptType.TEST,
-                new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(), new ScriptFilePolicy(compilers)),
-                paths, new DefaultErrorTracker(paths, config), config, cache);
+        runtime = NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
+                new DefaultErrorTracker(paths, config), config, cache);
         loader = context.getBindings("js").getMember("__nekoScriptModuleLoaderHost").asHostObject();
     }
 

@@ -2,7 +2,9 @@ package com.example.addon;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
@@ -11,13 +13,18 @@ import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
+import com.tkisor.nekojs.api.module.ModuleApi;
+import com.tkisor.nekojs.api.module.ModuleType;
+import com.tkisor.nekojs.api.module.ScriptModule;
 import com.tkisor.nekojs.api.plugin.NekoExtensionContext;
 import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
 import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
+import com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar;
 import com.tkisor.nekojs.api.plugin.Sealable;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -125,7 +132,37 @@ public final class ExampleAddonPlugin implements NekoExtensionProvider, Greeting
                 new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "exampleaddon:tags"),
                 FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING),
                 FrontendSemantics.CachePolicy.REUSABLE);
-        registrar.registerFrontend("exampleaddon:jsx", "7", "jsx", Set.of(".jsx", ".tsx"), (file, source, options) -> {
+        registrar.registerFrontend("exampleaddon:jsx", "7", "jsx", Set.of(".jsx", ".tsx"), new TagCompiler(), semantics);
+    }
+
+    @Override
+    public void registerScriptModules(ScriptModuleRegistrar registrar) {
+        registrar.register(ScriptModule.builder("exampleaddon:tags")
+                .resource(ExampleAddonPlugin.class, "/exampleaddon/tags.jsx")
+                .frontend("exampleaddon:jsx")
+                .alias("exampleaddon-tags")
+                .build());
+    }
+
+    private static final class TagCompiler implements IScriptCompiler {
+        private static String tag(String source) {
+            String text = source.strip();
+            if (!text.matches("<[a-z]+/>")) throw new IllegalArgumentException("Expected a self-closing tag");
+            return text.substring(1, text.length() - 2);
+        }
+
+        @Override
+        public ModuleApi describe(Path file, String source, CompileOptions options) {
+            var value = new ModuleApi.Value(tag(source), ModuleType.Primitive.STRING);
+            return new ModuleApi(List.of(value), List.of());
+        }
+
+        @Override
+        public ScriptCompileResult compile(Path file, String source, CompileOptions options) throws Exception {
+            if (options.purpose() == CompileOptions.Purpose.SCRIPT_MODULE) {
+                String tag = tag(source);
+                return ScriptCompileResult.codeOnly("export const " + tag + " = '" + tag + "';");
+            }
             if (source.contains("<broken")) throw new NekoCompileException("Unclosed tag", 2, 4);
             String code = "globalThis.addonView = '" + options.jsxRuntime() + "/" + options.modulesAllowed()
                     + "/" + options.purpose() + "/" + options.checkTypes() + "';";
@@ -137,7 +174,7 @@ public final class ExampleAddonPlugin implements NekoExtensionProvider, Greeting
                             new ScriptCompileResult.Position(1, 0, source.indexOf("<warn")), null, "Tag warning"))
                     : List.<ScriptCompileResult.Finding>of();
             return new ScriptCompileResult(code, map, findings);
-        }, semantics);
+        }
     }
 
     @Override

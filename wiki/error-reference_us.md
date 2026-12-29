@@ -70,6 +70,8 @@ Codes such as `CONTROL_DISABLED` and `INDEX_UNAVAILABLE` returned by the AI quer
 | `NEKO-1034` | local type check warning | Compare the TS or TSX value with its declaration. If checking stopped early, run `tsc --noEmit`. This warning allows the script to load |
 | `NEKO-1035` | invalid schema request or descriptor | Import `Schema` directly from `nekojs:types` and choose a data type defined in this file. Check the version and node IDs of handwritten descriptors |
 | `NEKO-1036` | schema validation failed | `parse` rejected the input. Fix the data at the paths in `error.issues` or use `safeParse` to handle failure |
+| `NEKO-1037` | invalid script module catalog | Check module names and aliases for collisions. Verify the frontend ID, file extension, dependencies and export declarations. |
+| `NEKO-1038` | script module installation failed | Use the module and source file named in the log to check compilation, imports and initialization. Registered modules must install synchronously. |
 
 <a id="wiki-section-5"></a>
 ## Log output limit

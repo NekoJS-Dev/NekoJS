@@ -3,20 +3,21 @@ package com.tkisor.nekojs.core.plugin;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
-import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.facade.IdFacade;
+import com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar;
 import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.bindings.static_access.ClientDataJS;
 import com.tkisor.nekojs.bindings.static_access.OnceJS;
 import com.tkisor.nekojs.core.api.facade.DefaultIdFacade;
-import com.tkisor.nekojs.core.compiler.NodeModuleTypeDocs;
 import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+import com.tkisor.nekojs.core.node.BundledModules;
 import com.tkisor.nekojs.core.preflight.BuiltinJavaScriptPreflight;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
@@ -28,7 +29,35 @@ import java.util.Set;
 /// Registers platform-independent bindings, compilers, preflights, script properties and type docs.
 /// Platform plugins supply game- and loader-specific registrations.
 @RegisterNekoJSPlugin
-public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoint.Contributor, ScriptCompilersPoint.Contributor, ScriptPropertiesPoint.Contributor, TypeDocsPoint.Contributor, NodeTypeDocsPoint.Contributor, ScriptPreflightsPoint.Contributor {
+public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoint.Contributor, ScriptCompilersPoint.Contributor, ScriptPropertiesPoint.Contributor, TypeDocsPoint.Contributor, ScriptModulesPoint.Contributor, ScriptPreflightsPoint.Contributor {
+
+    private static final String CJS_GLOBALS_DECLARATION = """
+            declare function require(id: string): any;
+            declare const module: { exports: any };
+            declare const exports: any;
+            """;
+
+    private static final String CONSOLE_GLOBAL_DECLARATION = """
+            interface Console {
+                log(...values: unknown[]): void;
+                info(...values: unknown[]): void;
+                debug(...values: unknown[]): void;
+                dir(...values: unknown[]): void;
+                error(...values: unknown[]): void;
+                warn(...values: unknown[]): void;
+                assert(condition?: unknown, ...values: unknown[]): void;
+                clear(): void;
+                count(label?: unknown): void;
+                countReset(label?: unknown): void;
+                group(...values: unknown[]): void;
+                groupCollapsed(...values: unknown[]): void;
+                groupEnd(): void;
+                time(label?: unknown): void;
+                timeEnd(label?: unknown): void;
+                timeLog(label?: unknown, ...values: unknown[]): void;
+            }
+            declare var console: Console;
+            """;
 
     /**
      * Platform-independent global bindings. The run-once guard ({@code once}/{@code clearOnce})
@@ -49,9 +78,9 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoin
 
     @Override
     public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
-        registrar.registerFrontend("nekojs:javascript", "1", "javascript",
+        registrar.registerFrontend("nekojs:javascript", "2", "javascript",
                 new LinkedHashSet<>(List.of(".js", ".mjs", ".cjs")),
-                (file, source, options) -> ScriptCompileResult.codeOnly(source),
+                EcmaDialect.JAVASCRIPT,
                 semantics(FrontendSemantics.JAVASCRIPT_SOURCE));
         registerDialect(registrar, "typescript", ".ts", EcmaDialect.TYPESCRIPT);
         registerDialect(registrar, "jsx", ".jsx", EcmaDialect.JSX);
@@ -61,7 +90,7 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoin
     private static void registerDialect(ScriptCompilerRegistrar registrar, String language, String extension,
                                         EcmaDialect dialect) {
         String id = "nekojs:" + language;
-        registrar.registerFrontend(id, "2", language, Set.of(extension), dialect::compile,
+        registrar.registerFrontend(id, "3", language, Set.of(extension), dialect,
                 semantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, id)));
     }
 
@@ -84,12 +113,22 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoin
     }
 
     @Override
-    public void registerNodeTypeDocs(TypeDocsRegister registry) {
-        NodeModuleTypeDocs.registerBuiltin(registry);
+    public void registerScriptModules(ScriptModuleRegistrar registrar) {
+        BundledModules.register(registrar);
     }
 
     @Override
     public void registerTypeDocs(TypeDocsRegister registry) {
+        registry.registerManualDeclaration(ManualDeclarationCatalogEntry.of(
+                "nekojs.node-auto.cjs-globals",
+                CJS_GLOBALS_DECLARATION,
+                "CommonJS interop globals provided by the script engine (require/module/exports).",
+                List.of()));
+        registry.registerManualDeclaration(ManualDeclarationCatalogEntry.of(
+                "nekojs.node-auto.console-global",
+                CONSOLE_GLOBAL_DECLARATION,
+                "GraalJS console methods available in script contexts.",
+                List.of("console.info('ready')")));
         registry.register(TypeDocCatalogEntry.binding(ScriptType.CLIENT,
                 "I18n", "{ translate(key: string, ...args: (string | number | boolean | null)[]): string; "
                         + "has(key: string): boolean; translateWithFallback(key: string, fallback: string, ...args: (string | number | boolean | null)[]): string; "

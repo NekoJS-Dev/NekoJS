@@ -56,7 +56,8 @@ public final class NekoScriptCatalog {
                 runtime.beanAliasExclusions(),
                 runtime.beanMethodProjections(),
                 moduleBindings(runtime, scriptTypes),
-                moduleEvents(runtime, scriptTypes)
+                moduleEvents(runtime, scriptTypes),
+                runtime.scriptModules()
         );
     }
 
@@ -82,7 +83,8 @@ public final class NekoScriptCatalog {
                 runtime.beanAliasExclusions(),
                 runtime.beanMethodProjections(),
                 moduleBindings(runtime, scriptTypes),
-                moduleEvents(runtime, scriptTypes)
+                moduleEvents(runtime, scriptTypes),
+                runtime.scriptModules()
         );
     }
 

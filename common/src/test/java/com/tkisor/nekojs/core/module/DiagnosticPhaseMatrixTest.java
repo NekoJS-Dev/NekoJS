@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -72,9 +71,7 @@ class DiagnosticPhaseMatrixTest {
                 .fileSystem(new NekoJSFileSystem(paths.root(), new SandboxPolicy(config, paths), paths, cache))
                 .build();
         context = Context.newBuilder("js").allowAllAccess(true).allowIO(ioAccess).build();
-        NekoModuleResolver resolver = new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(),
-                new ScriptFilePolicy(compilers));
-        NekoNodeModuleInstaller.install(context, ScriptType.TEST, resolver, paths, tracker, config, cache);
+        NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths, tracker, config, cache);
         // Bind the tracker's diagnostic views to the same prepared cache the host uses, with a
         // published generation, exactly like ScriptManager does for a live environment.
         tracker.activateModuleViews(ScriptType.TEST, context, cache, 1L);

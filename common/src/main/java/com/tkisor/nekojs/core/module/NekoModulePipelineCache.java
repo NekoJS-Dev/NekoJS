@@ -10,12 +10,11 @@ import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.FrontendDescriptor;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.error.NekoSourceMapView;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
+import com.tkisor.nekojs.core.plugin.ScriptModulesPoint;
 import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner;
-import graal.graalvm.polyglot.Source;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -31,7 +30,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiConsumer;
-import java.util.function.Function;
 
 /// Runtime-owned cache of modules prepared by {@link NekoModulePipeline} and their source maps.
 /// A cached entry is reusable only while its {@link FileStamp} matches file metadata and content,
@@ -39,8 +37,8 @@ import java.util.function.Function;
 public final class NekoModulePipelineCache implements AutoCloseable {
     private final NekoModulePipeline pipeline;
     private final Map<Path, PreparedEntry> preparedCache = new ConcurrentHashMap<>();
-    private record ResourceKey(String path, long revision) {}
-    private final Map<ResourceKey, Source> builtinSources;
+    private final ScriptModuleCatalog catalog;
+    private final Map<String, PreparedScriptModule> moduleSources;
     private final ModuleTransformCache transforms;
     private final PipelinePreflight preflight;
     private ScriptType sessionType;
@@ -68,22 +66,34 @@ public final class NekoModulePipelineCache implements AutoCloseable {
     public NekoModulePipelineCache(NekoModulePipeline pipeline, SourceMapRegistry sourceMaps,
                                    NekoEsmVirtualModuleRegistry virtualModules,
                                    NekoTrustContext trustContext) {
-        this(pipeline, sourceMaps, virtualModules, trustContext, ScriptBindingSchema.emptyView(), null,
-                new BindingSchemaStore());
+        this(pipeline, sourceMaps, virtualModules, trustContext, ScriptBindingSchema.emptyView(), ScriptModulesPoint.bundled());
+    }
+
+    public NekoModulePipelineCache(NekoModulePipeline pipeline, SourceMapRegistry sourceMaps,
+                                   NekoEsmVirtualModuleRegistry virtualModules, NekoTrustContext trustContext,
+                                   ScriptModuleCatalog catalog) {
+        this(pipeline, sourceMaps, virtualModules, trustContext, ScriptBindingSchema.emptyView(), catalog);
     }
 
     public NekoModulePipelineCache(NekoModulePipeline pipeline, SourceMapRegistry sourceMaps,
                                    NekoEsmVirtualModuleRegistry virtualModules,
                                    NekoTrustContext trustContext,
                                    ScriptBindingSchema.View bindingSchemaView) {
-        this(pipeline, sourceMaps, virtualModules, trustContext, bindingSchemaView, null,
+        this(pipeline, sourceMaps, virtualModules, trustContext, bindingSchemaView, ScriptModulesPoint.bundled());
+    }
+
+    public NekoModulePipelineCache(NekoModulePipeline pipeline, SourceMapRegistry sourceMaps,
+                                   NekoEsmVirtualModuleRegistry virtualModules, NekoTrustContext trustContext,
+                                   ScriptBindingSchema.View bindingSchemaView, ScriptModuleCatalog catalog) {
+        this(pipeline, sourceMaps, virtualModules, trustContext, bindingSchemaView, catalog, null,
                 new BindingSchemaStore());
     }
 
     private NekoModulePipelineCache(NekoModulePipeline pipeline, SourceMapRegistry sourceMaps,
                                     NekoEsmVirtualModuleRegistry virtualModules,
                                     NekoTrustContext trustContext, ScriptBindingSchema.View bindingSchemaView,
-                                    NekoModulePipelineCache owner, BindingSchemaStore bindingSchema) {
+                                    ScriptModuleCatalog catalog, NekoModulePipelineCache owner,
+                                    BindingSchemaStore bindingSchema) {
         this.pipeline = Objects.requireNonNull(pipeline, "pipeline");
         this.sourceMaps = Objects.requireNonNull(sourceMaps, "sourceMaps");
         this.virtualModules = Objects.requireNonNull(virtualModules, "virtualModules");
@@ -91,7 +101,8 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         this.bindingSchema = Objects.requireNonNull(bindingSchema, "bindingSchema");
         this.bindingSchemaView = Objects.requireNonNull(bindingSchemaView, "bindingSchemaView");
         this.owner = owner;
-        this.builtinSources = owner == null ? new ConcurrentHashMap<>() : owner.builtinSources;
+        this.catalog = Objects.requireNonNull(catalog, "catalog");
+        this.moduleSources = owner == null ? new ConcurrentHashMap<>() : owner.moduleSources;
         this.transforms = owner == null ? new ModuleTransformCache() : owner.transforms;
         this.preflight = owner == null ? new PipelinePreflight(pipeline.selection(), sourceMaps) : owner.preflight;
     }
@@ -122,6 +133,7 @@ public final class NekoModulePipelineCache implements AutoCloseable {
                 new NekoEsmVirtualModuleRegistry(root.virtualModules.root().getParent()),
                 root.trustContext,
                 Objects.requireNonNull(bindingSchemaView, "bindingSchemaView"),
+                root.catalog,
                 root,
                 root.bindingSchema);
         session.sessionType = type;
@@ -181,23 +193,18 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         return owner == null;
     }
 
-    /// Cache only reusable bundled Node code. Every context still evaluates its own copy.
-    public Source prepareBuiltinSource(String resourcePath, Function<ScriptCompilerRegistry.Capture, Source> preparation) {
+    public ScriptModuleCatalog moduleCatalog() {
+        return catalog;
+    }
+
+    /// The frozen catalog is scoped to this root, so a canonical ID determines both source and
+    /// frontend. Never cache evaluated exports or the session's virtual module URIs here.
+    PreparedScriptModule prepareScriptModule(String id) {
         ensureOpen();
         rootOwner().ensureOpen();
-        Objects.requireNonNull(resourcePath, "resourcePath");
-        if (!resourcePath.startsWith("nekojs/node/")) {
-            throw new IllegalArgumentException("Only bundled Node module resources may use builtin preparation");
-        }
-        Objects.requireNonNull(preparation, "preparation");
-        int dot = resourcePath.lastIndexOf('.');
-        if (dot <= resourcePath.lastIndexOf('/') || dot + 1 == resourcePath.length()) {
-            throw new IllegalArgumentException("Bundled Node module has no file extension: " + resourcePath);
-        }
-        var frontend = languagePipelines().frontend(resourcePath.substring(dot));
-        if (!frontend.reusable()) return Objects.requireNonNull(preparation.apply(frontend), "prepared builtin source");
-        return builtinSources.computeIfAbsent(new ResourceKey(resourcePath, frontend.revision()),
-                ignored -> Objects.requireNonNull(preparation.apply(frontend), "prepared builtin source"));
+        var binding = catalog.module(id);
+        if (!binding.capture().reusable()) return PreparedScriptModule.prepare(binding, catalog.index());
+        return moduleSources.computeIfAbsent(binding.module().id(), ignored -> PreparedScriptModule.prepare(binding, catalog.index()));
     }
 
     public NekoPreparedModule prepare(Path path) throws IOException {
@@ -237,7 +244,7 @@ public final class NekoModulePipelineCache implements AutoCloseable {
                         }
                     } else {
                         var result = pipeline.prepareCaptured(k, source.source(), approval, source.binding(),
-                                schema, transforms, preflight, type);
+                                schema, transforms, preflight, type, catalog.index());
                         prepared = result.module();
                         findings.addAll(result.findings());
                     }
@@ -340,7 +347,7 @@ public final class NekoModulePipelineCache implements AutoCloseable {
     private void clearLocal() {
         preparedCache.clear();
         if (owner == null) {
-            builtinSources.clear();
+            moduleSources.clear();
         }
         sourceMaps.clear();
         virtualModules.clear();

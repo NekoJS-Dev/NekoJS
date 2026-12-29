@@ -17,7 +17,6 @@
     "jsx-workspace.tsx",
     "jsx-callback-contracts.tsx",
     "generated/**/*.d.ts",
-    "../../main/resources/nekojs/node/types/jsx-runtime.d.ts",
-    "../../main/resources/nekojs/node/types/jsx-workspace.d.ts"
+    "../../../build/probe-ts-modules/modules.d.ts"
   ]
 }

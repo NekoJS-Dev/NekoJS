@@ -6,6 +6,7 @@ import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
+import com.tkisor.nekojs.api.module.ModuleIndex;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Scope;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
@@ -69,7 +70,7 @@ public final class NekoModulePipeline {
         var preflight = new PipelinePreflight(selection, new SourceMapRegistry(file.toAbsolutePath().getParent()));
         try {
             var type = PipelinePreflight.scriptType(file, null);
-            var result = prepareSource(file, rawSource == null ? "" : rawSource, binding, view, null, preflight, type);
+            var result = prepareSource(file, rawSource == null ? "" : rawSource, binding, view, null, preflight, type, ModuleIndex.empty());
             preflight.publish(file, type, view, result.findings());
             return result.module();
         } finally {
@@ -84,9 +85,9 @@ public final class NekoModulePipeline {
 
     PreparationResult prepareCaptured(Path file, String source, NekoTrustApprovedSource approval, LanguageBinding binding,
                                       ScriptBindingSchema.View schema, ModuleTransformCache transforms,
-                                      PipelinePreflight preflight, ScriptType type) throws Exception {
+                                      PipelinePreflight preflight, ScriptType type, ModuleIndex modules) throws Exception {
         requireApproval(file, approval, binding);
-        return prepareSource(file, source, binding, schema, transforms, preflight, type);
+        return prepareSource(file, source, binding, schema, transforms, preflight, type, modules);
     }
 
     private static void requireApproval(Path file, NekoTrustApprovedSource approval, LanguageBinding binding) throws NekoModuleError {
@@ -98,15 +99,15 @@ public final class NekoModulePipeline {
 
     private PreparationResult prepareSource(Path file, String source, LanguageBinding binding,
                                             ScriptBindingSchema.View schema, ModuleTransformCache transforms,
-                                            PipelinePreflight preflight, ScriptType type) throws Exception {
+                                            PipelinePreflight preflight, ScriptType type, ModuleIndex modules) throws Exception {
         NekoModuleIdentity identity = binding.identity();
         try {
             ensureBindingCurrent(file, binding);
             var findings = new ArrayList<>(preflight.check(file, type, binding, Stage.SOURCE, Scope.FULL, source, null, schema));
             // Authorization and schema-dependent checks run even when the pure transform is reused.
             NekoPreparedModule prepared = transforms == null
-                    ? prepareModule(file, source, binding)
-                    : transforms.prepare(file, source, binding, () -> prepareModule(file, source, binding));
+                    ? prepareModule(file, source, binding, modules)
+                    : transforms.prepare(file, source, binding, () -> prepareModule(file, source, binding, modules));
             findings.addAll(PipelinePreflight.compilerFindings(binding, prepared));
             findings.addAll(preflight.check(file, type, binding, Stage.OUTPUT, Scope.FULL,
                     prepared.code(), prepared.diagnosticSourceMap(), schema));
@@ -151,7 +152,7 @@ public final class NekoModulePipeline {
     }
 
     private NekoPreparedModule prepareModule(Path file, String rawSource,
-                                             LanguageBinding binding) throws Exception {
+                                             LanguageBinding binding, ModuleIndex modules) throws Exception {
         NekoModuleMode requestedMode = binding.identity().requestedMode();
         String languageId = binding.identity().languageId();
         String sourcePath = NekoModuleError.displayPath(file);
@@ -159,7 +160,7 @@ public final class NekoModulePipeline {
         var runtime = config.jsxAutomaticRuntime() ? JsxRuntime.AUTOMATIC : JsxRuntime.CLASSIC;
         boolean modulesAllowed = config.enableEsmAuthoring() && requestedMode != NekoModuleMode.COMMONJS;
         var options = new CompileOptions(runtime, modulesAllowed, CompileOptions.Purpose.USER_MODULE,
-                config.localTypeChecking());
+                config.localTypeChecking(), modules);
         ScriptCompileResult compiled = Objects.requireNonNull(binding.capture().compiler().compile(file, rawSource, options),
                 "Script compiler returned null result for " + sourcePath);
         String code = compiled.code();

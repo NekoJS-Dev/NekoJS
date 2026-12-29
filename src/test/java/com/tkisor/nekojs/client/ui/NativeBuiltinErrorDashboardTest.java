@@ -5,7 +5,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.Gson;
 import graal.graalvm.polyglot.Engine;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
-import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
+import com.tkisor.nekojs.core.plugin.ScriptModulesPoint;
 import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
 import graal.graalvm.polyglot.Value;
@@ -35,7 +35,7 @@ class NativeBuiltinErrorDashboardTest {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture();
              Engine engine = Engine.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build();
              BuiltinUiRuntime runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
-                     LanguagePipelineSelection.bundled());
+                     ScriptModulesPoint.bundled());
              var session = runtime.open(Runnable::run)) {
             fixture.prepareBuiltinHost();
             JsxHostAdapter host = JsxHostAdapter.builtin(session, 854, 499, failure -> fail(failure));
@@ -98,7 +98,7 @@ class NativeBuiltinErrorDashboardTest {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture();
              Engine engine = Engine.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build();
              BuiltinUiRuntime runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
-                     LanguagePipelineSelection.bundled())) {
+                     ScriptModulesPoint.bundled())) {
             fixture.installDashboardScreens();
             AtomicReference<BuiltinUiRuntime.Session> session = new AtomicReference<>();
             ErrorDashboardScreens.install(() -> {
@@ -157,7 +157,7 @@ class NativeBuiltinErrorDashboardTest {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture();
              Engine engine = Engine.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build();
              BuiltinUiRuntime runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
-                     LanguagePipelineSelection.bundled())) {
+                     ScriptModulesPoint.bundled())) {
             fixture.installDashboardScreens();
             AtomicReference<BuiltinUiRuntime.Session> session = new AtomicReference<>();
             ErrorDashboardScreens.install(() -> {
@@ -199,7 +199,7 @@ class NativeBuiltinErrorDashboardTest {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture();
              Engine engine = Engine.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build();
              BuiltinUiRuntime runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
-                     LanguagePipelineSelection.bundled());
+                     ScriptModulesPoint.bundled());
              var session = runtime.open(Runnable::run)) {
             fixture.prepareBuiltinHost();
             List<RuntimeException> failures = new ArrayList<>();

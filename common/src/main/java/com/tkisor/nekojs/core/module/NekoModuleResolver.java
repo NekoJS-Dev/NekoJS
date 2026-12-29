@@ -1,8 +1,8 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.api.ApiModuleNamespace;
-
 import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.api.ApiModuleNamespace;
+import com.tkisor.nekojs.core.plugin.ScriptModulesPoint;
 
 import java.io.IOException;
 import java.net.URI;
@@ -10,7 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /**
  * Resolves module ids to files. The constructor takes the explicit file system root and the
@@ -22,12 +21,23 @@ public final class NekoModuleResolver {
     private final Path root;
     private final Path nodeModules;
     private final ScriptFilePolicy filePolicy;
+    private final ScriptModuleCatalog modules;
 
     public NekoModuleResolver(Path gameDir, Path root, Path nodeModules, ScriptFilePolicy filePolicy) {
+        this(gameDir, root, nodeModules, filePolicy, ScriptModulesPoint.bundled());
+    }
+
+    public NekoModuleResolver(Path gameDir, Path root, Path nodeModules, ScriptFilePolicy filePolicy,
+                              ScriptModuleCatalog modules) {
+        this.modules = modules;
         this.gameDir = gameDir;
         this.root = root;
         this.nodeModules = nodeModules;
         this.filePolicy = filePolicy;
+    }
+
+    NekoModuleResolver withModules(ScriptModuleCatalog catalog) {
+        return modules == catalog ? this : new NekoModuleResolver(gameDir, root, nodeModules, filePolicy, catalog);
     }
 
     public NekoResolvedModule resolveEntry(String entryPath) throws IOException {
@@ -35,57 +45,28 @@ public final class NekoModuleResolver {
     }
 
     public NekoResolvedModule resolve(String parentPath, String specifier) throws IOException {
-        if (specifier == null || specifier.isBlank()) {
-            throw new IOException("Module specifier must not be blank");
-        }
-        NekoModuleKind specialKind = specialKind(specifier);
-        if (specialKind != null) {
-            return NekoResolvedModule.special(specifier, specialKind);
-        }
-        if (!isFileSpecifier(specifier)) {
-            return resolveBareModule(specifier);
-        }
-        Path parent = pathFromLoaderPath(parentPath);
-        Path baseDirectory = Files.isDirectory(parent) ? parent : parent.getParent();
-        if (baseDirectory == null) {
-            baseDirectory = root;
-        }
-        return resolveFileModule(baseDirectory.resolve(specifier).normalize());
+        return resolve(parentPath, specifier, false);
     }
 
-    /**
-     * Strict resolution for require semantics. Same as {@link #resolve}, but a bare specifier that
-     * misses in node_modules is not downgraded to SPECIAL (the SPECIAL fallback only serves the
-     * builtin/java: classification in define.js); it fails instead, matching Node's
-     * {@code require.resolve} MODULE_NOT_FOUND behavior.
-     */
+    /// Strict require semantics. Missing bare packages fail before calling the special resolver.
     public NekoResolvedModule resolveForRequire(String parentPath, String specifier) throws IOException {
-        return resolveForRequire(parentPath, specifier, Set.of());
+        return resolve(parentPath, specifier, true);
     }
 
-    /**
-     * Strict CJS resolution with the host's explicitly registered special-module ids.
-     * Unknown bare names remain MODULE_NOT_FOUND; they must never reach the special resolver.
-     */
-    public NekoResolvedModule resolveForRequire(String parentPath, String specifier,
-                                                Set<String> registeredSpecialModules) throws IOException {
+    private NekoResolvedModule resolve(String parentPath, String specifier, boolean strict) throws IOException {
         if (specifier == null || specifier.isBlank()) {
             throw new IOException("Module specifier must not be blank");
         }
         NekoModuleKind specialKind = specialKind(specifier);
-        if (specialKind != null) {
-            return NekoResolvedModule.special(specifier, specialKind);
-        }
+        if (specialKind != null) return NekoResolvedModule.special(specifier, specialKind);
         if (isFileSpecifier(specifier)) {
             Path parent = pathFromLoaderPath(parentPath);
             Path baseDirectory = Files.isDirectory(parent) ? parent : parent.getParent();
             if (baseDirectory == null) baseDirectory = root;
             return resolveFileModule(baseDirectory.resolve(specifier).normalize());
         }
-        Set<String> registered = registeredSpecialModules == null ? Set.of() : registeredSpecialModules;
-        if (registered.contains(specifier)) {
-            return NekoResolvedModule.special(specifier, NekoModuleKind.SPECIAL);
-        }
+        if (specifier.contains(":")) throw new IOException("MODULE_NOT_FOUND: " + specifier);
+        if (!strict) return resolveBareModule(specifier);
         try {
             return resolveBareModuleStrict(specifier);
         } catch (IOException failure) {
@@ -216,9 +197,8 @@ public final class NekoModuleResolver {
             validateJavaSpecifier(specifier);
             return NekoModuleKind.JAVA_MODULE;
         }
-        if (specifier.startsWith("node:") || isBuiltinSpecifier(specifier)) {
-            return NekoModuleKind.BUILTIN;
-        }
+        if (ApiModuleNamespace.isReserved(specifier)) return NekoModuleKind.API;
+        if (modules.specifiers().contains(specifier)) return NekoModuleKind.REGISTERED;
         return null;
     }
 
@@ -237,26 +217,6 @@ public final class NekoModuleResolver {
         if (!body.matches("[A-Za-z_$][A-Za-z0-9_$]*(/[A-Za-z_$][A-Za-z0-9_$]*)*")) {
             throw new IOException("Invalid Java module specifier: " + specifier);
         }
-    }
-
-    private boolean isBuiltinSpecifier(String specifier) {
-        // Keep reserved engine modules ahead of user packages, matching modules.list.
-        if (ApiModuleNamespace.isReserved(specifier) || specifier.equals("nekojs:types")
-                || specifier.equals("nekojs/jsx-runtime") || specifier.equals("nekojs/jsx-workspace")) {
-            return true;
-        }
-        return specifier.equals("fs")
-                || specifier.equals("path")
-                || specifier.equals("util")
-                || specifier.equals("assert")
-                || specifier.equals("test")
-                || specifier.equals("timers")
-                || specifier.equals("process")
-                || specifier.equals("events")
-                || specifier.equals("buffer")
-                || specifier.equals("module")
-                || specifier.equals("os")
-                || specifier.equals("crypto");
     }
 
     private boolean isFileSpecifier(String specifier) {

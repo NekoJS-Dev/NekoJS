@@ -16,7 +16,7 @@ class NativeWorkspacePresentationTest {
             fixture.installWorkspace(240, 200);
             fixture.context.eval("js", """
                     globalThis.text = UI.createSignal('Draft');
-                    globalThis.workspace = __nekoNodeBuiltins['nekojs/jsx-workspace'].createWorkspace(host,
+                    globalThis.workspace = __nekoScriptModules['nekojs/jsx-workspace'].createWorkspace(host,
                       {id:'native-taskbar', viewport:{width:240,height:200}, minimizedPresentation:'taskbar'});
                     if (!workspace.add('notes', () => UI.element('column', {width:'fill',padding:6,
                       children:UI.element('input',{id:'notes-text',width:'fill',height:20,
@@ -57,7 +57,7 @@ class NativeWorkspacePresentationTest {
             fixture.context.eval("js", """
                     globalThis.backgroundClicks=0; globalThis.modalClicks=0; globalThis.dismissals=0;
                     globalThis.modalOpen=UI.createSignal(false);
-                    globalThis.workspace=__nekoNodeBuiltins['nekojs/jsx-workspace'].createWorkspace(host,
+                    globalThis.workspace=__nekoScriptModules['nekojs/jsx-workspace'].createWorkspace(host,
                       {id:'native-floating',viewport:{width:320,height:240},minimizedPresentation:'floating'});
                     if (!workspace.add('background',()=>UI.element('column',{width:'fill',height:'fill',children:[
                       UI.element('button',{id:'background-action',width:'fill',height:'fill',text:'Background',

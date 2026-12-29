@@ -1,5 +1,5 @@
 {
-  "step": 269,
+  "step": 300,
   "topology": "star",
   "nodes": [
     {
@@ -18,12 +18,12 @@
           "type": "entry",
           "spec": "Bootstrap plugins, resolve language pipelines and Probe backends, fire init and wire loader hooks. Create the shared engine and cache, construct the root, discover packs and auto-load scripts, run STARTUP, fire initStartup and initialize authoring. Close the root on failure before handoff.",
           "file_path": "common/src/main/java/com/tkisor/nekojs/core/lifecycle/NekoRuntimeAssembly.java",
-          "last_tag": "",
+          "last_tag": "node-core_hub_in-s287",
           "role": "entry",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "api",
+            "date": "2026-12-29"
           }
         },
         {
@@ -160,7 +160,7 @@
       "status": "super_node",
       "type": "super_node",
       "stage": "",
-      "spec": "Extensible bootstrap system where built-in features and third-party addons contribute through 15 common Extension Points (plus registry points in the version tree), frozen into an immutable NekoPluginRuntime that survives ordinary reloads.",
+      "spec": "Built-in features and third-party addons contribute through common extension points and version-specific registry points. The bootstrap freezes named compiler providers before binding each script module, then publishes one immutable NekoPluginRuntime across ordinary reloads.",
       "file_path": "",
       "last_tag": "",
       "entry_children": [
@@ -198,20 +198,25 @@
           "status": "solid",
           "type": "core",
           "stage": "",
-          "spec": "Registers the 15 built-in points in NekoBuiltinPointsPlugin plus third-party NekoExtensionProviders via the immutable staged NekoExtensionPoint SPI in api.plugin (zero core imports), runs Kahn topological sorting on hard and optional point dependencies, collects via NekoExtensionPoint#collect, and seals Sealable accumulators.",
+          "spec": "Collect owner-aware extension points in dependency order, freeze language frontends before resolving plugin-contributed script modules and publish immutable products through the public SPI.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoPluginBootstrap.java",
             "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoBuiltinPointsPlugin.java",
             "common/src/main/java/com/tkisor/nekojs/api/NekoJSPlugin.java",
             "common/src/main/java/com/tkisor/nekojs/api/plugin/NekoExtensionPoint.java",
-            "common/src/main/java/com/tkisor/nekojs/api/plugin/NekoExtensionProvider.java"
+            "common/src/main/java/com/tkisor/nekojs/api/plugin/NekoExtensionProvider.java",
+            "common/src/main/java/com/tkisor/nekojs/api/plugin/ScriptModuleRegistrar.java",
+            "common/src/main/java/com/tkisor/nekojs/core/plugin/ScriptModulesPoint.java"
           ],
-          "last_tag": "node-extension_point_bootstrap-s195",
+          "last_tag": "node-extension_point_bootstrap-s283",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-06"
-          }
+            "level": "api",
+            "date": "2026-12-29"
+          },
+          "refs": [
+            "docs/script-module-contracts.md#a-plugin-with-two-languages"
+          ]
         },
         {
           "id": "immutable_plugin_runtime",
@@ -219,17 +224,18 @@
           "status": "solid",
           "type": "storage",
           "stage": "",
-          "spec": "Freezes all collected bindings, adapters, compilers, event groups, recipe schemas, probe backends, and NekoExtensionHandle products into a read-only runtime snapshot reused across every script generation reload.",
+          "spec": "Publish immutable extension products once, including validated script module bindings and public module contracts, reused across ordinary reloads without retaining guest state.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoPluginRuntime.java",
-            "common/src/main/java/com/tkisor/nekojs/api/plugin/NekoExtensionHandle.java"
+            "common/src/main/java/com/tkisor/nekojs/api/plugin/NekoExtensionHandle.java",
+            "common/src/main/java/com/tkisor/nekojs/api/plugin/IPluginRuntime.java"
           ],
-          "last_tag": "node-immutable_plugin_runtime-s196",
+          "last_tag": "node-immutable_plugin_runtime-s284",
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-06"
+            "level": "api",
+            "date": "2026-12-29"
           }
         },
         {
@@ -238,20 +244,24 @@
           "status": "solid",
           "type": "core",
           "stage": "",
-          "spec": "CoreManagedApiBootstrap supplies core symbols and contributions. FrozenApiRegistrySet caches JsApiSurfaceResolver results per EnvironmentKey after script-type filtering, orphan pruning and legacy global collision checks. NekoScriptCatalog derives read-only snapshots from runtime and platform providers for tools such as Probe.",
+          "spec": "Frozen API surfaces and the script catalog project the managed API per environment. Both catalog paths also expose registered public script module contracts with no execution of guest modules.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/api/ApiContributionRegistry.java",
             "common/src/main/java/com/tkisor/nekojs/core/api/CoreManagedApiBootstrap.java",
             "common/src/main/java/com/tkisor/nekojs/core/api/JsApiSurfaceResolver.java",
             "common/src/main/java/com/tkisor/nekojs/api/catalog/NekoScriptCatalog.java",
-            "common/src/main/java/com/tkisor/nekojs/core/api/FrozenApiRegistrySet.java"
+            "common/src/main/java/com/tkisor/nekojs/core/api/FrozenApiRegistrySet.java",
+            "common/src/main/java/com/tkisor/nekojs/api/catalog/NekoScriptCatalogSnapshot.java"
           ],
-          "last_tag": "node-managed_api_surface-s206",
+          "last_tag": "node-managed_api_surface-s285",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-07"
-          }
+            "level": "api",
+            "date": "2026-12-29"
+          },
+          "refs": [
+            "docs/script-module-contracts.md#what-a-probe-backend-receives"
+          ]
         }
       ],
       "inner_edges": [
@@ -301,7 +311,7 @@
           "status": "solid",
           "type": "service",
           "stage": "",
-          "spec": "Plugins register all script frontends with ScriptCompilerRegistrar. LanguagePipelineSelection resolves engine.toml against a frozen registry per extension. All providers receive CompileOptions and return JavaScript, optional v3 maps and diagnostics. The bundled ECMAScript parser supports typed modules and explicit schemas. Python binds its own syntax tree.",
+          "spec": "Plugins register named language frontends. Per-extension engine choices govern user scripts and Mixin declarations. Registered modules select their own frontend, independently of user settings. Frontends can describe module exports before erasure without guest execution. Type expressions and module declarations are separate, with backend-specific rendering outside the compiler.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/api/compiler/IScriptCompiler.java",
             "common/src/main/java/com/tkisor/nekojs/api/compiler/CompileOptions.java",
@@ -316,15 +326,29 @@
             "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/EcmaParser.java",
             "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/JsxParser.java",
             "common/src/main/java/com/tkisor/nekojs/core/compiler/python/PythonToJsCompiler.java",
-            "common/src/main/java/com/tkisor/nekojs/core/compiler/MappedWriter.java"
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/MappedWriter.java",
+            "common/src/main/java/com/tkisor/nekojs/api/module/ModuleType.java",
+            "common/src/main/java/com/tkisor/nekojs/api/module/ModuleApi.java",
+            "common/src/main/java/com/tkisor/nekojs/api/module/ModuleIndex.java",
+            "common/src/main/java/com/tkisor/nekojs/api/module/ModuleSurface.java",
+            "common/src/main/java/com/tkisor/nekojs/api/module/ModuleTypeBindings.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/EcmaDialect.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/EcmaModuleApi.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/EcmaModuleTypes.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/python/PythonModuleApi.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/python/PythonModuleBindings.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/EcmaDocumentation.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-script_compilers-s289",
           "role": "entry",
           "impl": "built",
           "verify": {
             "level": "api",
             "date": "2026-12-29"
-          }
+          },
+          "refs": [
+            "docs/script-module-contracts.md#what-a-frontend-implements"
+          ]
         },
         {
           "id": "module_pipeline",
@@ -332,37 +356,74 @@
           "status": "solid",
           "type": "core",
           "stage": "",
-          "spec": "Lexes, parses, links, and evaluates native ESM (.mjs / AUTO) and CommonJS (.cjs) modules, serves virtual routes (nekojs:event/stable, nekojs:event/versioned, nekojs/api/*, nekojs/plugins/*, java:*), and coordinates invalidation via ModuleReloadCoordinator.",
+          "spec": "The ESM and CommonJS pipelines resolve registered module specifiers and aliases from one frozen catalog alongside managed API, event and Java virtual modules. File and guest lifetimes stay generation-scoped.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/core/module/NekoModulePipeline.java",
             "common/src/main/java/com/tkisor/nekojs/core/module/NekoModuleResolver.java",
             "common/src/main/java/com/tkisor/nekojs/core/module/EsmModuleLifecycle.java",
-            "common/src/main/java/com/tkisor/nekojs/core/module/ModuleReloadCoordinator.java"
+            "common/src/main/java/com/tkisor/nekojs/core/module/ModuleReloadCoordinator.java",
+            "common/src/main/java/com/tkisor/nekojs/core/module/NekoModulePipelineCache.java",
+            "common/src/main/java/com/tkisor/nekojs/core/module/NekoNativeEsmSourceRewriter.java",
+            "common/src/main/java/com/tkisor/nekojs/core/module/NekoScriptModuleLoaderHost.java",
+            "common/src/main/java/com/tkisor/nekojs/core/module/esm/NekoEsmParser.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-module_pipeline-s282",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-09"
-          }
+            "level": "api",
+            "date": "2026-12-29"
+          },
+          "refs": [
+            "docs/script-module-contracts.md#imported-and-forwarded-symbols"
+          ]
         },
         {
           "id": "node_compat_shims",
-          "label": "Node.js Compatibility Shims",
+          "label": "Script Modules and Node.js Host",
           "status": "solid",
           "type": "adapter",
           "stage": "",
-          "spec": "Installs built-in Java/JS compatibility modules (fs, path, util, assert, test, timers, process, events, buffer, module, os, crypto, and jsx-runtime) scoped to each script runtime generation.",
+          "spec": "All public modules, aliases, private bootstrap scripts and UI resources are registered through the same plugin hook, with per-module frontend and dependency resolution. Every generation receives fresh exports. Only pure compiled sources can be shared.",
           "file_path": [
-            "common/src/main/resources/nekojs/node/modules.list",
-            "common/src/main/java/com/tkisor/nekojs/core/plugin/NodeModulesPoint.java"
+            "common/src/main/java/com/tkisor/nekojs/api/module/ScriptModule.java",
+            "common/src/main/java/com/tkisor/nekojs/api/module/ModuleContract.java",
+            "common/src/main/java/com/tkisor/nekojs/api/module/ModuleNames.java",
+            "common/src/main/java/com/tkisor/nekojs/core/module/ScriptModuleCatalog.java",
+            "common/src/main/java/com/tkisor/nekojs/core/module/ScriptModuleInstaller.java",
+            "common/src/main/java/com/tkisor/nekojs/core/module/PreparedScriptModule.java",
+            "common/src/main/java/com/tkisor/nekojs/core/node/BundledModules.java",
+            "common/src/main/java/com/tkisor/nekojs/core/node/NekoNodeModuleInstaller.java",
+            "common/src/main/resources/nekojs/node/internal/define.js",
+            "common/src/main/resources/nekojs/node/internal/script-loader.js",
+            "common/src/main/resources/nekojs/node/bootstrap.js",
+            "common/src/main/resources/nekojs/node/modules/assert.ts",
+            "common/src/main/resources/nekojs/node/modules/assert/strict.ts",
+            "common/src/main/resources/nekojs/node/modules/buffer.ts",
+            "common/src/main/resources/nekojs/node/modules/crypto.ts",
+            "common/src/main/resources/nekojs/node/modules/events.ts",
+            "common/src/main/resources/nekojs/node/modules/fs.ts",
+            "common/src/main/resources/nekojs/node/modules/fs/promises.ts",
+            "common/src/main/resources/nekojs/node/modules/jsx-runtime.ts",
+            "common/src/main/resources/nekojs/node/modules/jsx-workspace.ts",
+            "common/src/main/resources/nekojs/node/modules/module.ts",
+            "common/src/main/resources/nekojs/node/modules/os.ts",
+            "common/src/main/resources/nekojs/node/modules/path.ts",
+            "common/src/main/resources/nekojs/node/modules/process.ts",
+            "common/src/main/resources/nekojs/node/modules/test.ts",
+            "common/src/main/resources/nekojs/node/modules/timers.ts",
+            "common/src/main/resources/nekojs/node/modules/timers/promises.ts",
+            "common/src/main/resources/nekojs/node/modules/types.ts",
+            "common/src/main/resources/nekojs/node/modules/util.ts"
           ],
-          "last_tag": "",
+          "last_tag": "node-node_compat_shims-s290",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-09"
-          }
+            "level": "api",
+            "date": "2026-12-29"
+          },
+          "refs": [
+            "docs/script-module-contracts.md#registration-and-execution"
+          ]
         },
         {
           "id": "graal_sandbox_bindings",
@@ -378,12 +439,12 @@
             "common/src/main/java/com/tkisor/nekojs/core/fs/SandboxPolicy.java",
             "common/src/main/java/com/tkisor/nekojs/api/data/BindingRegistry.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-graal_sandbox_bindings-s288",
           "role": "exit",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
+            "level": "api",
+            "date": "2026-12-29"
           }
         },
         {
@@ -436,7 +497,7 @@
         {
           "from": "node_compat_shims",
           "to": "module_pipeline",
-          "contract": "Built-in Node & jsx-runtime synthetic modules"
+          "contract": "Registered module sources, dependency order and the immutable export index"
         },
         {
           "from": "module_pipeline",
@@ -457,6 +518,11 @@
           "from": "nbt_and_type_adapters",
           "to": "graal_sandbox_bindings",
           "contract": "TargetTypeMappings, portable NbtValue & Probe input shapes"
+        },
+        {
+          "from": "script_compilers",
+          "to": "node_compat_shims",
+          "contract": "Named compiler providers and static module descriptions"
         }
       ]
     },
@@ -1250,21 +1316,29 @@
           "status": "solid",
           "type": "probe",
           "stage": "",
-          "spec": "ProbeCoordinator collects classes once into shared reflection IR and dispatches TypeScript (.d.ts + API-module index) and Python (.pyi) backends concurrently, writing changed files via ProbeOutputCommitter.",
+          "spec": "ProbeCoordinator shares Java type declarations and immutable script module contracts with language backends. TypeScript and Python render named exports, aliases and public types from one snapshot. Source language and declaration target are independent. Output ownership remains with ProbeOutputCommitter.",
           "file_path": [
             "common/src/main/java/com/tkisor/nekojs/probe/ProbeCoordinator.java",
             "common/src/main/java/com/tkisor/nekojs/probe/ProbeIrBuilder.java",
             "common/src/main/java/com/tkisor/nekojs/probe/ProbeOutputCommitter.java",
             "common/src/main/java/com/tkisor/nekojs/probe/backend/typescript/TypeScriptProbeBackend.java",
-            "common/src/main/java/com/tkisor/nekojs/probe/backend/python/PythonProbeBackend.java"
+            "common/src/main/java/com/tkisor/nekojs/probe/backend/python/PythonProbeBackend.java",
+            "common/src/main/java/com/tkisor/nekojs/probe/backend/python/PythonModuleDeclarations.java",
+            "common/src/main/java/com/tkisor/nekojs/probe/backend/python/PythonModuleSignatures.java",
+            "common/src/main/java/com/tkisor/nekojs/probe/backend/python/PythonModuleTypes.java",
+            "common/src/main/java/com/tkisor/nekojs/probe/backend/typescript/TypeScriptModuleDeclarations.java",
+            "common/src/main/java/com/tkisor/nekojs/probe/backend/typescript/TypeScriptModuleTypes.java"
           ],
-          "last_tag": "",
+          "last_tag": "node-probe_type_generator-s291",
           "role": "entry",
           "impl": "built",
           "verify": {
-            "level": "none",
-            "date": ""
-          }
+            "level": "api",
+            "date": "2026-12-29"
+          },
+          "refs": [
+            "docs/script-module-contracts.md#relationship-to-probe-2"
+          ]
         },
         {
           "id": "ai_authoring_mcp",
@@ -1346,12 +1420,6 @@
   "edges": [
     {
       "from": "core_hub",
-      "to": "plugin_runtime",
-      "contract": "Bootstrap-once NekoPluginRuntime & frozen point products",
-      "kind": "bidirectional"
-    },
-    {
-      "from": "core_hub",
       "to": "script_engine_sandbox",
       "contract": "Shared Graal Engine, module cache & candidate Context lifecycle",
       "kind": "bidirectional"
@@ -1393,29 +1461,81 @@
       "kind": "bidirectional"
     },
     {
-      "from": "plugin_runtime",
-      "to": "script_engine_sandbox",
-      "contract": "Frozen compilers, bindings, adapters & Node modules"
-    },
-    {
-      "from": "plugin_runtime",
-      "to": "events_gameplay_recipes",
-      "contract": "Frozen EventGroups, recipe namespaces & schema overrides"
-    },
-    {
       "from": "platform_version_tree",
       "to": "registry_content_resources",
       "contract": "Loader registry passes & directory pack sources"
     },
     {
       "from": "nekujs_addon",
+      "to": "events_gameplay_recipes",
+      "contract": "Legacy recipe schema sources bridge"
+    },
+    {
+      "from": "core_hub",
       "to": "plugin_runtime",
-      "contract": "Optional 1.21.1 legacy plugin contributions via Plugin API"
+      "contract": "Bootstrap-once NekoPluginRuntime & frozen point products",
+      "auto_contract": "Bootstrap-once NekoPluginRuntime & frozen point products",
+      "members": [
+        {
+          "from": "core_hub",
+          "to": "plugin_discovery",
+          "contract": "Bootstrap-once NekoPluginRuntime & frozen point products",
+          "kind": "bidirectional"
+        }
+      ],
+      "kind": "bidirectional"
     },
     {
       "from": "nekujs_addon",
+      "to": "plugin_runtime",
+      "contract": "Optional 1.21.1 legacy plugin contributions via Plugin API",
+      "auto_contract": "Optional 1.21.1 legacy plugin contributions via Plugin API",
+      "members": [
+        {
+          "from": "nekujs_addon",
+          "to": "plugin_discovery",
+          "contract": "Optional 1.21.1 legacy plugin contributions via Plugin API"
+        }
+      ]
+    },
+    {
+      "from": "plugin_runtime",
+      "to": "script_engine_sandbox",
+      "contract": "Frozen compilers, bindings, adapters and the script module catalog",
+      "auto_contract": "Frozen compilers, bindings, adapters and the script module catalog",
+      "members": [
+        {
+          "from": "immutable_plugin_runtime",
+          "to": "script_engine_sandbox",
+          "contract": "Frozen compilers, bindings, adapters and the script module catalog"
+        }
+      ]
+    },
+    {
+      "from": "plugin_runtime",
       "to": "events_gameplay_recipes",
-      "contract": "Legacy recipe schema sources bridge"
+      "contract": "Frozen EventGroups, recipe namespaces & schema overrides",
+      "auto_contract": "Frozen EventGroups, recipe namespaces & schema overrides",
+      "members": [
+        {
+          "from": "immutable_plugin_runtime",
+          "to": "events_gameplay_recipes",
+          "contract": "Frozen EventGroups, recipe namespaces & schema overrides"
+        }
+      ]
+    },
+    {
+      "from": "plugin_runtime",
+      "to": "probe_authoring_gates",
+      "contract": "Public module contracts and aliases in NekoScriptCatalogSnapshot",
+      "auto_contract": "Public module contracts and aliases in NekoScriptCatalogSnapshot",
+      "members": [
+        {
+          "from": "immutable_plugin_runtime",
+          "to": "probe_authoring_gates",
+          "contract": "Public module contracts and aliases in NekoScriptCatalogSnapshot"
+        }
+      ]
     }
   ]
 }

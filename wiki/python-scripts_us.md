@@ -7,7 +7,7 @@
 
 Python support is built into NekoJS. Put a `.py` file in a script folder and it loads just like a `.js` file.
 
-You don't need to install Python, and you don't need to `pip install` anything. NekoJS converts your Python code to JavaScript and runs it on Graal. Ordinary Bindings such as `Item` remain available directly. Java plugin/native Event Groups are module-only; the recipe example below uses a local JavaScript bridge because Python import syntax cannot name their module paths.
+You don't need to install Python, and you don't need to `pip install` anything. NekoJS converts your Python code to JavaScript and runs it on Graal. Ordinary Bindings such as `Item` remain available directly. Java plugin and native Event Groups are available through modules. The recipe example below uses a local JavaScript bridge.
 
 Keep in mind that this is not full Python. Only part of the syntax and built-in functions are supported, and there is no Python standard library. This page explains what works and what doesn't.
 
@@ -60,7 +60,7 @@ For configuration details, see [Probe type generation](probe-type-generation_us)
 <a id="wiki-section-4"></a>
 ## A practical example
 
-Create `nekojs/server_scripts/event_bridge.js` first. Python dotted imports resolve only local files, so this JavaScript file re-exports the Event Group from `nekojs:event/versioned`.
+Create `nekojs/server_scripts/event_bridge.js` first. This JavaScript file re-exports the Event Group from `nekojs:event/versioned`.
 
 ```javascript
 // nekojs/server_scripts/event_bridge.js
@@ -277,13 +277,23 @@ kit = make_kit('starter', ['minecraft:bread'])
 
 Rules:
 
-- Module names are paths relative to the current file: `foo` is `foo.py` (or `foo.js`) in the same folder, and `lib.kits` is `lib/kits.py`.
+- Local module paths are relative to the current file. `foo` is `foo.py` (or `foo.js`) in the same folder, and `lib.kits` is `lib/kits.py`.
 - `import` must be at the top level of the file, not inside a function.
 - Relative imports starting with a dot (`from .foo import x`) and `from foo import *` are not supported. `from nekojs import *` is the only exception.
-- You can't create an instance of an imported class directly with `Box(1)`. Provide a function in that file that creates it (like `make_kit` above) and import the function.
+- For a class defined in a local file without module declarations, provide a factory in that file and import it, as in the `make_kit` example above.
 - There is no Python standard library. `import math` or `from typing import List` is treated as importing a file from the same folder and fails. For math, use JavaScript's `Math` directly, for example `Math.floor(x)`.
 
-Ordinary global Bindings such as `Item` need no runtime import. Java plugin/native Event Groups require a module import; use the local JavaScript bridge above. Python has no direct dotted-import spelling for `nekojs:event/versioned` or owner-qualified plugin event routes.
+**Importing registered modules.** Imports under `nekojs.modules` load a module at runtime. Here is an example using `node:path`.
+
+```python
+from nekojs.modules.node.path import join
+
+print(join("data", "recipes"))
+```
+
+A mod that registers `example:geometry` exposes it at `nekojs.modules.example.geometry`. When the frontend identifies `Point` as a constructor-only class, you can call `Point(3)` after importing it. If a value supports both calls and construction, Python uses an ordinary call. Run `/nekojs probe python` to see the exports and import paths. Path components containing punctuation or reserved names are escaped.
+
+Ordinary global bindings such as `Item` need no runtime import. Java plugin and native Event Groups require a module import. You can use the local JavaScript bridge above.
 
 <a id="wiki-section-14"></a>
 ## Support at a glance

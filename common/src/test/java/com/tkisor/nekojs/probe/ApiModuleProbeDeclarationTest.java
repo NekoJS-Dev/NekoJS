@@ -56,7 +56,7 @@ class ApiModuleProbeDeclarationTest {
         var snapshot = new NekoScriptCatalogSnapshot(List.of(ScriptType.SERVER), List.of(), List.of(tick.event(), chat.event(),
                 EventCatalogEntry.ofScriptEvent("CustomEvents", "changed", ScriptType.SERVER)), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of(),
-                List.of(), List.of(), List.of(binding, pluginBinding), List.of(event, tick, chat, keyed, indexed, selected));
+                List.of(), List.of(), List.of(binding, pluginBinding), List.of(event, tick, chat, keyed, indexed, selected), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.api"), List.of(), List.of(), List.of(), 1, "SMART"));
         var reflector = new TypeReflector();

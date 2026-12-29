@@ -10,7 +10,7 @@ import com.tkisor.nekojs.api.plugin.NekoExtensionHandle;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPointTestAccess;
 import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
-import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
+import com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar;
 import com.tkisor.nekojs.api.plugin.PluginLifecycleRegister;
 import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleRegister;
@@ -51,8 +51,7 @@ class PluginHookPairingTest {
             new Channel(BindingsPoint.ID, "registerBinding", "BindingsPoint", List.of(BindingRegistry.class.getName())),
             new Channel(AdaptersPoint.ID, "registerAdapters", "AdaptersPoint", List.of(JSTypeAdapterRegistry.class.getName())),
             new Channel(TypeDocsPoint.ID, "registerTypeDocs", "TypeDocsPoint", List.of(TypeDocsRegister.class.getName())),
-            new Channel(NodeTypeDocsPoint.ID, "registerNodeTypeDocs", "NodeTypeDocsPoint", List.of(TypeDocsRegister.class.getName())),
-            new Channel(NodeModulesPoint.ID, "registerNodeModules", "NodeModulesPoint", List.of(NodeModuleRegister.class.getName())),
+            new Channel(ScriptModulesPoint.ID, "registerScriptModules", "ScriptModulesPoint", List.of(ScriptModuleRegistrar.class.getName())),
             new Channel(ScriptCompilersPoint.ID, "registerScriptCompilers", "ScriptCompilersPoint", List.of(ScriptCompilerRegistrar.class.getName())),
             new Channel(ScriptPreflightsPoint.ID, "registerScriptPreflights", "ScriptPreflightsPoint", List.of(ScriptPreflightRegistry.class.getName())),
             new Channel(ScriptPropertiesPoint.ID, "registerScriptProperties", "ScriptPropertiesPoint", List.of(ScriptPropertyRegistry.class.getName())),

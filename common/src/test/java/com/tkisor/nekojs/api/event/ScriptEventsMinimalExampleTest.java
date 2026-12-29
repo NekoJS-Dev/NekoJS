@@ -13,7 +13,6 @@ import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.bindings.static_access.ScriptEventsJS;
 import com.tkisor.nekojs.core.DefaultScriptEventBridge;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.api.ApiModuleInstaller;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -22,7 +21,6 @@ import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
-import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
 import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
@@ -105,9 +103,8 @@ class ScriptEventsMinimalExampleTest {
         IOAccess io = IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
                 new SandboxPolicy(config, paths), paths, cache)).build();
         startupContext = Context.newBuilder("js").allowAllAccess(true).allowIO(io).build();
-        startupRuntime = NekoNodeModuleInstaller.install(startupContext, ScriptType.STARTUP,
-                new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(), new ScriptFilePolicy(compilers)),
-                paths, new DefaultErrorTracker(paths, config), config, cache);
+        startupRuntime = NekoNodeModuleInstaller.install(startupContext, ScriptType.STARTUP, paths,
+                new DefaultErrorTracker(paths, config), config, cache);
         ApiModuleInstaller.install(startupContext, runtime, ScriptType.STARTUP);
         ScriptContextRegistry.bind(startupContext, ScriptType.STARTUP);
         serverContext = Context.newBuilder("js").allowAllAccess(true).build();
@@ -190,7 +187,6 @@ class ScriptEventsMinimalExampleTest {
         @Override public List<JSTypeAdapter<?>> adapters() { return List.of(); }
         @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
         @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
-        @Override public Map<String, String> nodeModules() { return Map.of(); }
         @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
         @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
         @Override public void afterRecipes(RecipeLifecycleContext context) {}

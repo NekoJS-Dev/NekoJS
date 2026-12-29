@@ -119,10 +119,8 @@ class LegacyCjsBridgeCharacterizationTest {
                     new NekoModulePipeline(compilers, config),
                     new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                     NekoTrustContext.local());
-            NekoNodeModuleInstaller.install(context, ScriptType.TEST,
-                    new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(),
-                            new ScriptFilePolicy(compilers)),
-                    paths, new DefaultErrorTracker(paths, config), config, cache);
+            NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
+                    new DefaultErrorTracker(paths, config), config, cache);
 
             var path = context.eval("js",
                     "globalThis.__nekoNodeResolve('node:path').posix.join('/a', 'b')");

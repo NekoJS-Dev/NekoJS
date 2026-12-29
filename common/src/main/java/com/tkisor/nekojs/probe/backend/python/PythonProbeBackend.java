@@ -207,6 +207,7 @@ public final class PythonProbeBackend implements ProbeBackend {
         writeRegistryBuilderStubs(files, snapshot);
 
         PythonApiModuleRenderer.writeModuleStubs(files, snapshot, typeR, availableFqns, wideningAliases);
+        files.putAll(PythonModuleDeclarations.render(snapshot.scriptModules()));
 
         writeBindingsInit(files, snapshot, availableFqns, typeR, globals);
 
@@ -840,8 +841,13 @@ public final class PythonProbeBackend implements ProbeBackend {
               at the **workspace root** - open the game directory (or `nekojs/`) in your
               editor, not a parent folder of it.
 
-            After `from nekojs import *`, the global bindings (`Item`, `ServerEvents`,
-            `Utils`, ...) and the Java types they expose become visible for completion.
+            Global bindings such as `Item` and `Utils` expose their Java types for completion.
+            Import registered modules separately. For example, to use `node:path`:
+
+            ```python
+            from nekojs.modules.node.path import join
+            filename = join('config', 'example.json')
+            ```
 
             ## Regenerate
 
@@ -850,8 +856,8 @@ public final class PythonProbeBackend implements ProbeBackend {
             ## Notes
 
             - Java types are organized under `nekojs._java.<java.package>`.
-            - Generics are flattened (type variables render as `Any`); member names, parameter
-              counts, and field types are preserved — sufficient for day-to-day completion.
+            - Java type variables render as `Any`. Script modules retain portable type parameters
+              and overloads. Dynamic values and unsupported types use `Any`.
             - `py.typed` marks this as a typed package (PEP 561).
             """;
 }

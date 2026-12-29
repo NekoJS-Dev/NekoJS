@@ -22,8 +22,7 @@ public final class MergePolicy {
         this.tier = tier;
     }
 
-    /// The first contribution for a key wins; later ones are ignored with a warning (for example
-    /// `node_modules`).
+    /// The first contribution for a key wins. Later ones are ignored with a warning.
     public static MergePolicy firstWin() {
         return new MergePolicy(Tier.FIRST_WIN);
     }

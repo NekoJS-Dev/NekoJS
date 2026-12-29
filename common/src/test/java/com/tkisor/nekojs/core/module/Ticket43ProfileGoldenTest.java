@@ -3,7 +3,6 @@ package com.tkisor.nekojs.core.module;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.ui.InspectorNode;
 import com.tkisor.nekojs.api.ui.InspectorSnapshots;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -56,9 +55,7 @@ class Ticket43ProfileGoldenTest {
         IOAccess io = IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
                 new SandboxPolicy(sandbox, paths), paths, cache)).build();
         context = Context.newBuilder("js").allowAllAccess(true).allowIO(io).build();
-        NekoModuleResolver resolver = new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(),
-                new ScriptFilePolicy(compilers));
-        NekoNodeModuleInstaller.install(context, ScriptType.TEST, resolver, paths,
+        NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
                 new DefaultErrorTracker(paths, sandbox), sandbox, cache);
         try (var input = getClass().getResourceAsStream("/nekojs/language-ts-examples/tsx/ui-profile-golden.tsx")) {
             assertNotNull(input, "the profile fixture must exist");

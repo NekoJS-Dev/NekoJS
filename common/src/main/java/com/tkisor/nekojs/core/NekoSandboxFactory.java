@@ -9,7 +9,6 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.log.LoggerStream;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
-import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
 import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
@@ -74,7 +73,7 @@ public final class NekoSandboxFactory {
 
     /** Shared engines require the exact host-access configuration for every Context. */
     public BuiltinUiRuntime createBuiltinUiRuntime() {
-        return new BuiltinUiRuntime(core.engine(), hostAccess.get(), preparationCache.languagePipelines());
+        return new BuiltinUiRuntime(core.engine(), hostAccess.get(), preparationCache.moduleCatalog());
     }
 
     /** Construction guard for the runtime root: the factory and root must share one cache. */
@@ -126,13 +125,7 @@ public final class NekoSandboxFactory {
 
             ctx.eval("js", CONSOLE_PATCH_JS);
             ctx.eval("js", "Java.loadClass = Java.type;");
-            nodeRuntime = NekoNodeModuleInstaller.install(ctx, type,
-                    new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(),
-                            moduleSession.filePolicy()),
-                    paths,
-                    core.errorTracker(),
-                    config,
-                    moduleSession);
+            nodeRuntime = NekoNodeModuleInstaller.install(ctx, type, paths, core.errorTracker(), config, moduleSession);
 
             Set<String> registeredExtensions = new LinkedHashSet<>(moduleSession.filePolicy().supportedExtensionsInOrder());
             registeredExtensions.remove(".js");

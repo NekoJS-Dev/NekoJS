@@ -130,7 +130,7 @@ test {
         'probe-ts-interface-overloads', 'probe-ts-interface-static',
         'probe-ts-manual-array-references', 'probe-ts-manual-references',
         'probe-ts-member-names', 'probe-ts-method-bounds',
-        'probe-ts-mixed-quote-import', 'probe-ts-mixin-declarations',
+        'probe-ts-mixed-quote-import', 'probe-ts-mixin-declarations', 'probe-ts-modules',
         'probe-ts-mixin-hooks', 'probe-ts-native-recipe-handlers',
         'probe-ts-object-projection', 'probe-ts-owner-generics',
         'probe-ts-raw-input', 'probe-ts-raw-output',

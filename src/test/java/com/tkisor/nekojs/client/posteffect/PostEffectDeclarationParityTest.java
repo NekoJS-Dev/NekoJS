@@ -93,7 +93,7 @@ class PostEffectDeclarationParityTest {
                 List.of(), List.of(), List.of(),
                 List.of(new ModuleEventCatalogEntry(
                         "nekojs:event/versioned", "nekojs",
-                        BindingExposure.Category.VERSION, ScriptType.CLIENT, event)));
+                        BindingExposure.Category.VERSION, ScriptType.CLIENT, event)), List.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.client.posteffect"), List.of(), List.of(), List.of(), 1, "SMART"));
         var classes = List.copyOf(ProbeCoordinator.collectClasses(snapshot, config));

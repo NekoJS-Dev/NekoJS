@@ -18,10 +18,6 @@ import java.util.Objects;
 
 /// Built-in extension point `nekojs:type_docs`. Collects lists of documentation and declaration
 /// entries without keyed conflicts.
-///
-/// The [Bucket] accumulator and the [TypeDocsSnapshot] output are also used by the twin point
-/// `nekojs:node_type_docs` ([NodeTypeDocsPoint]). Both points share the [TypeDocsRegister]
-/// registration interface and differ only in which plugins they collect.
 public final class TypeDocsPoint {
 
     /** Extension point id. */
@@ -40,7 +36,7 @@ public final class TypeDocsPoint {
         }
     }
 
-    /** Shared products for type_docs and node_type_docs; class replacements resolve after both products merge. */
+    /// Resolved contributions in stable plugin order, grouped by declaration category.
     record TypeDocsSnapshot(
             List<TypeDocCatalogEntry> docs,
             List<ManualDeclarationCatalogEntry> manualDeclarations,
@@ -52,9 +48,9 @@ public final class TypeDocsPoint {
             docs = docs.stream().sorted(Comparator.comparingInt(TypeDocCatalogEntry::priority)).toList();
             manualDeclarations = manualDeclarations.stream()
                     .sorted(Comparator.comparingInt(ManualDeclarationCatalogEntry::priority)).toList();
-            classDeclarations = List.copyOf(classDeclarations);
-            beanAliasExclusions = List.copyOf(beanAliasExclusions);
-            beanMethodProjections = List.copyOf(beanMethodProjections);
+            classDeclarations = ClassDeclarationCatalogEntry.resolve(classDeclarations);
+            beanAliasExclusions = beanAliasExclusions.stream().distinct().toList();
+            beanMethodProjections = beanMethodProjections.stream().distinct().toList();
             registryBuilderSurfaces = registryBuilderSurfaces.stream()
                     .sorted(Comparator.comparing(RegistryBuilderSurfaceEntry::builderName)
                             .thenComparing(RegistryBuilderSurfaceEntry::typeName))

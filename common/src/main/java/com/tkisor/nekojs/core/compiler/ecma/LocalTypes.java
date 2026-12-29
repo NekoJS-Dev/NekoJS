@@ -96,6 +96,7 @@ final class LocalTypes {
                 case Intersection intersection -> pending.addAll(intersection.parts());
                 case Literal ignored -> {}
                 case Enumeration ignored -> {}
+                case Callable ignored -> {}
                 case Opaque ignored -> {}
             }
         }

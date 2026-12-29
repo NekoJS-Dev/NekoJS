@@ -3,7 +3,8 @@ package com.tkisor.nekojs.core.module;
 public enum NekoModuleKind {
     SCRIPT,
     JSON,
-    BUILTIN,
+    REGISTERED,
+    API,
     JAVA_MODULE,
     SPECIAL
 }

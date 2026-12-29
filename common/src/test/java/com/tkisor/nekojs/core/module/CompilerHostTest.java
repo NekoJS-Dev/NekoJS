@@ -4,8 +4,8 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
+import com.tkisor.nekojs.api.module.ScriptModule;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -15,6 +15,7 @@ import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
+import com.tkisor.nekojs.core.node.BundledModules;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
@@ -38,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -74,17 +76,16 @@ class CompilerHostTest {
         final NekoScriptModuleLoaderHost host;
 
         Generation() {
-            this(root, registry, config);
+            this(root, config);
         }
 
-        Generation(NekoModulePipelineCache owner, ScriptCompilerRegistry registry, SandboxConfig config) {
+        Generation(NekoModulePipelineCache owner, SandboxConfig config) {
             cache = owner.openSession(ScriptType.TEST, view);
             IOAccess io = IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
                     new SandboxPolicy(config, paths), paths, cache)).build();
             context = Context.newBuilder("js").allowAllAccess(true).allowIO(io).build();
-            runtime = NekoNodeModuleInstaller.install(context, ScriptType.TEST,
-                    new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(), new ScriptFilePolicy(registry)),
-                    paths, new DefaultErrorTracker(paths, config), config, cache);
+            runtime = NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
+                    new DefaultErrorTracker(paths, config), config, cache);
             host = context.getBindings("js").getMember("__nekoScriptModuleLoaderHost").asHostObject();
         }
 
@@ -108,7 +109,7 @@ class CompilerHostTest {
         return tree.getMember("children").getArrayElement(0).getMember("props").getMember("text").asString();
     }
 
-    @Test void thirdPartyFrontendsReceiveUserNodeAndUiOptionsAndDefaultToFreshTransforms() throws Exception {
+    @Test void thirdPartyFrontendsReceiveIndependentUserModuleAndUiOptionsAndDefaultToFreshTransforms() throws Exception {
         record Call(String file, CompileOptions options) {}
         var calls = new ArrayList<Call>();
         var plugins = ScriptCompilersPoint.createBundledRegistry();
@@ -135,25 +136,203 @@ class CompilerHostTest {
         var pipelines = LanguagePipelineSelection.standalone(plugins, settings);
         assertEquals("nekojs:javascript", pipelines.frontend(".js").frontend().id());
         assertEquals("nekojs:javascript", pipelines.frontend(".mjs").frontend().id());
+        var modules = new ScriptModuleCatalog.Builder(plugins);
+        var registrar = modules.scopedTo("fixture");
+        BundledModules.register(module -> {
+            String id = switch (module.id()) {
+                case "nekojs/jsx-runtime" -> "fixture:ts";
+                case "nekojs:internal/error-dashboard" -> "fixture:tsx";
+                default -> module.frontend();
+            };
+            registrar.register(new ScriptModule(module.id(), module.aliases(), module.filename(), module.source(),
+                    id, module.requires(), module.format(), module.api(), module.declarations()));
+        });
+        registrar.register(ScriptModule.builder("fixture:auto").source("module.ts", "export const x: number = 1;").build());
+        var catalog = modules.freeze();
+        assertEquals("nekojs:typescript", catalog.module("fixture:auto").capture().frontend().id());
         var entry = write("entry.cjs", "module.exports = 42;");
         var typed = write("user.ts", "const x: number = 42;");
         try (var owner = new NekoModulePipelineCache(new NekoModulePipeline(pipelines),
-                new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local());
+                new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local(), catalog);
              var engine = Engine.create("js");
-             var ui = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(), pipelines)) {
+             var ui = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(), catalog)) {
             for (int generation = 0; generation < 2; generation++) {
                 calls.clear();
-                try (var scripts = new Generation(owner, plugins, settings); var session = ui.open(Runnable::run)) {
+                try (var scripts = new Generation(owner, settings); var session = ui.open(Runnable::run)) {
                     assertTrue(session.errorDashboardFactory(new I18nTestFacade((key, args) -> key)).canExecute());
                     assertEquals("module.exports = 42;", scripts.cache.prepare(entry).code());
                     assertFalse(scripts.cache.prepare(typed).code().contains(": number"));
                     assertTrue(calls.contains(new Call("entry.cjs", new CompileOptions(CompileOptions.JsxRuntime.AUTOMATIC,
-                            false, CompileOptions.Purpose.USER_MODULE, false))));
-                    assertTrue(calls.contains(new Call("user.ts", CompileOptions.AUTOMATIC_JSX)));
-                    assertTrue(calls.contains(new Call("jsx-runtime.ts", CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_NODE))));
+                            false, CompileOptions.Purpose.USER_MODULE, false, catalog.index()))));
+                    assertTrue(calls.contains(new Call("user.ts", CompileOptions.AUTOMATIC_JSX.withModules(catalog.index()))));
+                    assertFalse(calls.stream().anyMatch(call -> call.file().equals("path.ts") || call.file().equals("module.ts")));
+                    assertTrue(calls.contains(new Call("jsx-runtime.ts", CompileOptions.builtin(CompileOptions.Purpose.SCRIPT_MODULE)
+                            .withModules(catalog.index()))));
                     assertTrue(calls.contains(new Call("jsx-runtime.ts", CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_UI))));
                     assertTrue(calls.contains(new Call("error-dashboard.tsx", CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_UI))));
                 }
+            }
+        }
+    }
+
+    private NekoModulePipelineCache withModules(ScriptModule... modules) {
+        var builder = new ScriptModuleCatalog.Builder(registry);
+        var registrar = builder.scopedTo("addon");
+        for (var module : modules) registrar.register(module);
+        BundledModules.register(builder.scopedTo("nekojs"));
+        return owner(builder);
+    }
+
+    private NekoModulePipelineCache owner(ScriptModuleCatalog.Builder builder) {
+        return new NekoModulePipelineCache(new NekoModulePipeline(registry, config), new SourceMapRegistry(paths.root()),
+                new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local(), builder.freeze());
+    }
+
+    @Test void pluginEsmAndCommonJsShareAliasesAcrossImportsAndRequireInEachGeneration() throws Exception {
+        var main = ScriptModule.builder("addon:tools/main").alias("addon-tools").source("main.ts", """
+                import { twice } from '@addon/math'
+                import { plus } from 'addon:increment'
+                export let calls: number = 0
+                export function compute(n: number): number { calls++; return plus(twice(n)) }
+                export default 'ready'
+                """).frontend("nekojs:typescript").build();
+        var python = ScriptModule.builder("addon:increment").source("increment.py", """
+                def plus(n: int) -> int:
+                    return n + 1
+                """).frontend("nekojs:python").build();
+        var math = ScriptModule.builder("addon:math").alias("@addon/math").source("math.cjs", """
+                const path = require('node:path')
+                module.exports = {
+                    twice(n) { return n * 2 }, delete: 9, 'two-words': 10,
+                    default: 'label', file: path.basename('abc/file')
+                }
+                """).format(ScriptModule.Format.COMMON_JS).requires("path").build();
+        Files.createDirectories(paths.nodeModules());
+        Files.writeString(paths.nodeModules().resolve("addon-tools.js"), "throw Error('Shadow module')");
+        var entry = write("consumer.mjs", """
+                import label, {compute, calls} from 'addon-tools'
+                import * as a from 'addon:tools/main'
+                import * as b from 'addon-tools'
+                import math, {delete as remove, 'two-words' as quoted} from 'addon:math'
+                import {isBuiltin} from 'node:module'
+                import * as m from '@addon/math'
+                const required = require('addon-tools')
+                export const names = quoted === m['two-words'] && quoted === 10 && m.default.default === 'label'
+                    && isBuiltin('addon-tools') && !isBuiltin('node:addon-tools')
+                export const result = [
+                    a === b, a === required, label === required.default, label,
+                    math === m.default, math === require('@addon/math'), math.file, remove,
+                    calls, compute(6), required.calls, calls
+                ].join('|')
+                const alias = 'addon-tools'
+                export function lookup(id) { return import(id) }
+                export const sameDynamicModule = (await lookup(alias)) === a
+                export const sameCommonJsDefault = (await import('addon:math')).default === math
+                """);
+        try (var owner = withModules(main, python, math)) {
+            for (int generation = 0; generation < 2; generation++) {
+                try (var scripts = new Generation(owner, config)) {
+                    var value = (Value) scripts.host.loadEntryAsync(entry.toString()).get(10, TimeUnit.SECONDS);
+                    assertEquals("true|true|true|ready|true|true|file|9|0|13|1|1", value.getMember("result").asString());
+                    assertEquals(scripts.host.resolveNativeImport(entry.toString(), "addon-tools"),
+                            scripts.host.resolveNativeImport(entry.toString(), "addon:tools/main"));
+                    assertTrue(value.getMember("names").asBoolean());
+                    assertTrue(value.getMember("sameDynamicModule").asBoolean());
+                    assertTrue(value.getMember("sameCommonJsDefault").asBoolean());
+                    assertThrows(IOException.class, () -> scripts.host.requireFrom(entry.toString(), "nekojs:internal/define"));
+                }
+            }
+        }
+    }
+
+    @Test void pythonCanConstructTypeScriptExportsInBothPluginsAndUserScripts() throws Exception {
+        var geometry = ScriptModule.builder("example:geometry").source("geometry.ts", """
+                export class Point {
+                    x: number
+                    constructor(x: number) { this.x = x }
+                }
+                """).build();
+        var entry = ScriptModule.builder("example:entry").source("entry.ts", """
+                export { Point as Position } from "example:geometry"
+                """).build();
+        var plugin = ScriptModule.builder("example:points").source("points.py", """
+                from nekojs.modules.example.entry import Position
+                def point():
+                    return Position(3)
+                """).frontend("nekojs:python").build();
+        write("user.py", """
+                from nekojs.modules.example.geometry import Point
+                from nekojs.modules.example.points import point
+                def total():
+                    return Point(3).x + point().x
+                """);
+        try (var owner = withModules(plugin, entry, geometry); var scripts = new Generation(owner, config)) {
+            assertTrue(owner.moduleCatalog().index().isConstructor("example:geometry", "Point"));
+            assertTrue(owner.moduleCatalog().index().isConstructor("example:entry", "Position"));
+            assertEquals(6, scripts.load("user.py").invokeMember("total").asInt());
+        }
+    }
+
+    @Test void publicModulesCanInitializeBeforeAnyNodeBootstrap() {
+        var builder = new ScriptModuleCatalog.Builder(registry);
+        var modules = builder.scopedTo("addon");
+        modules.register(ScriptModule.builder("addon:boot").format(ScriptModule.Format.BOOTSTRAP)
+                .source("boot.js", "globalThis.seen = globalThis.__nekoScriptRequire('addon:main').result;")
+                .requires("addon:main").build());
+        modules.register(ScriptModule.builder("addon:main")
+                .source("main.ts", "import { n } from 'addon-base'; export const result: number = n + 1;").build());
+        modules.register(ScriptModule.builder("addon:base").alias("addon-base")
+                .source("base.cjs", "module.exports = { n: 41 };").format(ScriptModule.Format.COMMON_JS).build());
+        try (var owner = owner(builder); var scripts = new Generation(owner, config)) {
+            assertEquals(42, scripts.context.eval("js", "globalThis.seen").asInt());
+            assertFalse(scripts.context.getBindings("js").hasMember("__nekoNodeInternal"));
+        }
+    }
+
+    @Test void scriptModuleRoutesAreReadOnlyBeforeAndAfterPublication() {
+        var attempt = ScriptModule.builder("addon:check").source("check.cjs", """
+                const table = globalThis.__nekoScriptModules
+                let pending = false
+                try {
+                    require('addon:check')
+                } catch (error) {
+                    pending = error.message.includes('NEKO-1038')
+                }
+                module.exports = pending && Object.isFrozen(table)
+                    && !Reflect.defineProperty(table, 'partial', { value: {} })
+                    && !Reflect.set(table, 'node:path', {})
+                    && !Reflect.set(table, 'addon:check', false)
+                    && require('path') === require('node:path')
+                """).format(ScriptModule.Format.COMMON_JS).requires("node:path").build();
+        try (var owner = withModules(attempt); var scripts = new Generation(owner, config)) {
+            assertTrue(scripts.context.eval("js", """
+                    (() => {
+                        const table = globalThis.__nekoScriptModules
+                        return table['addon:check'] === true && !Object.hasOwn(table, 'partial')
+                            && !Reflect.set(globalThis, '__nekoScriptRequire', null)
+                            && !Reflect.set(globalThis, '__nekoScriptModules', null)
+                            && !Reflect.deleteProperty(table, 'node:path')
+                            && !Reflect.defineProperty(table, 'late', { value: {} })
+                    })()
+                    """).asBoolean());
+        }
+    }
+
+    @Test void generatedImportsAreValidatedBeforeExecutingAnyScriptModule() {
+        var main = ScriptModule.builder("addon:main")
+                .source("main.ts", "import {x} from 'addon:other'; export const n: number = x;").build();
+        var cycle = ScriptModule.builder("addon:other")
+                .source("other.js", "export {n as x} from 'addon:main';").build();
+        for (var cases : List.of(List.of(main), List.of(main, cycle))) {
+            try (var owner = withModules(cases.toArray(ScriptModule[]::new));
+                 var session = owner.openSession();
+                 var context = Context.newBuilder("js").allowAllAccess(true).build()) {
+                var failure = assertThrows(IllegalArgumentException.class, () ->
+                        NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
+                                new DefaultErrorTracker(paths, config), config, session));
+                assertTrue(failure.getMessage().contains("addon:main"));
+                assertTrue(failure.getMessage().contains("addon:other"));
+                assertFalse(context.getBindings("js").hasMember("__nekoScriptModules"));
             }
         }
     }

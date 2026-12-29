@@ -122,8 +122,33 @@ Fabric 按模组元数据确定扫描范围，注解的 `requiredMods` 只负责
 | `registerBinding(BindingRegistry)` | 注册全局绑定，见下文 |
 | `registerAdapters(JSTypeAdapterRegistry)` | 注册类型适配器，让 Java 参数接受字符串、对象等多种 JS 输入。见 [类型适配器](type-adapters_cn) |
 | `registerTypeDocs(TypeDocsRegister)` | 补充或替换补全声明，见下文 |
-| `registerNodeModules(NodeModuleRegister)` | 注册可以 `require('id')` 的 JS 模块 |
-| `registerNodeTypeDocs(TypeDocsRegister)` | 给这些模块提供 `declare module` 声明 |
+| `registerScriptModules(ScriptModuleRegistrar)` | 注册脚本模块，选择前端并将公开导出提供给 Probe |
+
+**注册脚本模块**　从 `com.tkisor.nekojs.api.module` 导入 `ScriptModule`，从 `com.tkisor.nekojs.api.plugin` 导入 `ScriptModuleRegistrar`。下面的 `MyPlugin` 从自己的 JAR 加载 Python 源码。
+
+```java
+@Override
+public void registerScriptModules(ScriptModuleRegistrar modules) {
+    modules.register(ScriptModule.builder("example:math")
+            .resource(MyPlugin.class, "/example/math.py")
+            .frontend("nekojs:python")
+            .alias("example-math")
+            .build());
+}
+```
+
+将以下文件放入 `src/main/resources/example/math.py`。
+
+```python
+def add(a: int, b: int) -> int:
+    return a + b
+```
+
+JavaScript 和 TypeScript 用 `import { add } from "example:math"`，Python 用 `from nekojs.modules.example.math import add`。Probe 从源码注解提取参数和返回类型，分别生成 `.d.ts` 和 `.pyi`。别名和主名称共享同一份导出。每个模块都能指定独立的前端，即使扩展名相同也可以选择不同插件。
+
+默认格式是 ES 模块，引擎会按静态导入排序。CommonJS 模块使用 `.format(ScriptModule.Format.COMMON_JS)`，并通过 `.requires("example:math")` 声明初始化时要用的依赖。注册模块在上下文创建时同步安装，不能有循环依赖或顶层 `await`。
+
+前端可以实现 `IScriptCompiler.describe(file, source, options)`，在擦除类型前返回 `ModuleApi`。提取过程不执行模块。编译时，`options.modules()` 可查询其他模块的导出。动态导出可用 `.api(overrides)` 按名称补充。
 
 <a id="wiki-section-8"></a>
 ### 事件
@@ -158,7 +183,7 @@ Fabric 按模组元数据确定扫描范围，注解的 `requiredMods` 只负责
 
 在 `registerScriptCompilers(ScriptCompilerRegistrar)` 中调用 `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)`。相关类型位于 `com.tkisor.nekojs.api.compiler`。ID 使用唯一的小写命名空间，输出行为改变时更新实现版本。例如插件可以为 `.jsx` 和 `.tsx` 注册同一个前端。用户只在 [语言流水线](configuration_cn#language-pipelines) 的 `.jsx` 表指定这个 ID，`.tsx` 就仍然使用 `nekojs:tsx`。
 
-`IScriptCompiler.compile(file, source, options)` 接收 JSX 运行模式、模块开关、编译用途和类型检查开关，返回 `ScriptCompileResult`。结果包含 JavaScript、可选的 v3 源码映射和提示。提示中的行、UTF-16 列和偏移量从 0 开始。需要拒绝源码时抛出 `NekoCompileException`，其行列从 1 开始。前端可能并发调用，编译器应按 `options.purpose()` 区分用户模块、内置 Node 脚本、UI 和 Mixin 声明。
+`IScriptCompiler.compile(file, source, options)` 接收 JSX 运行模式、模块开关、编译用途和类型检查开关，返回 `ScriptCompileResult`。结果包含 JavaScript、可选的 v3 源码映射和提示。提示中的行、UTF-16 列和偏移量从 0 开始。需要拒绝源码时抛出 `NekoCompileException`，其行列从 1 开始。前端可能并发调用，编译器应按 `options.purpose()` 区分用户脚本、已注册脚本模块、内置 UI 和 Mixin 声明。
 
 `FrontendSemantics` 声明源、产物和附加能力。默认的 `PER_GENERATION` 会在新一代脚本中重新编译。只有结果完全取决于文件路径、源码、选项和实现版本时，才应声明 `CachePolicy.REUSABLE`。内置和外部前端共用此规则。具名注册也会加入自动候选，未具名注册仅参与自动匹配。`replaceLanguage` 只能修改自动匹配，不能改变配置指定的 ID。
 

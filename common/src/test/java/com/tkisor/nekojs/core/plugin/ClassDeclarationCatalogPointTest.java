@@ -37,20 +37,20 @@ class ClassDeclarationCatalogPointTest {
     }
 
     @Test
-    void commonAndNodeTypeDocsContributionsReachGlobalImmutableSnapshots() {
+    void independentTypeDocsContributionsReachGlobalImmutableSnapshots() {
         ClassDeclarationCatalogEntry commonReplacement = new ClassDeclarationCatalogEntry(
                 String.class, "export class $String { common(): void; }", Set.of(Integer.class), 1);
         ClassDeclarationCatalogEntry commonOnly = ClassDeclarationCatalogEntry.of(
                 Integer.class, "export class $Integer { commonOnly(): void; }");
         ClassDeclarationCatalogEntry nodeReplacement = new ClassDeclarationCatalogEntry(
-                String.class, "export class $String { node(): void; }", Set.of(Long.class), 5);
+                String.class, "export class $String { additional(): void; }", Set.of(Long.class), 5);
         ClassDeclarationCatalogEntry nodeOnly = ClassDeclarationCatalogEntry.of(
                 Long.class, "export class $Long { nodeOnly(): void; }");
 
         CommonContributor common = new CommonContributor(commonReplacement, commonOnly);
-        NodeContributor node = new NodeContributor(nodeReplacement, nodeOnly);
+        OtherContributor additional = new OtherContributor(nodeReplacement, nodeOnly);
         NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
-                List.of(common, node), new ScriptPropertyRegistry.Impl());
+                List.of(common, additional), new ScriptPropertyRegistry.Impl());
 
         List<ClassDeclarationCatalogEntry> expected = ClassDeclarationCatalogEntry.resolve(List.of(
                 commonReplacement, commonOnly, nodeReplacement, nodeOnly));
@@ -103,14 +103,14 @@ class ClassDeclarationCatalogPointTest {
     }
 
     @Test
-    void conflictingCommonAndNodeContributionsFailDuringBootstrap() {
+    void conflictingIndependentContributionsFailDuringBootstrap() {
         CommonContributor common = new CommonContributor(ClassDeclarationCatalogEntry.of(
                 String.class, "export class $String { common(): void; }"));
-        NodeContributor node = new NodeContributor(ClassDeclarationCatalogEntry.of(
-                String.class, "export class $String { node(): void; }"));
+        OtherContributor additional = new OtherContributor(ClassDeclarationCatalogEntry.of(
+                String.class, "export class $String { additional(): void; }"));
 
         IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                () -> NekoPluginBootstrap.bootstrap(List.of(common, node), new ScriptPropertyRegistry.Impl()));
+                () -> NekoPluginBootstrap.bootstrap(List.of(common, additional), new ScriptPropertyRegistry.Impl()));
         assertTrue(failure.getMessage().contains("[NEKO-4032]"), failure.getMessage());
     }
 
@@ -129,15 +129,15 @@ class ClassDeclarationCatalogPointTest {
         }
     }
 
-    private static final class NodeContributor implements NodeTypeDocsPoint.Contributor {
+    private static final class OtherContributor implements TypeDocsPoint.Contributor {
         private final List<ClassDeclarationCatalogEntry> entries;
 
-        private NodeContributor(ClassDeclarationCatalogEntry... entries) {
+        private OtherContributor(ClassDeclarationCatalogEntry... entries) {
             this.entries = List.of(entries);
         }
 
         @Override
-        public void registerNodeTypeDocs(TypeDocsRegister registry) {
+        public void registerTypeDocs(TypeDocsRegister registry) {
             entries.forEach(registry::registerClassDeclaration);
         }
     }

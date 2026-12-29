@@ -249,8 +249,11 @@ class ModulePipelineIsolationTest {
 
         for (Method method : NekoNodeModuleInstaller.class.getDeclaredMethods()) {
             if (method.getName().equals("install")) {
-                assertTrue(method.getParameterCount() == 7,
+                var parameters = List.of(method.getParameterTypes());
+                assertTrue(parameters.contains(NekoModulePipelineCache.class),
                         "NekoNodeModuleInstaller.install must receive the explicit cache: " + method);
+                assertTrue(!parameters.contains(NekoModuleResolver.class),
+                        "Module resolution must use the catalog and file policy of the supplied cache");
             }
         }
     }

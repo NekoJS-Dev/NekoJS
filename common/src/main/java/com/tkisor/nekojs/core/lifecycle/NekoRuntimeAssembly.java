@@ -115,7 +115,7 @@ public final class NekoRuntimeAssembly {
         // The sandbox shares the root's preparation cache. Closing the root releases it.
         NekoModulePipelineCache modulePreparationCache = new NekoModulePipelineCache(
                 new NekoModulePipeline(pipelines),
-                sourceMaps, virtualModules, trustContext);
+                sourceMaps, virtualModules, trustContext, pluginRuntime.moduleCatalog());
         // Until root construction completes, the assembly owns the preparation cache.
         BootstrapRollback.onFailure(modulePreparationCache::close);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, NekoJSPaths.get(), pluginRuntime, modulePreparationCache);

@@ -7,7 +7,6 @@ import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.data.ScriptId;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -17,7 +16,6 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.module.NekoModuleError;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
-import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
 import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
@@ -77,9 +75,7 @@ class ScriptExecutorPreflightTest {
                 .build();
         context = Context.newBuilder("js").allowAllAccess(true).allowIO(ioAccess).build();
         ScriptContextRegistry.bind(context, ScriptType.SERVER);
-        NekoModuleResolver resolver = new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(),
-                new ScriptFilePolicy(compilers));
-        nodeRuntime = NekoNodeModuleInstaller.install(context, ScriptType.SERVER, resolver, paths, tracker, config, cache);
+        nodeRuntime = NekoNodeModuleInstaller.install(context, ScriptType.SERVER, paths, tracker, config, cache);
         tracker.activateModuleViews(ScriptType.SERVER, context, cache, 1L);
         context.eval("js", "globalThis.PreflightFixture = { capture(value) { globalThis.__entryResult = value; } };");
         Set<String> globals = new HashSet<>(context.getBindings("js").getMemberKeys());

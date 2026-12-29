@@ -70,6 +70,8 @@ AI 查询服务返回的 `CONTROL_DISABLED`、`INDEX_UNAVAILABLE` 等返回码�
 | `NEKO-1034` | local type check warning | 对照声明检查 TS 或 TSX 中的值。如果检查未能完成，可运行 `tsc --noEmit`。此提示不会阻止加载 |
 | `NEKO-1035` | invalid schema request or descriptor | 从 `nekojs:types` 直接导入 `Schema` 并传入当前文件内可验证的数据类型。手写描述要检查版本和节点编号 |
 | `NEKO-1036` | schema validation failed | `parse` 拒绝了输入。按 `error.issues` 中的路径修正数据，或用 `safeParse` 处理失败 |
+| `NEKO-1037` | invalid script module catalog | 检查模块名和别名是否重复，核对前端 ID、文件扩展名、依赖顺序和导出声明。 |
+| `NEKO-1038` | script module installation failed | 按日志中的模块名和源码文件检查编译错误、导入和初始化代码。已注册模块需要同步安装。 |
 
 <a id="wiki-section-5"></a>
 ## 日志输出上限

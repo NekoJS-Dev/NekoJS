@@ -30,7 +30,7 @@ class NekoCommonBuiltinPluginTest {
     }
 
     @Test
-    void commonBuiltinRegistersLanguagesPropertiesAndNodeTypeDocs() {
+    void commonBuiltinRegistersLanguagesPropertiesAndModuleContracts() {
         ScriptPropertyRegistry.Impl scriptProps = new ScriptPropertyRegistry.Impl();
         NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
                 List.of(new NekoCommonBuiltinPlugin()), scriptProps);
@@ -49,8 +49,12 @@ class NekoCommonBuiltinPluginTest {
                     "script property " + prop.name + " must be registered");
         }
 
+        var path = runtime.scriptModules().stream().filter(module -> module.id().equals("node:path"))
+                .findFirst().orElseThrow();
+        assertEquals(List.of("node:path", "path"), path.specifiers());
+        assertEquals("nekojs:typescript", path.frontend());
+        assertTrue(path.api().values().stream().anyMatch(value -> value.name().equals("join")));
         assertTrue(runtime.manualDeclarations().stream()
-                        .anyMatch(d -> d.declaration() != null && d.declaration().contains("declare module")),
-                "built-in node module declarations must be present");
+                .noneMatch(d -> d.declaration() != null && d.declaration().contains("declare module")));
     }
 }

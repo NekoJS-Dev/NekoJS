@@ -155,7 +155,9 @@ Core classes:
 
 Plugins register an `IScriptCompiler` through the `nekojs:script_compilers` Extension Point. `NekoCommonBuiltinPlugin` contributes JS, TS, JSX and TSX, and `PythonTranspilerPlugin` contributes Python. The registry starts empty and freezes after plugin collection. Before script discovery, `LanguagePipelineSelection` resolves each extension from `engine.toml`. Standard extensions default to the IDs below. Other extensions without an ID use the last matching registration. An explicit ID must exist and declare the extension.
 
-`ScriptCompilerRegistry.capture` obtains the language, compiler and registry revision together. User modules, bundled Node scripts, the UI and the MixinJS workspace share the runtime selection. `CompileOptions` supplies all frontends with the JSX runtime, module policy, purpose and type checking flag. `ModuleTransformCache` reuses results across reloads only for frontends declaring `REUSABLE`. Preflight checks still use the current generation's bindings.
+`ScriptCompilerRegistry.capture` obtains the language, compiler and registry revision together. User scripts and development MixinJS workspaces use the configured frontends. `CompileOptions` supplies all frontends with the JSX runtime, module policy, purpose and type checking flag. `ModuleTransformCache` reuses results across reloads only for frontends declaring `REUSABLE`. Preflight checks still use the current generation's bindings.
+
+Once the compiler registry freezes, `nekojs:script_modules` collects script modules. NekoJS and other mods use the same `registerScriptModules` hook. The engine binds a frontend to each module, calls `describe` to extract public types and builds a read-only `ModuleIndex`. Compilers query imports through `CompileOptions.modules()`. Probe generates TypeScript and Python declarations from the same `ModuleContract` records. Modules execute separately in each context, with aliases sharing exports. Private bootstrap scripts and the error dashboard stay out of Probe.
 
 | Language | Built-in frontend | What it does |
 |---|---|---|

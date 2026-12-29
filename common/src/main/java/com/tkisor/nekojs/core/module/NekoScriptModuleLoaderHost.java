@@ -1,7 +1,5 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.api.ApiModuleNamespace;
-
 import com.tkisor.nekojs.api.annotation.CalledByDynamicCode;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -27,13 +25,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
-import java.util.Collection;
 import java.util.Locale;
 
 /// Loads CommonJS and ES modules using the caller's Graal context and host access policy.
@@ -54,7 +50,6 @@ public final class NekoScriptModuleLoaderHost {
     private final Map<String, Long> moduleRevisions;
     private final Map<String, String> modulePreparedKeys;
     private final Map<String, Path> modulePaths;
-    private final Set<String> registeredSpecialModules = ConcurrentHashMap.newKeySet();
     private final BiConsumer<Path, String> preparationObserver;
     private final ModuleReloadCoordinator reloadCoordinator;
     private final EsmModuleLifecycle esmLifecycle;
@@ -71,14 +66,14 @@ public final class NekoScriptModuleLoaderHost {
     public NekoScriptModuleLoaderHost(Context context, NekoModuleResolver resolver,
                                        NekoModulePipelineCache preparationCache) {
         this.context = context;
-        this.resolver = resolver;
+        this.resolver = resolver.withModules(preparationCache.moduleCatalog());
         this.preparationCache = preparationCache;
         this.virtualModules = preparationCache.virtualModules();
         this.stackTraceMapper = new StackTraceMapper(preparationCache.sourceMaps(), virtualModules);
-        this.esmLinker = new NekoEsmLinker(resolver, preparationCache);
+        this.esmLinker = new NekoEsmLinker(this.resolver, preparationCache);
         this.esmLinkCache = new NekoEsmLinkCache(esmLinker);
         this.esmRecordCache = new NekoEsmModuleRecordCache();
-        this.esmRewriter = new NekoNativeEsmSourceRewriter(resolver, preparationCache, virtualModules,
+        this.esmRewriter = new NekoNativeEsmSourceRewriter(this.resolver, preparationCache, virtualModules,
                 preparationCache.sourceMaps());
         this.dependencyGraph = new NekoModuleDependencyGraph();
         this.moduleCache = new ConcurrentHashMap<>();
@@ -124,11 +119,8 @@ public final class NekoScriptModuleLoaderHost {
         this.cjsBodyLineOffset = Math.max(0, cjsBodyLineOffset);
     }
 
-    /** Install the Java-side allow-list for plugin-defined special module ids. */
-    public void registerSpecialModules(Collection<String> moduleIds) {
-        if (moduleIds != null) {
-            registeredSpecialModules.addAll(moduleIds);
-        }
+    NekoNativeEsmSourceRewriter esmRewriter() {
+        return esmRewriter;
     }
 
     /// Receives an ES module namespace from dynamically evaluated JavaScript.
@@ -245,7 +237,7 @@ public final class NekoScriptModuleLoaderHost {
 
     private NekoResolvedModule resolveChildForRequire(String parentPath, String specifier) throws IOException {
         return resolveWithStage(parentPath, specifier,
-                () -> resolver.resolveForRequire(parentPath, specifier, registeredSpecialModules));
+                () -> resolver.resolveForRequire(parentPath, specifier));
     }
 
     @FunctionalInterface
@@ -322,20 +314,7 @@ public final class NekoScriptModuleLoaderHost {
             }
             NekoResolvedModule resolved = resolveChild(parentPath, specifier);
             recordDependency(parentPath, resolved);
-            if (resolved.special()) {
-                if (ApiModuleNamespace.isReserved(resolved.specifier())) return esmRewriter.apiModuleUri(resolved.specifier()).toString();
-                if ("nekojs:types".equals(resolved.specifier())) {
-                    return esmRewriter.syntheticNamedModuleUri(resolved.specifier(), "Schema").toString();
-                }
-                if ("nekojs/jsx-runtime".equals(resolved.specifier())) {
-                    // Native ESM linking needs the runtime names before guest evaluation.
-                    return esmRewriter.syntheticNamedModuleUri(resolved.specifier(), "jsx", "jsxs", "Fragment", "UI").toString();
-                }
-                if ("nekojs/jsx-workspace".equals(resolved.specifier())) {
-                    return esmRewriter.syntheticNamedModuleUri(resolved.specifier(), "createWorkspace").toString();
-                }
-                return esmRewriter.syntheticObjectModuleUri(resolved.specifier()).toString();
-            }
+            if (resolved.special()) return esmRewriter.specialModuleUri(resolved, null).toString();
             if (resolved.json()) {
                 String json = preparationCache.prepareJson(resolved.path());
                 observeExecutionKey(resolved.id(), resolved.path(), preparationCache.jsonExecutionKey(resolved.path(), json));

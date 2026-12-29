@@ -933,7 +933,7 @@ class PythonProbeBackendIntegrationTest {
                 List.of(ScriptType.SERVER), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(),
                 List.of(), List.of(), null, Map.of(),
-                List.of(), List.of(), moduleBindings, moduleEvents);
+                List.of(), List.of(), moduleBindings, moduleEvents, List.of());
 
         ProbeBackend.GenerateResult res = runGenerate(temp, snapshot, ir, List.of());
         assertTrue(res.success(), "generate failed: " + res.message());

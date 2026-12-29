@@ -2,9 +2,13 @@ package com.tkisor.nekojs.probe;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.BindingCatalogEntry;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.NekoScriptCatalogSnapshot;
+import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
+import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import com.tkisor.nekojs.api.facade.I18nFacade;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.probe.backend.typescript.TypeScriptProbeBackend;
 import com.tkisor.nekojs.probe.ir.TypeReflector;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -12,13 +16,9 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
-import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
-import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
-import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
-import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,13 +28,15 @@ class I18nProbeDeclarationTest {
         TestPlatformInit.ensureInitialized();
         Path output = Path.of("build/probe-ts-i18n");
         var docs = new ArrayList<TypeDocCatalogEntry>();
+        var globals = new ArrayList<ManualDeclarationCatalogEntry>();
         new NekoCommonBuiltinPlugin().registerTypeDocs(new TypeDocsRegister() {
-            public void register(TypeDocCatalogEntry entry) { docs.add(entry); }
-            public void registerManualDeclaration(ManualDeclarationCatalogEntry entry) { fail("Unexpected manual declaration"); }
+            @Override public void register(TypeDocCatalogEntry entry) { docs.add(entry); }
+            @Override public void registerManualDeclaration(ManualDeclarationCatalogEntry entry) { globals.add(entry); }
         });
-        var binding = BindingCatalogEntry.of("I18n", ScriptType.CLIENT, I18nFacade.class, false).withDoc(docs.getFirst());
+        var i18n = docs.stream().filter(doc -> doc.target().equals("I18n")).findFirst().orElseThrow();
+        var binding = BindingCatalogEntry.of("I18n", ScriptType.CLIENT, I18nFacade.class, false).withDoc(i18n);
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(binding), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null, Map.of());
+                List.of(), List.of(), docs, globals, List.of(), List.of(), List.of(), List.of(), null, Map.of());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.api.facade"), List.of(), List.of(), List.of(), 1, "SMART"));
         var context = new ProbeContext.Of(snapshot, List.of(I18nFacade.class), config, NekoJSPaths.fromGameDir(output),

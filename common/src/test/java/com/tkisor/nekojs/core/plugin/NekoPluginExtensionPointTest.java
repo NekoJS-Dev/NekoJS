@@ -14,7 +14,9 @@ import com.tkisor.nekojs.api.plugin.NekoExtensionProvider;
 import com.tkisor.nekojs.api.plugin.NekoExtensionRegistry;
 import com.tkisor.nekojs.api.plugin.Sealable;
 import com.tkisor.nekojs.api.surface.LegacyGlobalReservation;
-import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
+import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
+import com.tkisor.nekojs.api.module.ScriptModule;
+import com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
@@ -141,10 +143,16 @@ class NekoPluginExtensionPointTest {
                 "product type mismatch must fail fast");
     }
 
-    private static final class NodeModulePlugin implements NekoJSPlugin, NodeModulesPoint.Contributor {
+    private static final class NodeModulePlugin implements NekoJSPlugin, ScriptModulesPoint.Contributor {
         @Override
-        public void registerNodeModules(NodeModuleRegister registry) {
-            registry.register("test:round", "module.exports = 'round'");
+        public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
+            new NekoCommonBuiltinPlugin().registerScriptCompilers(registrar);
+        }
+
+        @Override
+        public void registerScriptModules(ScriptModuleRegistrar registry) {
+            registry.register(ScriptModule.builder("test:round").source("fixture.js", "module.exports = 'round'")
+                    .format(ScriptModule.Format.COMMON_JS).build());
         }
     }
 
@@ -152,7 +160,7 @@ class NekoPluginExtensionPointTest {
     void consecutiveBootstrapsDoNotLeakStateOrCrash() {
         NekoPluginRuntime first = NekoPluginBootstrap.bootstrap(
                 List.of(new NodeModulePlugin()), new ScriptPropertyRegistry.Impl());
-        assertEquals("module.exports = 'round'", first.nodeModules().get("test:round"),
+        assertEquals("module.exports = 'round'", first.moduleCatalog().module("test:round").module().source(),
                 "first round must see the plugin-registered module");
 
         // Leave the previous registry installed so the new bootstrap must replace it.
@@ -160,14 +168,14 @@ class NekoPluginExtensionPointTest {
                 () -> NekoPluginBootstrap.bootstrap(List.of(), new ScriptPropertyRegistry.Impl()),
                 "second bootstrap (simulated full reload) must not crash on static singletons");
 
-        assertFalse(second.nodeModules().containsKey("test:round"),
+        assertFalse(second.moduleCatalog().specifiers().contains("test:round"),
                 "accumulators are rebuilt per bootstrap: first round registrations must not leak");
         assertTrue(ProbeBackendRegistry.get().isLocked(),
                 "probe singleton must be replaced (not duplicated) by the second bootstrap");
 
         NekoPluginRuntime third = NekoPluginBootstrap.bootstrap(
                 List.of(new NodeModulePlugin()), new ScriptPropertyRegistry.Impl());
-        assertEquals("module.exports = 'round'", third.nodeModules().get("test:round"));
+        assertEquals("module.exports = 'round'", third.moduleCatalog().module("test:round").module().source());
     }
 
     /**
@@ -184,7 +192,7 @@ class NekoPluginExtensionPointTest {
                 "probe_backends finisher must publish the locked registry as its product");
         assertTrue(runtime.extensionProducts().keySet().containsAll(List.of(
                 "nekojs:script_compilers", "nekojs:script_properties", "nekojs:bindings",
-                "nekojs:adapters", "nekojs:type_docs", "nekojs:node_type_docs", "nekojs:node_modules",
+                "nekojs:adapters", "nekojs:type_docs", "nekojs:script_modules",
                 "nekojs:events", "nekojs:recipe_namespaces", "nekojs:recipe_schemas",
                 "nekojs:recipe_lifecycle", "nekojs:lifecycle", "nekojs:probe_backends")),
                 "all built-in points must publish products into the result container");

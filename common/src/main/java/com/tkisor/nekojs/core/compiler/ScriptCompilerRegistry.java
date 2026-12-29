@@ -244,18 +244,22 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
 
         /// Host resources use the same options contract and compiler as their selected extension.
         public String compileResource(Path file, String source, CompileOptions.Purpose purpose) {
+            return compileResource(file, source, CompileOptions.builtin(purpose));
+        }
+
+        public String compileResource(Path file, String source, CompileOptions options) {
             if (language == null) {
                 throw new IllegalStateException("[NEKO-1033] No frontend selected for " + file);
             }
-            if (purpose == CompileOptions.Purpose.USER_MODULE) {
+            if (options.purpose() == CompileOptions.Purpose.USER_MODULE) {
                 throw new IllegalArgumentException("User modules require the preparation pipeline");
             }
             try {
-                return compiler().compile(file, source, CompileOptions.builtin(purpose)).code();
+                return compiler().compile(file, source, options).code();
             } catch (Exception failure) {
                 String id = frontend == null ? language.id() : frontend.id();
                 throw new IllegalStateException("[NEKO-1033] " + id + " failed to compile " + file
-                        + " for " + purpose + ": " + failure.getMessage(), failure);
+                        + " for " + options.purpose() + ": " + failure.getMessage(), failure);
             }
         }
 

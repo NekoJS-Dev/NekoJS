@@ -14,7 +14,6 @@ import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.PolyglotException;
-import graal.graalvm.polyglot.Source;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.io.IOAccess;
 import org.junit.jupiter.api.AfterEach;
@@ -23,8 +22,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
-import java.lang.reflect.Constructor;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -34,6 +31,7 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingExposure;
 import com.tkisor.nekojs.api.data.ModuleBinding;
+import com.tkisor.nekojs.api.module.ScriptModule;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.core.api.ApiModuleInstaller;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
@@ -70,15 +68,24 @@ class NekoModuleIdentityLifecycleTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        TestPlatformInit.ensureInitialized(gameDir);
-        paths = pathsFor(gameDir);
+        TestPlatformInit.ensureInitialized();
+        paths = NekoJSPaths.fromGameDir(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("src"));
         compilers = ScriptCompilersPoint.createBundledRegistry();
-
+        // Loader identity tests replace the user compiler while packaged module bindings stay fixed.
+        var modules = new ScriptModuleCatalog.Builder(ScriptCompilersPoint.bundled());
+        var registrar = modules.scopedTo("mymod");
+        registrar.register(ScriptModule.builder("fixture:bootstrap")
+                .resource(getClass(), "/nekojs/node/internal/define.js").format(ScriptModule.Format.BOOTSTRAP).build());
+        registrar.register(ScriptModule.builder("fixture:loader")
+                .resource(getClass(), "/nekojs/node/internal/script-loader.js").format(ScriptModule.Format.BOOTSTRAP)
+                .requires("fixture:bootstrap").build());
+        registrar.register(ScriptModule.builder("mymod:hello")
+                .source("hello.cjs", "module.exports = { value: 42 };").format(ScriptModule.Format.COMMON_JS).build());
 
         cache = new NekoModulePipelineCache(new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
-                NekoTrustContext.local());
+                NekoTrustContext.local(), modules.freeze());
         // Production wiring: guest imports resolve virtual ESM modules through NekoJSFileSystem, the same
         // way NekoSandboxFactory does it.
         IOAccess ioAccess = IOAccess.newBuilder()
@@ -88,18 +95,19 @@ class NekoModuleIdentityLifecycleTest {
         context = Context.newBuilder("js").allowAllAccess(true).allowIO(ioAccess).build();
         host = new NekoScriptModuleLoaderHost(
                 context, new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(),
-                        new ScriptFilePolicy(compilers)), cache);
+                        new ScriptFilePolicy(compilers), cache.moduleCatalog()), cache);
         context.getBindings("js").putMember("__nekoScriptModuleLoaderHost", host);
-        try (var in = getClass().getResourceAsStream("/nekojs/node/internal/script-loader.js")) {
-            assertNotNull(in, "script-loader.js must be on the test classpath");
-            String loader = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            context.eval(Source.newBuilder("js", loader, "nekojs/node/internal/script-loader.js").build());
-        }
+        ScriptModuleInstaller.install(context, host, cache);
     }
 
     @AfterEach
     void tearDown() {
-        context.close();
+        try {
+            host.close();
+        } finally {
+            context.close();
+            cache.close();
+        }
     }
 
     @Test
@@ -206,10 +214,6 @@ class NekoModuleIdentityLifecycleTest {
 
     @Test
     void apiModulesShareCjsAndEsmNamespacesWithoutCreatingGlobals() throws Exception {
-        try (var in = getClass().getResourceAsStream("/nekojs/node/internal/define.js")) {
-            assertNotNull(in);
-            context.eval("js", new String(in.readAllBytes(), StandardCharsets.UTF_8));
-        }
         var bindings = List.of(
                 new ModuleBinding("nekojs", BindingExposure.Category.STABLE,
                         ScriptType.SERVER, Binding.of("answer", 42)),
@@ -236,7 +240,8 @@ class NekoModuleIdentityLifecycleTest {
         assertTrue(esm.getMember("same").asBoolean());
         assertEquals("undefined", context.eval("js", "typeof answer").asString());
         assertTrue(context.eval("js", "Object.isFrozen(__nekoNodeResolve('nekojs/api/stable'))").asBoolean());
-        assertThrows(PolyglotException.class, () -> context.eval("js", "__nekoNodeDefine('nekojs/api/stable', {})"));
+        assertThrows(PolyglotException.class, () -> context.eval("js",
+                "Object.defineProperty(globalThis.__nekoScriptModules, 'nekojs/api/stable', { value: {} })"));
         Files.writeString(dir.resolve("missing-api.mjs"), "import { absent } from 'nekojs/api/stable'; export { absent };");
         assertThrows(IOException.class, () -> host.loadEntry("./server_scripts/src/missing-api.mjs"));
     }
@@ -275,15 +280,8 @@ class NekoModuleIdentityLifecycleTest {
     void requireRegisteredSpecialPluginModuleReturnsExports() throws Exception {
         Path entry = paths.serverScripts().resolve("src/registered-special-entry.cjs");
         Files.writeString(entry, "module.exports = require('mymod:hello');\n");
-        host.registerSpecialModules(Set.of("mymod:hello"));
-        context.eval("js", "globalThis.__nekoNodeNoModule = Symbol('missing');"
-                + "globalThis.__nekoNodeResolve = id => id === 'mymod:hello'"
-                + " ? { value: 42 } : globalThis.__nekoNodeNoModule;");
-
         Value exports = asValue(host.loadEntry("./server_scripts/src/registered-special-entry.cjs"));
-
-        assertEquals(42, exports.getMember("value").asInt(),
-                "a plugin-registered special module must still reach the special resolver");
+        assertEquals(42, exports.getMember("value").asInt());
     }
 
     @Test
@@ -777,9 +775,4 @@ class NekoModuleIdentityLifecycleTest {
         return (Value) exports;
     }
 
-    private static NekoJSPaths pathsFor(Path gameDir) throws Exception {
-        Constructor<NekoJSPaths> constructor = NekoJSPaths.class.getDeclaredConstructor(Path.class);
-        constructor.setAccessible(true);
-        return constructor.newInstance(gameDir);
-    }
 }

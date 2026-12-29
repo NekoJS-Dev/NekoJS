@@ -17,6 +17,7 @@ final class PythonParser {
     private final List<PythonToken> tokens;
     private int pos = 0;
     private int depth;
+    private boolean readingAnnotation;
 
     private void enter() {
         if (++depth > 168) throw error("syntax nesting limit exceeded");
@@ -110,12 +111,12 @@ final class PythonParser {
         expectOp("(");
         List<Param> params = parseParams(")");
         expectOp(")");
-        if (matchOp("->")) parseTest();   // return-type annotation: parsed and discarded
+        PythonNode returns = matchOp("->") ? annotation() : null;
         expectOp(":");
         fnGen.push(new boolean[]{false});
         List<PythonNode> body = parseSuite();
         boolean isGenerator = fnGen.pop()[0];
-        return new PythonNode.FunctionDef(name, params, body, decorators, isGenerator);
+        return new PythonNode.FunctionDef(name, params, body, decorators, isGenerator, returns);
     }
 
     private PythonNode parseClassDef(List<String> decorators) {
@@ -471,17 +472,16 @@ final class PythonParser {
             }
             return new PythonNode.Del(targets);
         }
-        // variable annotation: NAME ':' type ['=' value]  (a bare 'name:' can only be an annotation at statement level)
-        if (peek().type() == PythonToken.Type.NAME && pos + 1 < tokens.size() && tokens.get(pos + 1).isOp(":")) {
-            PythonToken token = advance();
-            var name = mark(new PythonNode.Name(token.text()), token);
-            advance(); // ':'
-            parseTest(); // annotation type — parsed and discarded
-            if (matchOp("=")) return new PythonNode.Assign(List.of(name), parseTestList());
-            return new PythonNode.Pass();   // annotation without assignment → no binding, no-op
-        }
-        // assignment or expression statement
+        // Assignment annotations also describe instance fields such as self.label: str.
         PythonNode first = parseTestList();
+        if (matchOp(":")) {
+            if (!(first instanceof PythonNode.Name || first instanceof PythonNode.Attribute || first instanceof PythonNode.Index)) {
+                throw error("expected a single annotation target");
+            }
+            PythonNode annotation = annotation();
+            if (matchOp("=")) return new PythonNode.Assign(List.of(first), parseTestList(), annotation);
+            return new PythonNode.Pass();
+        }
         if (atAugOp()) {
             String op = advance().text();
             PythonNode value = parseTestList();
@@ -495,7 +495,7 @@ final class PythonParser {
                 targets.add(value);
                 value = parseTestList();
             }
-            return new PythonNode.Assign(targets, value);
+            return new PythonNode.Assign(targets, value, null);
         }
         return new PythonNode.ExprStmt(first);
     }
@@ -507,6 +507,13 @@ final class PythonParser {
         if (atOp("=")) throw error("debug f-string fields are not supported");
         match(PythonToken.Type.NEWLINE);
         expect(PythonToken.Type.EOF, "end of f-string expression");
+        return value;
+    }
+
+    PythonNode parseForwardAnnotation() {
+        PythonNode value = annotation();
+        skipNewlines();
+        expect(PythonToken.Type.EOF, "end of annotation");
         return value;
     }
 
@@ -801,10 +808,22 @@ final class PythonParser {
         return clauses;
     }
 
+    /// An annotation may contain several generic arguments such as `dict[str, int]`.
+    /// Runtime subscripts continue to require a single index or a slice.
+    private PythonNode annotation() {
+        boolean previous = readingAnnotation;
+        readingAnnotation = true;
+        try {
+            return parseTest();
+        } finally {
+            readingAnnotation = previous;
+        }
+    }
+
     /// Parses a subscript: a plain index expr, or a slice `[lo:up:step]` (any part optional).
     private PythonNode parseSubscript() {
         if (atOp(":")) return parseSliceRest(null);     // [:stop...]
-        PythonNode first = parseTest();
+        PythonNode first = readingAnnotation ? parseTestList() : parseTest();
         if (atOp(":")) return parseSliceRest(first);    // [lo:...]
         return first;                                    // plain index
     }
@@ -950,7 +969,7 @@ final class PythonParser {
             if (variadic && !kwDict) throw error("keyword-only parameters are not supported");
             if (!names.add(peek().text())) throw error("duplicate parameter '" + peek().text() + "'");
             String name = expectName();
-            if (terminator.equals(")") && matchOp(":")) parseTest();   // def param annotation (not lambda)
+            PythonNode annotation = terminator.equals(")") && matchOp(":") ? annotation() : null;
             PythonNode def = null;
             if (matchOp("=")) {
                 if (star || kwDict) throw error("variadic parameters cannot have defaults");
@@ -959,7 +978,7 @@ final class PythonParser {
             } else if (defaults && !star && !kwDict) throw error("required parameter follows default parameter");
             variadic |= star;
             keywordDict |= kwDict;
-            params.add(new Param(name, def, star, kwDict));
+            params.add(new Param(name, def, star, kwDict, annotation));
         }
         return params;
     }

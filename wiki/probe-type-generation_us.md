@@ -62,6 +62,8 @@ Add `// @ts-check` at the top of a `.js` file to get type errors in VS Code. Thi
 <a id="wiki-section-6"></a>
 ### Python
 
+Probe also generates declarations for public script modules registered by plugins. A module can provide completions in a different language from the one it was written in. For example, use `from nekojs.modules.node.path import join` in Python to import the TypeScript implementation of `node:path`. Look for the Python stubs under `nekojs/modules/` and the TypeScript declarations in `@manual/modules.d.ts`, each relative to its own output directory.
+
 1. Run `/nekojs probe python`. Plain `/nekojs probe` does not generate Python declarations.
 2. Put this at the top of every `.py` file:
 

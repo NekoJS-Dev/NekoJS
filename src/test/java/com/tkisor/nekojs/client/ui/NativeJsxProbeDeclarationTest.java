@@ -7,7 +7,7 @@ import com.tkisor.nekojs.api.catalog.NekoScriptCatalogSnapshot;
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.bindings.static_access.ClientUiJS;
-import com.tkisor.nekojs.core.compiler.NodeModuleTypeDocs;
+import com.tkisor.nekojs.core.plugin.ScriptModulesPoint;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.probe.ProbeConfig;
 import com.tkisor.nekojs.probe.ProbeContext;
@@ -61,9 +61,9 @@ class NativeJsxProbeDeclarationTest {
             public void registerManualDeclaration(ManualDeclarationCatalogEntry entry) { manual.add(entry); }
         };
         new NekoJSCorePlugin().registerTypeDocs(registry);
-        NodeModuleTypeDocs.registerBuiltin(registry);
         var snapshot = new NekoScriptCatalogSnapshot(List.of(), List.of(binding), List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), manual, List.of(), List.of(), List.of(), List.of(), null, Map.of());
+                List.of(), List.of(), List.of(), manual, List.of(), List.of(), List.of(), List.of(), null, Map.of(),
+                List.of(), List.of(), List.of(), List.of(), ScriptModulesPoint.bundled().contracts());
         var config = new ProbeConfig(true, ".neko_probe", new ProbeConfig.ScanConfig(
                 List.of("com.tkisor.nekojs.client.ui"), List.of(), List.of(), List.of(), 1, "SMART"));
         List<Class<?>> types = List.of(ClientUiJS.class, JsxHostAdapter.class);

@@ -185,7 +185,6 @@ class EventSurfaceOwnershipTest {
         @Override public List<TypeDocCatalogEntry> typeDocs() { return List.of(); }
         @Override public List<ManualDeclarationCatalogEntry> manualDeclarations() { return List.of(); }
         @Override public List<RegistryBuilderSurfaceEntry> registryBuilderSurfaces() { return List.of(); }
-        @Override public Map<String, String> nodeModules() { return Map.of(); }
         @Override public Map<String, RecipeNamespaceEntry> recipeNamespaces() { return Map.of(); }
         @Override public void beforeRecipeLoading(RecipeLifecycleContext context) {}
         @Override public void afterRecipes(RecipeLifecycleContext context) {}

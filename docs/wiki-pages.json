@@ -75,8 +75,8 @@
       "us": "Configuration",
       "translationStatus": "draft",
       "humanReview": "pending",
-      "sourceDigest": "a8676e81212c98265fd237f175f85c605ed1bad3ba3efbd2a14f6c10bcb49da7",
-      "translationDigest": "5c14f11b684d871ce0679dd90bb35f40d14a95502f0fee2d44b3a4301ce551e9"
+      "sourceDigest": "0daf1c369cbafd8ecb29c981b48bc04bdb1a98433eda0e7f74ca6a23b059276f",
+      "translationDigest": "dda983c3032f4f71308b5addc650a6782097d10f199bd6887e1f2395c4078cde"
     },
     {
       "id": "faq",
@@ -153,8 +153,8 @@
       "us": "Python scripts",
       "legacy": "Python-脚本.md",
       "legacyDigest": "0486bddda0dfbeed2bb7efd4d21e5f0d70529ac9e615c1b0738531e2277f24e9",
-      "sourceDigest": "f62c025262ee734da557ac7ff030ad2d886f9ac06312e32e60f784d30222032f",
-      "translationDigest": "06c9d51c3fe87ad1505eee42734846d5f3decc6a8190cec0ce126700e07e133b",
+      "sourceDigest": "6019c902ebf6686573286c0cd92e01ff9e371815332072196bf886b3ec24023a",
+      "translationDigest": "53e6b4a62534a2d834fd083211f34b859ce9110c7e096a8befac3c2d8acbc235",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -212,8 +212,8 @@
       "legacy": "en_us/Error-Reference.md",
       "sourceLocale": "us",
       "legacyDigest": "d655593a3910daa974f0cc8410ad608cb0fb8c8850922ee4fc61314b1ee57e3c",
-      "sourceDigest": "73516ffa470a018452aff8d2de668b8f425e49ad48426897c91f16008d198656",
-      "translationDigest": "69203b6a678bcfae177f034a69747ebb66e51d94fec026dc3b96b9581a7157c0",
+      "sourceDigest": "f3ea96b9fdb6b2c9745f596c869e8912b0b8291c426685451c381c51bdf1003c",
+      "translationDigest": "732bc60067aee9f2be6ae687fd72b188740348b100d1bc932ea5f2e3dee567a2",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -327,8 +327,8 @@
       "us": "Plugin development",
       "legacy": "插件开发.md",
       "legacyDigest": "3b1e293cebb15b3e967150bc4897f4c866cf663a09cdcaef77b8bd20e0795fd7",
-      "sourceDigest": "5db33d930c0b556e438c239b170a0eb1935362545b01c702e1af1c5243a8875c",
-      "translationDigest": "30111aeb39de10ec328ef88fa20b9bddc463a38c819e8a5a690fcf2a170e7106",
+      "sourceDigest": "436c9c53dd5a6359d579ba63c20ab80dae4f177b230d179129adfc8408003597",
+      "translationDigest": "14979578af51863ac1145a3f50dc0575b204e70633277b48ef6a6ba4020e712e",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -375,8 +375,8 @@
       "us": "Project architecture",
       "legacy": "项目架构.md",
       "legacyDigest": "d80a5b1aa46ea88a728ed973d2e313333c61b639cbb830a5aae90492d365fb6d",
-      "sourceDigest": "9196296c783268771ddd418b5b7bba2aef0fb85e3c24f3edfca7b20cae266f69",
-      "translationDigest": "d4e876c039613c85dfc630aabe1a0cdb910960e86ffc7cff8978bec920f7cf21",
+      "sourceDigest": "28afbf04600604d0b851e9667a9af7f38036f1ace4f972977aba1b2e4495a695",
+      "translationDigest": "27075db0da1e5b13f0e7b70dcfb5895914917fe189b01d96d81af1372434ceb8",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -387,8 +387,8 @@
       "us": "Probe type generation",
       "legacy": "Probe-类型生成.md",
       "legacyDigest": "e04220b9b877582ad6ba0a05d95573c1ed3945c00cbccf36bc79e899bd1a3cab",
-      "sourceDigest": "42c6a0d2b1855f31ecdb452465cd12e5458a74bd6e8e8cd592216342cb97bcad",
-      "translationDigest": "ce0dc96250f0925e99b96134750a8b60b944fcb75fc5a73786f1a2a5850e5d56",
+      "sourceDigest": "40f0602a5f3f6fb8841603e8f52b71affc7bcbee7a2c4e7202f31724610a4d5b",
+      "translationDigest": "9abc4f01898306d4145a1542703bcd4e3080516c41c9bf25678954c484ae2db5",
       "translationStatus": "draft",
       "humanReview": "pending"
     },

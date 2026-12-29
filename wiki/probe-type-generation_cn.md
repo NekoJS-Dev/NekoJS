@@ -62,6 +62,8 @@ Probe 会自动维护每个脚本目录下的 `jsconfig.json`，你不需要手�
 <a id="wiki-section-6"></a>
 ### Python
 
+插件注册的公开脚本模块也会生成类型声明，模块的编写语言和补全语言可以不同。比如，TypeScript 编写的 `node:path` 能在 Python 中通过 `from nekojs.modules.node.path import join` 导入。Python 存根位于 `nekojs/modules/` 下，TypeScript 声明位于 `@manual/modules.d.ts`。这两处都相对于各自的输出目录。
+
 1. 执行 `/nekojs probe python`。只执行 `/nekojs probe` 不会生成 Python 声明。
 2. 在每个 `.py` 文件顶部写：
 

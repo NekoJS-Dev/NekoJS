@@ -291,11 +291,6 @@ class ScriptEventsDeclarationDiagnosticsTest {
         }
 
         @Override
-        public Map<String, String> nodeModules() {
-            return Map.of();
-        }
-
-        @Override
         public Map<String, RecipeNamespaceEntry> recipeNamespaces() {
             return Map.of();
         }

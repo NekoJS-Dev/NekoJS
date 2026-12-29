@@ -79,6 +79,9 @@ final class ExpressionParser {
                             p.commonJs.add(ref);
                         }
                         left = new Member(at, ref, key.text(), key.start(), op.equals(".") ? key.end() : -1);
+                    } else if (p.api != null && left instanceof Member member
+                            && member.receiver().name().equals("module") && member.name().equals("exports")) {
+                        left = new ExportProperty(at, member.receiver(), key.text());
                     } else left = new Unknown(at);
                     continue;
                 }
@@ -88,9 +91,16 @@ final class ExpressionParser {
                             && "exports".equals(Literals.string(in.peek())) && in.next().is("]"))) {
                         p.commonJs.add(ref);
                     }
-                    expression();
+                    Value index = expression();
                     in.require("]");
-                    left = new Unknown(at);
+                    if (p.api != null && index instanceof Scalar literal && literal.value() instanceof String key
+                            && left instanceof Reference ref) {
+                        left = new Member(at, ref, key, literal.at(), -1);
+                    } else if (p.api != null && index instanceof Scalar literal && literal.value() instanceof String key
+                            && left instanceof Member member && member.receiver().name().equals("module")
+                            && member.name().equals("exports")) {
+                        left = new ExportProperty(at, member.receiver(), key);
+                    } else left = new Unknown(at);
                     continue;
                 }
                 if (typed && in.is("<")) {
@@ -119,7 +129,7 @@ final class ExpressionParser {
                         if (ref.name().equals("super")) p.scope.functionScope().superCalls++;
                         if (p.checks != null) p.checks.call(ref, args);
                     }
-                    left = new Invocation(at, left);
+                    left = p.api == null ? new Invocation(at, left) : p.api.invocation(at, left, args);
                     continue;
                 }
                 if (in.eat("`")) {
@@ -142,7 +152,12 @@ final class ExpressionParser {
                 if (op.equals("as") || op.equals("satisfies")) {
                     var target = p.types.type();
                     tree.erase(token.start(), in.pos());
-                    if (op.equals("as")) left = new Unknown(at);
+                    if (op.equals("as")) {
+                        if (p.api == null) left = new Unknown(at);
+                        else if (!(target instanceof TypeRef.Named name && name.name().equals("const"))) {
+                            left = new Typed(at, p.scope, target);
+                        }
+                    }
                     else p.expect(target, left);
                     continue;
                 }
@@ -154,6 +169,11 @@ final class ExpressionParser {
                     Value right = parse(level == 2 || level == 14 ? level : level + 1);
                     if (op.equals("=") && left instanceof Reference ref && p.checks != null) {
                         p.checks.assign(ref, right);
+                    }
+                    if (p.api != null && op.equals("=")) {
+                        p.api.assignment(p.scope, left, right);
+                        left = right;
+                        continue;
                     }
                     if (p.scope.enumConstants != null) {
                         left = p.scope.enumConstants.binary(at, op, left, right);
@@ -186,7 +206,8 @@ final class ExpressionParser {
         String op = token.text();
         if (op.equals("async") && !in.next().newline() && in.next().is("function")) {
             in.take();
-            p.function(false, true, false);
+            var function = p.function(false, true, false);
+            if (p.api != null) return function.value();
         } else if ((op.equals("(") || op.equals("async") || typed && op.equals("<")
                 || token.name() && in.next().is("=>")) && arrowAhead()) {
             return p.arrow();
@@ -200,10 +221,14 @@ final class ExpressionParser {
         } else if (op.equals("<") && p.tags) {
             p.jsx.element();
         } else if (typed && in.eat("<")) {
-            p.types.type();
+            TypeRef target = p.types.type();
             in.closeAngle();
             tree.erase(at, in.pos());
-            parse(15);
+            Value operand = parse(15);
+            if (p.api != null) {
+                if (target instanceof TypeRef.Named name && name.name().equals("const")) return operand;
+                return new Typed(at, p.scope, target);
+            }
         } else if (in.eat("[")) {
             List<Value> values = new ArrayList<>();
             while (!in.eat("]")) {
@@ -221,9 +246,11 @@ final class ExpressionParser {
         } else if (op.equals("/") || op.equals("/=")) {
             in.regexp();
         } else if (op.equals("function")) {
-            p.function(false, false, false);
+            var function = p.function(false, false, false);
+            if (p.api != null) return function.value();
         } else if (op.equals("class")) {
-            p.classValue(false, false);
+            var result = p.classValue(false, false);
+            if (result.value() != null) return result.value();
         } else if (op.equals("new") && in.next().is(".")) {
             in.take();
         } else if (PREFIX.contains(op)) {
@@ -285,7 +312,9 @@ final class ExpressionParser {
         while (!in.eat("}")) {
             if (in.eat("...")) entries.add(new Property(null, assignment()));
             else {
+                int start = in.start();
                 boolean async = in.is("async") && p.memberFollows();
+                boolean getter = in.is("get") && p.memberFollows();
                 if (async || (in.is("get") || in.is("set")) && p.memberFollows()) in.take();
                 boolean generator = in.eat("*");
                 var key = p.propertyName();
@@ -293,14 +322,16 @@ final class ExpressionParser {
                 Value value;
                 if (in.eat(":")) value = assignment();
                 else if (in.is("(") || typed && in.is("<")) {
-                    p.method(false, false, async || generator, in.start(), tree.mark());
-                    value = new Unknown(at);
+                    var method = p.method(false, false, async || generator, in.start(), tree.mark());
+                    value = p.api == null ? new Unknown(at) : new Typed(key == null ? at : key.start(), p.scope,
+                            getter ? method.signature().returns() : method.signature(), method.directReturn());
                 } else {
                     if (key == null || !key.name()) throw in.error("Expected a property value");
                     value = p.reference(key, true);
                     if (in.eat("=")) assignment();
                 }
-                entries.add(new Property(name, value));
+                if (p.api == null) entries.add(new Property(name, value));
+                else if (name != null) entries.add(p.api.property(p.scope, name, start, value));
             }
             if (!in.eat(",")) { in.require("}"); break; }
         }

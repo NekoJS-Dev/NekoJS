@@ -2,7 +2,6 @@ package com.tkisor.nekojs.core.node;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -11,7 +10,6 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.module.NekoModulePipeline;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
-import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -50,10 +48,8 @@ class NodeModulesJsRegressionTest {
                     new NekoModulePipeline(compilers, config),
                     new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                     NekoTrustContext.local());
-            return NekoNodeModuleInstaller.install(context, ScriptType.TEST,
-                    new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(),
-                            new ScriptFilePolicy(compilers)),
-                    paths, new DefaultErrorTracker(paths, config), config, cache);
+            return NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
+                    new DefaultErrorTracker(paths, config), config, cache);
         }
 
         Installed() {
@@ -119,8 +115,6 @@ class NodeModulesJsRegressionTest {
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = SandboxConfig.defaultConfig();
         ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
-        NekoModuleResolver resolver = new NekoModuleResolver(paths.gameDir(), paths.root(),
-                paths.nodeModules(), new ScriptFilePolicy(compilers));
         try (Engine engine = Engine.create();
              NekoModulePipelineCache cache = new NekoModulePipelineCache(
                      new NekoModulePipeline(compilers, config),
@@ -128,15 +122,15 @@ class NodeModulesJsRegressionTest {
                      NekoTrustContext.local())) {
             try (NekoModulePipelineCache firstSession = cache.openSession();
                  Context first = Context.newBuilder("js").engine(engine).allowAllAccess(true).build();
-                 NekoNodeRuntime firstRuntime = NekoNodeModuleInstaller.install(first, ScriptType.TEST,
-                         resolver, paths, new DefaultErrorTracker(paths, config), config, firstSession)) {
+                 NekoNodeRuntime firstRuntime = NekoNodeModuleInstaller.install(first, ScriptType.TEST, paths,
+                         new DefaultErrorTracker(paths, config), config, firstSession)) {
                 first.eval("js", "globalThis.__nekoNodeResolve('node:events').generationMarker = 'first';");
                 assertTrue(first.eval("js", "globalThis.__nekoNodeResolve('node:events').generationMarker === 'first'").asBoolean());
             }
             try (NekoModulePipelineCache secondSession = cache.openSession();
                  Context second = Context.newBuilder("js").engine(engine).allowAllAccess(true).build();
-                 NekoNodeRuntime secondRuntime = NekoNodeModuleInstaller.install(second, ScriptType.TEST,
-                         resolver, paths, new DefaultErrorTracker(paths, config), config, secondSession)) {
+                 NekoNodeRuntime secondRuntime = NekoNodeModuleInstaller.install(second, ScriptType.TEST, paths,
+                         new DefaultErrorTracker(paths, config), config, secondSession)) {
                 assertTrue(second.eval("js", "typeof globalThis.__nekoNodeResolve('node:events').generationMarker === 'undefined'").asBoolean());
                 assertTrue(second.eval("js", "typeof globalThis.__nekoNodeResolve('node:events').EventEmitter === 'function'").asBoolean());
             }

@@ -100,7 +100,7 @@ frontend = "nekojs:tsx"
 
 The defaults are `nekojs:javascript` for `.js`, `.mjs` and `.cjs`, `nekojs:typescript` for `.ts`, `nekojs:jsx` for `.jsx`, `nekojs:tsx` for `.tsx` and `nekojs:python` for `.py`. Installing a plugin leaves these selections in place. Other extensions without a configured ID use the last matching registration. A missing or incompatible ID stops script initialization with `NEKO-1030` and a list of available frontends. Correct the setting and restart.
 
-The selected frontends also compile bundled Node scripts, the error dashboard and MixinJS workspace declarations in development. Check that a replacement JavaScript, TypeScript or TSX compiler supports these resources. Offline tools load only the bundled plugins by default.
+These settings cover user scripts and MixinJS workspace declarations in development. Plugins can select a frontend for each script module at registration. The bundled Node modules and error dashboard keep their own selections when you change a user script compiler. Offline tools load only bundled plugins by default.
 
 Omitting `sourceChecks` or `outputChecks` keeps the default for that stage. Frontends declaring JavaScript source get source checks by default. Other frontends producing JavaScript get output checks. An empty list disables just that stage. Checks run in list order and must support the declared inputs, capabilities and both scopes. Findings allow execution to continue. A checker exception rejects the reload and preserves the active scripts.
 

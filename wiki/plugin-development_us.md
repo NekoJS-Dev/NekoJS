@@ -122,8 +122,33 @@ A normal `/nekojs reload` does not call registration hooks again. Restart the ga
 | `registerBinding(BindingRegistry)` | Register global bindings; see below |
 | `registerAdapters(JSTypeAdapterRegistry)` | Register type adapters so Java parameters accept strings, objects and other JS inputs. See [Type adapters](type-adapters_us) |
 | `registerTypeDocs(TypeDocsRegister)` | Add or replace editor declarations; see below |
-| `registerNodeModules(NodeModuleRegister)` | Register JS modules loadable with `require('id')` |
-| `registerNodeTypeDocs(TypeDocsRegister)` | Provide `declare module` declarations for those modules |
+| `registerScriptModules(ScriptModuleRegistrar)` | Register script modules, select their frontends and publish exports to Probe |
+
+**Register a script module.** Import `ScriptModule` from `com.tkisor.nekojs.api.module` and `ScriptModuleRegistrar` from `com.tkisor.nekojs.api.plugin`. Here `MyPlugin` loads Python source from its own JAR.
+
+```java
+@Override
+public void registerScriptModules(ScriptModuleRegistrar modules) {
+    modules.register(ScriptModule.builder("example:math")
+            .resource(MyPlugin.class, "/example/math.py")
+            .frontend("nekojs:python")
+            .alias("example-math")
+            .build());
+}
+```
+
+Put this file in `src/main/resources/example/math.py`.
+
+```python
+def add(a: int, b: int) -> int:
+    return a + b
+```
+
+Use `import { add } from "example:math"` in JavaScript and TypeScript, or `from nekojs.modules.example.math import add` in Python. Probe reads the parameter and return annotations to generate `.d.ts` and `.pyi` files. Aliases share the canonical exports. Two modules with the same extension can select different frontend plugins.
+
+The default format is ES modules. The engine orders them by static imports. For CommonJS use `.format(ScriptModule.Format.COMMON_JS)` and declare initialization dependencies with `.requires("example:math")`. Registered modules install synchronously when a context opens. Dependency cycles and top-level `await` are unsupported.
+
+A frontend can implement `IScriptCompiler.describe(file, source, options)` to return a `ModuleApi` before type erasure. Extraction runs without executing the module. During compilation `options.modules()` exposes other modules’ exports. Use `.api(overrides)` to refine dynamic exports by name.
 
 <a id="wiki-section-8"></a>
 ### Events
@@ -158,7 +183,7 @@ Recipe schema priority, highest first: `event.registerSchema` in scripts > data-
 
 Call `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)` in `registerScriptCompilers(ScriptCompilerRegistrar)`. The types are in `com.tkisor.nekojs.api.compiler`. Use a unique lowercase namespaced ID and bump the revision when output behavior changes. One frontend can handle both `.jsx` and `.tsx`. Selecting its ID only under `.jsx` in [language pipelines](configuration_us#language-pipelines) leaves `.tsx` on `nekojs:tsx`.
 
-`IScriptCompiler.compile(file, source, options)` receives the JSX runtime, module policy, purpose and type checking flag. Return a `ScriptCompileResult` with JavaScript, an optional v3 source map and findings. Findings use zero-based lines, UTF-16 columns and offsets. To reject input, throw `NekoCompileException` with one-based line and column. Frontends may run concurrently. Check `options.purpose()` to distinguish user modules, bundled Node and UI scripts, and Mixin declarations.
+`IScriptCompiler.compile(file, source, options)` receives the JSX runtime, module policy, purpose and type checking flag. Return a `ScriptCompileResult` with JavaScript, an optional v3 source map and findings. Findings use zero-based lines, UTF-16 columns and offsets. To reject input, throw `NekoCompileException` with one-based line and column. Frontends may run concurrently. Check `options.purpose()` to distinguish user scripts, registered script modules, the bundled UI and Mixin declarations.
 
 `FrontendSemantics` declares input, output and additional capabilities. The default `PER_GENERATION` policy recompiles for each new generation. Choose `CachePolicy.REUSABLE` only when the result depends solely on the path, source text, options and implementation revision. This policy applies to all frontends. Named registrations also join automatic lookup. Unnamed registrations participate only in automatic lookup. `replaceLanguage` changes automatic matching and leaves configured IDs intact.
 

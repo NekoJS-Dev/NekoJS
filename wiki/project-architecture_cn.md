@@ -155,7 +155,9 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 
 插件通过 `nekojs:script_compilers` 扩展点注册 `IScriptCompiler`。`NekoCommonBuiltinPlugin` 注册 JS、TS、JSX 和 TSX，`PythonTranspilerPlugin` 注册 Python。注册表从空表开始，插件收集结束后冻结。`LanguagePipelineSelection` 在发现脚本前，按 `engine.toml` 逐个解析扩展名。标准扩展名默认选择下表中的 ID。其他扩展名未指定 ID 时使用最后一个匹配项。指定的 ID 必须存在并声明该扩展名。
 
-`ScriptCompilerRegistry.capture` 一次取得语言、编译器和注册表版本。用户模块、内置 Node 脚本、UI 和 MixinJS 工作区共用这份选择。`CompileOptions` 向所有前端提供 JSX 模式、模块限制、编译用途和类型检查开关。`ModuleTransformCache` 只跨重载复用明确声明 `REUSABLE` 的编译结果，预检仍读取当前脚本代的绑定。
+`ScriptCompilerRegistry.capture` 一次取得语言、编译器和注册表版本。用户脚本和开发环境的 MixinJS 工作区使用配置指定的前端。`CompileOptions` 向所有前端提供 JSX 模式、模块限制、编译用途和类型检查开关。`ModuleTransformCache` 只跨重载复用明确声明 `REUSABLE` 的编译结果，预检仍读取当前脚本代的绑定。
+
+`nekojs:script_modules` 在编译器注册表冻结后收集脚本模块。NekoJS 内置插件和其他模组共用 `registerScriptModules`。引擎为每个模块绑定前端，调用 `describe` 静态提取公开类型，生成只读的 `ModuleIndex`。编译器通过 `CompileOptions.modules()` 查询跨模块引用。Probe 从同一批 `ModuleContract` 生成 TypeScript 和 Python 声明。每个脚本上下文分别执行模块，别名指向同一份导出。私有启动脚本和错误面板不会进入 Probe。
 
 | 语言 | 内置前端 | 做什么 |
 |---|---|---|

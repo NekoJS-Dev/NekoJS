@@ -6,8 +6,8 @@ import com.tkisor.nekojs.api.data.AttachedData;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.data.JSTypeAdapterRegistry;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
-import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
 import com.tkisor.nekojs.api.plugin.PluginLifecycleRegister;
+import com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar;
 import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleRegister;
@@ -33,7 +33,7 @@ import java.util.Set;
 ///
 /// - Bindings and conversions: [#registerBinding], [#registerAdapters].
 /// - Recipes: [#registerRecipeNamespaces], [#registerRecipeSchemas].
-/// - Declarations: [#registerProbeBackends], [#registerTypeDocs], [#registerNodeTypeDocs].
+/// - Declarations: [#registerProbeBackends], [#registerTypeDocs], [#registerScriptModules].
 /// - Callback order: [#registerLifecycleHooks], [#registerRecipeLifecycleHooks].
 public interface NekoJSPlugin {
     /// Priority reserved for the core plugin's adapters and bindings.
@@ -92,16 +92,9 @@ public interface NekoJSPlugin {
     default void registerTypeDocs(TypeDocsRegister registry) {
     }
 
-    /// Registers completion declarations for node modules (e.g., `declare module 'node:xxx' {...}`).
-    /// Paired with [#registerNodeModules]: the former provides the module implementation, this
-    /// method provides the module type declaration.
-    default void registerNodeTypeDocs(TypeDocsRegister registry) {
-    }
-
-    /// Registers plugin-custom JS modules (CommonJS style), loadable via `require('moduleId')` in
-    /// scripts. Completion declarations must be registered separately via [#registerNodeTypeDocs]
-    /// with `declare module` declarations.
-    default void registerNodeModules(NodeModuleRegister registry) {
+    /// Registers a runtime module and its authoring surface in one operation.
+    /// Registration is collected before module dependencies or frontend IDs are resolved.
+    default void registerScriptModules(ScriptModuleRegistrar registrar) {
     }
 
     /// Registers Probe backends (registered by `(languageId, name)`). The same `(language, name)`

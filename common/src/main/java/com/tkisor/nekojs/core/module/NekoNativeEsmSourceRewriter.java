@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.api.ApiModuleNamespace;
-
+import com.tkisor.nekojs.api.module.ScriptModule;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinker;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
@@ -38,15 +37,47 @@ public final class NekoNativeEsmSourceRewriter {
     private final NekoModulePipelineCache preparationCache;
     private final SourceMapRegistry sourceMaps;
     private final Map<String, Set<String>> apiExports = new LinkedHashMap<>();
+    private final Map<String, URI> scriptModules = new LinkedHashMap<>();
+
+    /// Use a single native module per source, so aliases, dynamic imports and namespace imports
+    /// share the same identity and live ESM bindings.
+    URI registerScriptModule(ScriptModule module, PreparedScriptModule prepared) throws IOException {
+        String key = "script-module:" + module.id();
+        var context = new RewriteContext(Path.of(virtualModules.uri(key)), key,
+                prepared.source().getCharacters().toString(), prepared.syntax(), new HashSet<>());
+        return publish(module, key, context.rewrite().code());
+    }
+
+    /// The CommonJS default is module.exports itself. Named bindings snapshot the runtime's own
+    /// public keys, including reserved property names that cannot be JavaScript variable names.
+    void registerCommonJs(ScriptModule module, Set<String> names) {
+        var source = new StringBuilder("const value = globalThis.__nekoScriptRequire(")
+                .append(jsString(module.id())).append(");\nexport default value;\n");
+        int index = 0;
+        for (String name : names.stream().sorted().toList()) {
+            if ("default".equals(name) || name.isBlank()) continue;
+            String local = "e" + index++;
+            source.append("const ").append(local).append(" = value[").append(jsString(name))
+                    .append("]; export { ").append(local).append(" as ")
+                    .append(isIdentifier(name) ? name : jsString(name)).append(" };\n");
+        }
+        publish(module, "script-module:" + module.id(), source.toString());
+    }
+
+    private URI publish(ScriptModule module, String key, String code) {
+        URI uri = virtualModules.register(key, code);
+        for (String specifier : module.specifiers()) scriptModules.put(specifier, uri);
+        return uri;
+    }
+
+    private URI scriptModuleUri(String specifier) {
+        var uri = scriptModules.get(specifier);
+        if (uri == null) throw new IllegalStateException("[NEKO-1038] Script module is unavailable: " + specifier);
+        return uri;
+    }
 
     public void registerApiModule(String id, String... names) {
         apiExports.put(id, Set.of(names));
-    }
-
-    public URI apiModuleUri(String id) {
-        Set<String> names = apiExports.get(id);
-        if (names == null) throw new IllegalArgumentException("[NEKO-4057] API module is unavailable: " + id);
-        return syntheticNamedModuleUri(id, names.stream().sorted().toArray(String[]::new));
     }
 
     public NekoNativeEsmSourceRewriter(NekoModuleResolver resolver, NekoModulePipelineCache preparationCache,
@@ -182,9 +213,7 @@ public final class NekoNativeEsmSourceRewriter {
             } catch (IOException failure) {
                 throw NekoModuleError.resolve(moduleId, specifier, failure);
             }
-            if (resolved.special()) {
-                return syntheticObjectModule(statement, resolved.specifier()).toString();
-            }
+            if (resolved.special()) return specialModuleUri(resolved, statement).toString();
             if (resolved.json()) {
                 return syntheticJsonModule(resolved.path()).toString();
             }
@@ -219,31 +248,6 @@ public final class NekoNativeEsmSourceRewriter {
             throw new IllegalArgumentException("Missing ESM module specifier span in " + file + ": " + oneLine(code.substring(statement.span().start(), statement.span().end())));
         }
 
-        private URI syntheticObjectModule(NekoEsmStatement statement, String specifier) {
-            Set<String> namedExports = statement == null ? Set.of() : requestedExportNames(statement);
-            if (ApiModuleNamespace.isReserved(specifier)) {
-                Set<String> available = apiExports.get(specifier);
-                if (available == null || !available.containsAll(namedExports)) {
-                    throw new IllegalArgumentException("[NEKO-4057] API module or requested export is unavailable: " + specifier + " " + namedExports);
-                }
-                return apiModuleUri(specifier);
-            }
-            StringBuilder source = new StringBuilder();
-            source.append("const __neko_module = globalThis.__nekoNodeResolve(").append(jsString(specifier)).append(");\n")
-                    .append("if (__neko_module === globalThis.__nekoNodeNoModule) throw new Error('Cannot resolve module: ").append(escapeForSingleQuoted(specifier)).append("');\n");
-            if (!namedExports.contains("default")) {
-                source.append("export default __neko_module;\n");
-            }
-            for (String name : namedExports) {
-                if ("default".equals(name)) {
-                    source.append("const __neko_default = __neko_module;\nexport { __neko_default as default };\n");
-                } else if (isIdentifier(name)) {
-                    source.append("export const ").append(name).append(" = __neko_module[").append(jsString(name)).append("];\n");
-                }
-            }
-            return virtualModules.register(specifier + namedExports, source.toString());
-        }
-
         private URI syntheticJsonModule(Path path) throws IOException {
             return syntheticJsonModuleUri(path);
         }
@@ -258,22 +262,6 @@ public final class NekoNativeEsmSourceRewriter {
                 }
             }
             return virtualModules.register(resolvedModuleId + "#cjs-interop" + requestedExportNames(statement), source.toString());
-        }
-
-        private Set<String> requestedExportNames(NekoEsmStatement statement) {
-            Set<String> names = new LinkedHashSet<>();
-            if (statement instanceof NekoEsmImportDecl importDecl) {
-                for (NekoEsmBinding binding : importDecl.namedBindings()) {
-                    names.add(binding.imported());
-                }
-            } else if (statement instanceof NekoEsmExportDecl exportDecl) {
-                if (exportDecl.kind() == NekoEsmExportKind.RE_EXPORT_LIST) {
-                    for (NekoEsmBinding binding : exportDecl.bindings()) {
-                        names.add(binding.imported());
-                    }
-                }
-            }
-            return names;
         }
 
         private RewriteResult applyReplacements(List<Replacement> replacements) {
@@ -300,21 +288,52 @@ public final class NekoNativeEsmSourceRewriter {
 
     private record RewriteResult(String code, List<NekoModulePipelineCache.RewriteSpan> spans) {}
 
-    public URI syntheticObjectModuleUri(String specifier) {
-        String source = "const __neko_module = globalThis.__nekoNodeResolve(" + jsString(specifier) + ");\n"
-                + "if (__neko_module === globalThis.__nekoNodeNoModule) throw new Error('Cannot resolve module: " + escapeForSingleQuoted(specifier) + "');\n"
-                + "export default __neko_module;\n"
-                + "export const namespace = __neko_module;\n";
-        return virtualModules.register(specifier + "#dynamic", source);
+    /// Static and dynamic imports use the same registered module and API routes.
+    URI specialModuleUri(NekoResolvedModule resolved, NekoEsmStatement statement) {
+        String specifier = resolved.specifier();
+        if (resolved.kind() == NekoModuleKind.REGISTERED) return scriptModuleUri(specifier);
+        Set<String> namedExports = statement == null ? Set.of() : requestedExportNames(statement);
+        if (resolved.kind() == NekoModuleKind.API) {
+            Set<String> available = apiExports.get(specifier);
+            if (available == null || !available.containsAll(namedExports)) {
+                throw new IllegalArgumentException("[NEKO-4057] API module or requested export is unavailable: " + specifier + " " + namedExports);
+            }
+            return syntheticNamedModuleUri(specifier, available.stream().sorted().toList());
+        }
+        if (statement == null) return syntheticNamedModuleUri(specifier, List.of());
+        StringBuilder source = new StringBuilder();
+        source.append("const __neko_module = globalThis.__nekoNodeResolve(").append(jsString(specifier)).append(");\n")
+                .append("if (__neko_module === globalThis.__nekoNodeNoModule) throw new Error('Cannot resolve module: ").append(escapeForSingleQuoted(specifier)).append("');\n");
+        if (!namedExports.contains("default")) {
+            source.append("export default __neko_module;\n");
+        }
+        for (String name : namedExports) {
+            if ("default".equals(name)) {
+                source.append("const __neko_default = __neko_module;\nexport { __neko_default as default };\n");
+            } else if (isIdentifier(name)) {
+                source.append("export const ").append(name).append(" = __neko_module[").append(jsString(name)).append("];\n");
+            }
+        }
+        return virtualModules.register(specifier + namedExports, source.toString());
     }
 
-    /**
-     * Synthesizes a special module source that also has named exports. Compiler-injected named
-     * imports such as {@code import { jsx, Fragment } from 'nekojs/jsx-runtime'} need static export
-     * names because GraalJS resolves them at parse time, while syntheticObjectModuleUri only
-     * provides default and namespace.
-     */
-    public URI syntheticNamedModuleUri(String specifier, String... exportNames) {
+    private static Set<String> requestedExportNames(NekoEsmStatement statement) {
+        Set<String> names = new LinkedHashSet<>();
+        if (statement instanceof NekoEsmImportDecl importDecl) {
+            for (NekoEsmBinding binding : importDecl.namedBindings()) {
+                names.add(binding.imported());
+            }
+        } else if (statement instanceof NekoEsmExportDecl exportDecl) {
+            if (exportDecl.kind() == NekoEsmExportKind.RE_EXPORT_LIST) {
+                for (NekoEsmBinding binding : exportDecl.bindings()) {
+                    names.add(binding.imported());
+                }
+            }
+        }
+        return names;
+    }
+
+    private URI syntheticNamedModuleUri(String specifier, List<String> exportNames) {
         StringBuilder source = new StringBuilder();
         source.append("const __neko_module = globalThis.__nekoNodeResolve(").append(jsString(specifier)).append(");\n");
         source.append("if (__neko_module === globalThis.__nekoNodeNoModule) throw new Error('Cannot resolve module: ")

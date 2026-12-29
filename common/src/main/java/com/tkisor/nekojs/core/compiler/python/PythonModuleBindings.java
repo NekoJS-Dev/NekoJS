@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.core.compiler.python;
 
+import com.tkisor.nekojs.api.module.ModuleIndex;
+import com.tkisor.nekojs.api.module.ModuleNames;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode.*;
 
@@ -29,9 +31,9 @@ final class PythonModuleBindings {
             "constructor", "prototype", "Object", "Set", "Map", "Array", "Math", "String", "Number",
             "Boolean", "Symbol", "JSON", "BigInt", "Error", "Reflect", "parseInt", "console", "__kw", "__posCount", "__i");
 
-    private record Binding(String module, String member, int offset, PythonNode definition) {
+    private record Binding(String module, String member, String specifier, int offset, PythonNode definition) {
         static Binding local(int offset, PythonNode definition) {
-            return new Binding(null, null, offset, definition);
+            return new Binding(null, null, null, offset, definition);
         }
     }
 
@@ -51,6 +53,7 @@ final class PythonModuleBindings {
     }
 
     private final Scope global = new Scope(null);
+    private final ModuleIndex modules;
     final PythonNode.Module module;
     final PythonOrigins origins;
     private final Map<Binding, FunctionDef> receivers = new IdentityHashMap<>();
@@ -65,9 +68,10 @@ final class PythonModuleBindings {
     private boolean futureAnnotations;
     private int nesting;
 
-    PythonModuleBindings(PythonNode.Module module, PythonOrigins origins) {
+    PythonModuleBindings(PythonNode.Module module, PythonOrigins origins, ModuleIndex modules) {
         this.module = module;
         this.origins = origins;
+        this.modules = modules;
         boolean header = true;
         for (PythonNode stmt : module.body()) {
             int offset = origins.anchor(stmt);
@@ -141,21 +145,40 @@ final class PythonModuleBindings {
 
     FunctionDef receiver(Name ref) { return receivers.get(references.get(ref)); }
 
-    boolean isConstructor(Name ref) {
+    /// Follow lexical aliases and only add `new` for a resolved constructor. An imported class
+    /// can appear as a named binding or as an attribute of a module namespace.
+    boolean isConstructor(PythonNode callee) {
+        String property = null;
         for (int depth = 0; depth < 32; depth++) {
-            if (!isBound(ref)) return BUILTIN_EXCEPTIONS.contains(ref.id());
-            FunctionDef method = receiver(ref);
-            if (method != null) return method.decorators().contains("classmethod");
-            if (definition(ref) instanceof ClassDef) return true;
-            if (!(definition(ref) instanceof Assign a && a.value() instanceof Name alias)) break;
-            ref = alias;
+            if (callee instanceof Attribute attr && property == null) {
+                property = attr.attr();
+                callee = attr.obj();
+            }
+            if (!(callee instanceof Name ref)) return false;
+            Binding binding = references.get(ref);
+            if (binding == null) return property == null && BUILTIN_EXCEPTIONS.contains(ref.id());
+            if (binding.specifier() != null) {
+                if (binding.member() == null) {
+                    return property != null && modules.isConstructor(binding.specifier(), property);
+                }
+                return property == null && modules.isConstructor(binding.specifier(), binding.member());
+            }
+            if (property == null) {
+                FunctionDef method = receivers.get(binding);
+                if (method != null) return method.decorators().contains("classmethod");
+                if (binding.definition() instanceof ClassDef) return true;
+            }
+            if (!(binding.definition() instanceof Assign a) || a.targets().stream()
+                    .noneMatch(t -> t instanceof Name name && name.id().equals(ref.id()))) break;
+            callee = a.value();
         }
         return false;
     }
 
     private void addImport(Spec spec, String module, String member, int offset) {
         String local = spec.alias() != null ? spec.alias() : spec.name().substring(spec.name().lastIndexOf('.') + 1);
-        if (bind(global, local, new Binding(module, member, origins.anchor(spec, offset), null))) imports.add(spec);
+        String specifier = ModuleNames.fromPythonPath(module).orElse(null);
+        if (bind(global, local, new Binding(module, member, specifier, origins.anchor(spec, offset), null))) imports.add(spec);
     }
 
     private boolean bind(Scope scope, String name, Binding next) {

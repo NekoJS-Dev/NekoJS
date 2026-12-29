@@ -465,6 +465,38 @@
         "GT-35"
       ],
       "detail": ""
+    },
+    {
+      "id": "GT-37",
+      "scope": [
+        "node_compat_shims",
+        "probe_type_generator",
+        "extension_point_bootstrap"
+      ],
+      "text": "Bundled and external script modules are registered through the same plugin hook. The selected frontend describes the authored source once. The public contracts supply Probe, cross-language constructor binding, aliases and re-exports. A runtime test checks all bundled exports against those contracts and a consumer type-checks them.",
+      "constraint": "Keep declarations with module source. Generate TypeScript and Python from immutable contracts without running guest code. Do not restore a separate Node file list, a parallel declaration registry or checked-in declaration copies. Preserve plugin type traversal, lexical type scopes and declaration origins.",
+      "source": "common/src/test/java/com/tkisor/nekojs/core/compiler/ScriptModuleContractTest.java, common/src/test/java/com/tkisor/nekojs/probe/ScriptModuleProbeTest.java, common/src/test/probe-ts/module-contracts.ts",
+      "date": "2026-12-29",
+      "supersedes": [
+        "GT-17"
+      ],
+      "detail": ""
+    },
+    {
+      "id": "GT-38",
+      "scope": [
+        "script_compilers",
+        "module_pipeline",
+        "node_compat_shims"
+      ],
+      "text": "Bundled and external frontends register on one empty registry. User files and development MixinJS declarations use per-extension engine settings. Each packaged module, bootstrap or UI resource independently binds a frontend after registration freezes. Public routes are locked before the first bootstrap. Declared dependencies and static imports determine installation order.",
+      "constraint": "Reject invalid or missing frontend IDs before startup. Keep the public module registry independent of Node initialization and guest values local to each context. Only REUSABLE providers can share transforms across generations. Keep generation-specific preflight, one compilation path per dialect, exact source coordinates, one VLQ codec and stable code and maps across type warning policies.",
+      "source": "common/src/test/java/com/tkisor/nekojs/core/plugin/LanguageFrontendPluginTest.java, common/src/test/java/com/tkisor/nekojs/core/module/CompilerHostTest.java, common/src/test/java/com/tkisor/nekojs/core/module/ScriptModuleCatalogTest.java",
+      "date": "2026-12-29",
+      "supersedes": [
+        "GT-36"
+      ],
+      "detail": ""
     }
   ],
   "graveyard": [

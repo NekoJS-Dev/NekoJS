@@ -11,7 +11,7 @@ public sealed interface PythonNode {
 
     // ---- statements ----
     record FunctionDef(String name, List<Param> params, List<PythonNode> body, List<String> decorators,
-                       boolean isGenerator)
+                       boolean isGenerator, PythonNode returns)
             implements PythonNode {}                                   // isGenerator → emit function*
     record ClassDef(String name, PythonNode base, List<PythonNode> body, List<String> decorators)
             implements PythonNode {}                                   // base == null → no extends
@@ -24,7 +24,7 @@ public sealed interface PythonNode {
     record Break() implements PythonNode {}
     record Continue() implements PythonNode {}
     record Pass() implements PythonNode {}
-    record Assign(List<PythonNode> targets, PythonNode value) implements PythonNode {}
+    record Assign(List<PythonNode> targets, PythonNode value, PythonNode annotation) implements PythonNode {}
     record AugAssign(PythonNode target, String op, PythonNode value) implements PythonNode {}
     record ExprStmt(PythonNode expr) implements PythonNode {}
     record Raise(PythonNode exc, PythonNode from) implements PythonNode {}   // exc == null → bare raise; from ignored
@@ -77,7 +77,7 @@ public sealed interface PythonNode {
     record Match(PythonNode subject, List<MatchCase> cases) implements PythonNode {}
 
     /// Function or lambda parameter: `starArg` denotes `*name` and `kwDict` denotes `**name`.
-    record Param(String name, PythonNode defaultValue, boolean starArg, boolean kwDict) {}
+    record Param(String name, PythonNode defaultValue, boolean starArg, boolean kwDict, PythonNode annotation) {}
 
     /// The module or imported name, with a `null` alias when `as` is omitted.
     record Spec(String name, String alias) {}

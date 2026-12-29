@@ -23,7 +23,7 @@ class BeanMethodProjectionPointTest {
     }
 
     @Test
-    void mergesCommonAndNodeRulesWithoutLeakingToTheNextRuntime() {
+    void mergesIndependentRulesWithoutLeakingToTheNextRuntime() {
         TestPlatformInit.ensureInitialized();
         var rule = new BeanMethodProjectionCatalogEntry(Coordinates.class, "x", "getX");
         class Common implements TypeDocsPoint.Contributor {
@@ -34,12 +34,12 @@ class BeanMethodProjectionPointTest {
             }
         }
         var common = new Common();
-        var node = new NodeTypeDocsPoint.Contributor() {
-            @Override public void registerNodeTypeDocs(TypeDocsRegister registry) {
+        var additional = new TypeDocsPoint.Contributor() {
+            @Override public void registerTypeDocs(TypeDocsRegister registry) {
                 registry.registerBeanMethodProjection(rule);
             }
         };
-        var runtime = NekoPluginBootstrap.bootstrap(List.of(common, node), new ScriptPropertyRegistry.Impl());
+        var runtime = NekoPluginBootstrap.bootstrap(List.of(common, additional), new ScriptPropertyRegistry.Impl());
         assertEquals(List.of(rule), runtime.beanMethodProjections());
         assertEquals(List.of(rule), NekoScriptCatalog.snapshot(runtime).beanMethodProjections());
         for (ScriptType side : ScriptType.values()) {

@@ -2,6 +2,8 @@ package com.tkisor.nekojs.core.compiler.python;
 
 import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.api.module.ModuleApi;
+import com.tkisor.nekojs.api.module.ModuleIndex;
 import com.tkisor.nekojs.core.compiler.MappedWriter;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 
@@ -12,13 +14,20 @@ import java.util.List;
 public final class PythonToJsCompiler {
     private PythonToJsCompiler() {}
 
+    private static PythonModuleBindings parse(SourceText source, ModuleIndex modules) {
+        var origins = new PythonOrigins(source);
+        var parser = new PythonParser(new PythonLexer(source).tokenize(), origins);
+        return new PythonModuleBindings(parser.parseModule(), origins, modules);
+    }
+
+    public static ModuleApi describe(Path file, String sourceCode) {
+        return PythonModuleApi.describe(parse(new SourceText(file, sourceCode, true), ModuleIndex.empty()));
+    }
+
     public static ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
         SourceText source = new SourceText(file, sourceCode, true);
         try {
-            var origins = new PythonOrigins(source);
-            var parser = new PythonParser(new PythonLexer(source).tokenize(), origins);
-            var bindings = new PythonModuleBindings(parser.parseModule(), origins);
-            var program = new PythonLowerer(bindings).lower(options.modulesAllowed());
+            var program = new PythonLowerer(parse(source, options.modules())).lower(options.modulesAllowed());
             var writer = new MappedWriter(source);
             program.print(writer);
             return writer.finish(List.of());

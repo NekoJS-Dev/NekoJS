@@ -14,8 +14,13 @@ import static com.tkisor.nekojs.core.types.TypeRef.*;
 final class TypeParser {
     private final EcmaScanner in;
     private int depth;
+    private boolean describe;
 
     TypeParser(EcmaScanner in) { this.in = in; }
+
+    /// Keep callable members while collecting module contracts. Data schemas and local checks
+    /// intentionally keep treating callable shapes as opaque.
+    void retainSignatures() { describe = true; }
 
     TypeRef type() {
         enter();
@@ -98,18 +103,19 @@ final class TypeParser {
             return new Opaque(at);
         }
         if (in.is("abstract") && in.next().is("new")) in.take();
-        if (in.is("new") && (in.next().is("<") || in.next().is("("))) in.take();
+        boolean constructor = in.is("new") && (in.next().is("<") || in.next().is("(")) && in.eat("new");
         if (in.is("<")) {
-            parameters();
-            balanced("(", ")");
-            in.require("=>");
-            type();
-            return new Opaque(at);
+            return functionType(at, parameters(), constructor);
         }
         if (in.is("(")) {
             int mark = in.pos();
             balanced("(", ")");
-            if (in.eat("=>")) {
+            if (in.is("=>")) {
+                if (describe) {
+                    in.reset(mark);
+                    return functionType(at, List.of(), constructor);
+                }
+                in.take();
                 type();
                 return new Opaque(at);
             }
@@ -184,39 +190,90 @@ final class TypeParser {
         return List.copyOf(params);
     }
 
+    private TypeRef functionType(int at, List<String> generics, boolean constructor) {
+        var result = callable(at, generics, true);
+        return constructor && result instanceof Callable call
+                ? new Shape(at, List.of(), List.of(), List.of(call)) : result;
+    }
+
+    private TypeRef callable(int at, List<String> generics, boolean arrow) {
+        List<Parameter> params = null;
+        int mark = in.pos();
+        if (describe) {
+            try {
+                params = signatureParameters();
+            } catch (NekoCompileException unsupported) {
+                // A destructured or otherwise unrepresentable signature still has a complete
+                // authored type. Preserve it in the source backend without guessing parameters.
+                in.reset(mark);
+            }
+        }
+        if (params == null) balanced("(", ")");
+        if (arrow) in.require("=>");
+        TypeRef result = arrow || in.eat(":") ? type() : new Opaque(at);
+        return params == null ? new Opaque(at) : new Callable(at, generics, params, result);
+    }
+
+    private List<Parameter> signatureParameters() {
+        var params = new ArrayList<Parameter>();
+        in.require("(");
+        while (!in.eat(")")) {
+            boolean variadic = in.eat("...");
+            var name = in.name();
+            boolean optional = in.eat("?");
+            var type = in.eat(":") ? type() : new Opaque(name.start());
+            if (!name.is("this")) params.add(new Parameter(name.text(), type, optional, variadic));
+            if (!in.eat(",")) { in.require(")"); break; }
+        }
+        return params;
+    }
+
     TypeRef object() {
         int at = in.require("{").start();
         var fields = new ArrayList<Field>();
+        List<Callable> calls = describe ? new ArrayList<>() : List.of();
+        List<Callable> constructors = describe ? new ArrayList<>() : List.of();
         boolean closed = true;
         while (!in.eat("}")) {
             if (in.eat(";") || in.eat(",")) continue;
             if ((in.is("+") || in.is("-")) && in.next().is("readonly")) in.take();
-            if (in.is("readonly") && !in.next().is(":") && !in.next().is("?") && !in.next().is("(")) in.take();
+            boolean readonly = in.is("readonly") && !in.next().is(":") && !in.next().is("?")
+                    && !in.next().is("(") && in.eat("readonly");
+            boolean getter = in.is("get") && in.next().name();
             if ((in.is("get") || in.is("set")) && in.next().name()) in.take();
             int member = in.start();
             String name = null;
-            if (in.is("[")) balanced("[", "]");
+            boolean computed = in.is("[");
+            boolean constructor = in.is("new") && (in.next().is("(") || in.next().is("<"));
+            if (computed) balanced("[", "]");
             else if (in.peek().name() || in.peek().string() || in.peek().kind() == NUMBER) {
                 name = Literals.string(in.take());
             }
             if (in.is("+") || in.is("-")) in.take();
             boolean optional = in.eat("?");
-            parameters();
+            var generic = parameters();
             if (in.is("(")) {
-                balanced("(", ")");
+                var method = callable(member, generic, false);
                 closed = false;
-                if (in.eat(":")) type();
+                // Computed symbols have no static string name and are not call signatures.
+                if (!computed && (constructor || name == null)) {
+                    if (method instanceof Callable signature) (constructor ? constructors : calls).add(signature);
+                } else if (describe && !computed) {
+                    if (getter && method instanceof Callable c) method = c.returns();
+                    fields.add(new Field(member, name, method, optional, getter || readonly));
+                }
             } else if (in.eat(":")) {
                 TypeRef t = type();
                 if (name == null) closed = false;
-                else fields.add(new Field(member, name, t, optional));
+                else fields.add(new Field(member, name, t, optional, readonly));
             } else if (name != null) closed = false;
             else throw in.error("Expected a type member");
             if (!in.is("}") && !in.is(",") && !in.is(";") && !in.peek().newline()) {
                 throw in.error("Expected a type member separator");
             }
         }
-        return closed ? new Shape(at, fields) : new Opaque(at);
+        return closed || describe && (!fields.isEmpty() || !calls.isEmpty() || !constructors.isEmpty())
+                ? new Shape(at, fields, calls, constructors) : new Opaque(at);
     }
 
     private void enter() {

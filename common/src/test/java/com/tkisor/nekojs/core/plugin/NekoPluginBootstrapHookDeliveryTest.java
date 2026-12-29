@@ -2,7 +2,9 @@ package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.plugin.NodeModuleRegister;
+import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
+import com.tkisor.nekojs.api.module.ScriptModule;
+import com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar;
 import com.tkisor.nekojs.api.plugin.PluginLifecycleRegister;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleContext;
 import com.tkisor.nekojs.api.recipe.RecipeLifecycleRegister;
@@ -31,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/// [NekoPluginBootstrap#bootstrap] exposes plugin modules via [NekoPluginRuntime#nodeModules()]
+/// [NekoPluginBootstrap#bootstrap] exposes plugin modules via [NekoPluginRuntime#scriptModules()]
 /// and schemas via [RecipeTypeDefinitionStorage]. [LifecyclePoint] and [RecipeLifecyclePoint]
 /// register each convenience callback once, even when a registration hook overrides the
 /// default with or without calling `super`.
@@ -74,16 +76,16 @@ class NekoPluginBootstrapHookDeliveryTest {
     }
 
     @Test
-    void registerNodeModulesDeliversModuleToRuntime() {
+    void registerScriptModulesDeliversModuleToRuntime() {
         RecordingPlugin plugin = new RecordingPlugin();
 
         NekoPluginRuntime runtime = NekoPluginBootstrap.bootstrap(
                 List.of(plugin), new ScriptPropertyRegistry.Impl());
 
-        assertTrue(plugin.calls.contains("registerNodeModules"),
-                "nekojs:node_modules 扩展点必须调用插件的 registerNodeModules");
-        assertEquals("module.exports = 'hello'", runtime.nodeModules().get("smoke:hello"),
-                "插件注册的 node 模块必须出现在 runtime.nodeModules()（供 require('smoke:hello') 解析）");
+        assertTrue(plugin.calls.contains("registerScriptModules"),
+                "The script module point must invoke registerScriptModules");
+        assertEquals("module.exports = 'hello'", runtime.moduleCatalog().module("smoke:hello").module().source(),
+                "A registered module must be available to the runtime");
     }
 
     @Test
@@ -147,7 +149,7 @@ class NekoPluginBootstrapHookDeliveryTest {
 
         // The collection phase only calls the registration hooks. The five lifecycle convenience
         // methods are collected as method references and do not fire during bootstrap.
-        assertEquals(List.of("registerNodeModules", "registerRecipeSchemas"), plugin.calls,
+        assertEquals(List.of("registerRecipeSchemas", "registerScriptModules"), plugin.calls,
                 "bootstrap 阶段不应触发生命周期便捷方法");
 
         runtime.fireInit();
@@ -157,8 +159,8 @@ class NekoPluginBootstrapHookDeliveryTest {
         runtime.fireAfterScriptsLoaded(ScriptType.CLIENT);
 
         assertEquals(List.of(
-                "registerNodeModules",
                 "registerRecipeSchemas",
+                "registerScriptModules",
                 "init",
                 "initStartup",
                 "afterInit",
@@ -264,13 +266,19 @@ class NekoPluginBootstrapHookDeliveryTest {
     }
 
     /// Records collection and lifecycle calls in delivery order.
-    private static final class RecordingPlugin implements NekoJSPlugin, NodeModulesPoint.Contributor, RecipeSchemasPoint.Contributor, LifecyclePoint.Contributor, RecipeLifecyclePoint.Contributor {
+    private static final class RecordingPlugin implements NekoJSPlugin, ScriptModulesPoint.Contributor, RecipeSchemasPoint.Contributor, LifecyclePoint.Contributor, RecipeLifecyclePoint.Contributor {
         final List<String> calls = new ArrayList<>();
 
         @Override
-        public void registerNodeModules(NodeModuleRegister registry) {
-            calls.add("registerNodeModules");
-            registry.register("smoke:hello", "module.exports = 'hello'");
+        public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
+            new NekoCommonBuiltinPlugin().registerScriptCompilers(registrar);
+        }
+
+        @Override
+        public void registerScriptModules(ScriptModuleRegistrar registry) {
+            calls.add("registerScriptModules");
+            registry.register(ScriptModule.builder("smoke:hello").source("fixture.js", "module.exports = 'hello'")
+                    .format(ScriptModule.Format.COMMON_JS).build());
         }
 
         @Override

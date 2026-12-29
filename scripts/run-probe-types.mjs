@@ -14,7 +14,6 @@ const ROOT_DIR = path.resolve(path.dirname(SCRIPT_PATH), '..');
 
 const TOP_LEVEL_TSCONFIGS = [
   { configPath: 'common/src/test/probe-ts/tsconfig.json', noEmit: true },
-  { configPath: 'common/src/test/probe-ts/tsconfig.node-types.json', noEmit: true },
   { configPath: 'common/src/test/probe-ts/tsconfig.community.json', noEmit: true },
 ];
 
@@ -54,6 +53,7 @@ const PROBE_SCRIPTS = [
   'test:probe-i18n',
   'test:probe-script-output',
   'test:probe-api-modules',
+  'test:probe-script-modules',
   'test:probe-recipe-input-alias',
   'test:probe-native-recipe-handlers',
   'test:probe-global-type-simplification',

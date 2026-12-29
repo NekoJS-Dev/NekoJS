@@ -15,9 +15,27 @@ public sealed interface TypeRef {
     record Tuple(int at, List<TypeRef> items) implements TypeRef {
         public Tuple { items = List.copyOf(items); }
     }
-    record Field(int at, String name, TypeRef type, boolean optional) {}
-    record Shape(int at, List<Field> fields) implements TypeRef {
-        public Shape { fields = List.copyOf(fields); }
+    record Parameter(String name, TypeRef type, boolean optional, boolean variadic) {}
+    record Callable(int at, List<String> typeParameters, List<Parameter> parameters, TypeRef returns) implements TypeRef {
+        public Callable {
+            typeParameters = List.copyOf(typeParameters);
+            parameters = List.copyOf(parameters);
+        }
+    }
+    record Field(int at, String name, TypeRef type, boolean optional, boolean readonly, boolean isStatic) {
+        public Field(int at, String name, TypeRef type, boolean optional, boolean readonly) {
+            this(at, name, type, optional, readonly, false);
+        }
+    }
+    record Shape(int at, List<Field> fields, List<Callable> calls, List<Callable> constructors) implements TypeRef {
+        public Shape {
+            fields = List.copyOf(fields);
+            calls = List.copyOf(calls);
+            constructors = List.copyOf(constructors);
+        }
+        public Shape(int at, List<Field> fields) {
+            this(at, fields, List.of(), List.of());
+        }
     }
     record Union(int at, List<TypeRef> choices) implements TypeRef {
         public Union { choices = List.copyOf(choices); }

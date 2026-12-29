@@ -14,6 +14,7 @@ import com.tkisor.nekojs.api.event.ContractEvent;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.ManagedCallbackSchemaRegistry;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
+import com.tkisor.nekojs.api.module.ModuleContract;
 import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
@@ -33,14 +34,13 @@ import com.tkisor.nekojs.core.api.CoreManagedApiBootstrap;
 import com.tkisor.nekojs.core.api.EventContractReflector;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.core.module.ScriptModuleCatalog;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,13 +61,8 @@ public final class NekoPluginRuntime implements IPluginRuntime {
     private final Map<ScriptType, Map<String, Binding>> bindings;
     private final List<JSTypeAdapter<?>> adapters;
     private final Map<String, EventGroup> eventGroups;
-    private final List<TypeDocCatalogEntry> typeDocs;
-    private final List<ManualDeclarationCatalogEntry> manualDeclarations;
-    private final List<ClassDeclarationCatalogEntry> classDeclarations;
-    private final List<BeanAliasExclusionCatalogEntry> beanAliasExclusions;
-    private final List<BeanMethodProjectionCatalogEntry> beanMethodProjections;
-    private final List<RegistryBuilderSurfaceEntry> registryBuilderSurfaces;
-    private final Map<String, String> nodeModules;
+    private final TypeDocsPoint.TypeDocsSnapshot authoring;
+    private final ScriptModuleCatalog modules;
     private final Map<String, RecipeNamespaceEntry> recipeNamespaces;
     private final Map<String, Map<String, RecipeTypeDefinition>> recipeSchemaOverrides;
     private final RecipeLifecyclePoint.RecipeLifecycleHooks recipeLifecycleHooks;
@@ -83,13 +78,8 @@ public final class NekoPluginRuntime implements IPluginRuntime {
         this.bindings = product(BindingsPoint.ID);
         this.adapters = product(AdaptersPoint.ID);
         this.eventGroups = EventsPoint.mergedEventGroups(extensionProducts);
-        this.typeDocs = mergedTypeDocs();
-        this.manualDeclarations = mergedManualDeclarations();
-        this.classDeclarations = mergedClassDeclarations();
-        this.beanAliasExclusions = mergedBeanAliasExclusions();
-        this.beanMethodProjections = mergedBeanMethodProjections();
-        this.registryBuilderSurfaces = mergedRegistryBuilderSurfaces();
-        this.nodeModules = product(NodeModulesPoint.ID);
+        this.authoring = product(TypeDocsPoint.ID);
+        this.modules = product(ScriptModulesPoint.ID);
         this.recipeNamespaces = product(RecipeNamespacesPoint.ID);
         this.recipeSchemaOverrides = product(RecipeSchemasPoint.ID);
         this.recipeLifecycleHooks = product(RecipeLifecyclePoint.ID);
@@ -211,20 +201,40 @@ public final class NekoPluginRuntime implements IPluginRuntime {
     }
 
     public List<TypeDocCatalogEntry> typeDocs() {
-        return typeDocs;
+        return authoring.docs();
     }
 
     public List<ManualDeclarationCatalogEntry> manualDeclarations() {
-        return manualDeclarations;
+        return authoring.manualDeclarations();
     }
 
     @Override
     public List<RegistryBuilderSurfaceEntry> registryBuilderSurfaces() {
-        return registryBuilderSurfaces;
+        return authoring.registryBuilderSurfaces();
     }
 
-    public Map<String, String> nodeModules() {
-        return nodeModules;
+    @Override
+    public List<BeanAliasExclusionCatalogEntry> beanAliasExclusions() {
+        return authoring.beanAliasExclusions();
+    }
+
+    @Override
+    public List<ClassDeclarationCatalogEntry> classDeclarations() {
+        return authoring.classDeclarations();
+    }
+
+    @Override
+    public List<BeanMethodProjectionCatalogEntry> beanMethodProjections() {
+        return authoring.beanMethodProjections();
+    }
+
+    @Override
+    public List<ModuleContract> scriptModules() {
+        return modules.contracts();
+    }
+
+    public ScriptModuleCatalog moduleCatalog() {
+        return modules;
     }
 
     /**
@@ -331,75 +341,6 @@ public final class NekoPluginRuntime implements IPluginRuntime {
                     + " but was " + product.getClass().getName());
         }
         return type.cast(product);
-    }
-
-    /** Merges the type_docs and node_type_docs products: stable sort by priority, so entries of
-     * the same priority keep type_docs first. */
-    private List<TypeDocCatalogEntry> mergedTypeDocs() {
-        List<TypeDocCatalogEntry> merged = new ArrayList<>(
-                typeDocsSnapshot(TypeDocsPoint.ID).docs());
-        merged.addAll(typeDocsSnapshot(NodeTypeDocsPoint.ID).docs());
-        merged.sort(Comparator.comparingInt(TypeDocCatalogEntry::priority));
-        return List.copyOf(merged);
-    }
-
-    private List<ManualDeclarationCatalogEntry> mergedManualDeclarations() {
-        List<ManualDeclarationCatalogEntry> merged = new ArrayList<>(
-                typeDocsSnapshot(TypeDocsPoint.ID).manualDeclarations());
-        merged.addAll(typeDocsSnapshot(NodeTypeDocsPoint.ID).manualDeclarations());
-        merged.sort(Comparator.comparingInt(ManualDeclarationCatalogEntry::priority));
-        return List.copyOf(merged);
-    }
-
-    private List<ClassDeclarationCatalogEntry> mergedClassDeclarations() {
-        List<ClassDeclarationCatalogEntry> merged = new ArrayList<>(
-                typeDocsSnapshot(TypeDocsPoint.ID).classDeclarations());
-        merged.addAll(typeDocsSnapshot(NodeTypeDocsPoint.ID).classDeclarations());
-        return ClassDeclarationCatalogEntry.resolve(merged);
-    }
-
-    private List<BeanAliasExclusionCatalogEntry> mergedBeanAliasExclusions() {
-        List<BeanAliasExclusionCatalogEntry> merged = new ArrayList<>(
-                typeDocsSnapshot(TypeDocsPoint.ID).beanAliasExclusions());
-        merged.addAll(typeDocsSnapshot(NodeTypeDocsPoint.ID).beanAliasExclusions());
-        return merged.stream().distinct().toList();
-    }
-
-    @Override
-    public List<BeanAliasExclusionCatalogEntry> beanAliasExclusions() {
-        return beanAliasExclusions;
-    }
-
-    @Override
-    public List<ClassDeclarationCatalogEntry> classDeclarations() {
-        return classDeclarations;
-    }
-
-    /** Merges the builder contract entries of the type_docs and node_type_docs points, in the same
-     * order used for handwritten declarations. */
-    private List<BeanMethodProjectionCatalogEntry> mergedBeanMethodProjections() {
-        List<BeanMethodProjectionCatalogEntry> merged = new ArrayList<>(
-                typeDocsSnapshot(TypeDocsPoint.ID).beanMethodProjections());
-        merged.addAll(typeDocsSnapshot(NodeTypeDocsPoint.ID).beanMethodProjections());
-        return merged.stream().distinct().toList();
-    }
-
-    @Override
-    public List<BeanMethodProjectionCatalogEntry> beanMethodProjections() {
-        return beanMethodProjections;
-    }
-
-    private List<RegistryBuilderSurfaceEntry> mergedRegistryBuilderSurfaces() {
-        List<RegistryBuilderSurfaceEntry> merged = new ArrayList<>(
-                typeDocsSnapshot(TypeDocsPoint.ID).registryBuilderSurfaces());
-        merged.addAll(typeDocsSnapshot(NodeTypeDocsPoint.ID).registryBuilderSurfaces());
-        merged.sort(Comparator.comparing(RegistryBuilderSurfaceEntry::builderName)
-                .thenComparing(RegistryBuilderSurfaceEntry::typeName));
-        return List.copyOf(merged);
-    }
-
-    private TypeDocsPoint.TypeDocsSnapshot typeDocsSnapshot(String pointId) {
-        return product(pointId);
     }
 
     @SuppressWarnings("unchecked")

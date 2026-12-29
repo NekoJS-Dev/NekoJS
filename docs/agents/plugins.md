@@ -88,13 +88,19 @@ public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
 In `nekojs/config/engine.toml`, set `frontend = "example:js"` in the existing `[languagePipelines.".js"]` table. Restart the host. Other extensions retain their own choices, including `.mjs` and `.cjs`. Missing settings for the seven standard extensions select the bundled IDs. Only extensions without a configured or default ID use automatic matching.
 
 - `IScriptCompiler.compile(Path, String, CompileOptions)` returns `ScriptCompileResult`. The old two-argument compiler contract and `compileDetailed` have been removed. Rebuild Java addons that implement this interface.
-- Inspect `options.jsxRuntime()`, `modulesAllowed()`, `purpose()` and `checkTypes()`. User modules, bundled resources and MixinJS workspace declarations share the selected frontends. A compiler may run concurrently. Offline Mixin tools use the bundled plugins unless given a selection.
+- Inspect `options.jsxRuntime()`, `modulesAllowed()`, `purpose()`, `checkTypes()` and `modules()`. User scripts and development MixinJS workspace declarations use the configured frontends. Packaged modules select their own. A compiler may run concurrently. Offline Mixin tools use the bundled plugins unless given a selection.
 - Return v3 maps and non-blocking findings in the result. `ScriptCompileResult.Position` uses zero-based UTF-16 coordinates. Reject a file with `NekoCompileException` using one-based line and column.
 - The three-argument `FrontendSemantics` constructor defaults to `PER_GENERATION`. Opt into `REUSABLE` only if the transformation depends solely on path, source, options and revision. Never retain guest resources. Preflight still runs per generation.
 - Declare an accurate source dialect. The default JavaScript preflight checks a compatible source first, otherwise compatible JavaScript output. Explicit stage lists override these defaults.
 - Use a unique lowercase `namespace:path` ID and bump `implementationRevision` when pipeline-visible behavior changes (`NEKO-1026` on invalid registration, `NEKO-1027` on unknown ID or unsupported extension).
 - Built-in IDs: `nekojs:javascript` (`.js`, `.mjs`, `.cjs`), `nekojs:typescript` (`.ts`), `nekojs:jsx` (`.jsx`), `nekojs:tsx` (`.tsx`), `nekojs:python` (`.py`).
 - Probe backends referenced from `engine.toml` must share an authoring capability via `ProbeBackend.authoringCapabilities()` (built-ins: `nekojs:typescript-authoring/v1`, `nekojs:python-authoring/v1`).
+
+### Script modules (`registerScriptModules`)
+
+Use `ScriptModule.builder(id)` from `com.tkisor.nekojs.api.module` and register it through `com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar`. The `nekojs:script_modules` point runs after `nekojs:script_compilers`. Bundled sources and external JARs use the same hook. Choose a frontend with `.frontend(id)`, load a UTF-8 resource with `.resource(Owner.class, path)` and declare synchronous CommonJS dependencies with `.requires(id)`. A public module defaults to ES module format.
+
+Implement `IScriptCompiler.describe` to extract `ModuleApi` from source without executing it. The host collects contracts before compilation. Frontends can then query `options.modules()` for imported values. Probe backends receive `NekoScriptCatalogSnapshot.scriptModules()`. See [script module contracts](../script-module-contracts.md) for an example and the ownership rules.
 
 ### Preflight checks (`registerScriptPreflights`)
 

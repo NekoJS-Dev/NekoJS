@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.compiler.python;
 
+import com.tkisor.nekojs.api.module.ModuleNames;
 import com.tkisor.nekojs.core.compiler.js.JsCode;
 import com.tkisor.nekojs.core.compiler.python.PythonRuntime.Helper;
 import com.tkisor.nekojs.core.compiler.python.PythonRuntime.Operation;
@@ -257,6 +258,8 @@ final class PythonLowerer {
                     // `except Cls` fail its instanceof test, and the exception escapes uncaught.
                     if (!bindings.isBound(rn)) runtime.need(Helper.EXC);
                     line("throw new " + reference(rn) + "();");
+                } else if (r.exc() instanceof PythonNode.Attribute attr && bindings.isConstructor(attr)) {
+                    line("throw new ", emitExpr(attr), "();");
                 } else {
                     // raise ValueError('x') -> throw new ValueError("x") (the built-in exception classes come from the prelude)
                     line("throw ", emitExpr(r.exc()), ";");
@@ -385,7 +388,7 @@ final class PythonLowerer {
     /// segment, so `import utils` exposes a namespace accessed as `utils.x`.
     private String esmNamespaceImport(PythonNode.Spec s) {
         String local = s.alias() != null ? s.alias() : lastSegment(s.name());
-        return "import * as " + jsName(local) + " from '" + moduleSpecifier(s.name()) + "';";
+        return "import * as " + jsName(local) + " from " + moduleSpecifier(s.name()) + ";";
     }
 
     /// Builds the ESM named import for `from m[.sub] import a [as x], b`.
@@ -399,12 +402,15 @@ final class PythonLowerer {
             sb.append(imported);
             if (!imported.equals(local)) sb.append(" as ").append(local);
         }
-        return sb.append(" } from '").append(moduleSpecifier(module)).append("';").toString();
+        return sb.append(" } from ").append(moduleSpecifier(module)).append(';').toString();
     }
 
-    /// `foo` → `'./foo'`; `a.b.c` → `'./a/b/c'` (sibling-file / package path).
+    /// Probe's module namespace and the runtime share a reversible specifier mapping.
+    /// Other dotted imports resolve to sibling files and packages.
     private static String moduleSpecifier(String dotted) {
-        return "./" + dotted.replace('.', '/');
+        return ModuleNames.fromPythonPath(dotted)
+                .map(PythonExpressions::string)
+                .orElseGet(() -> "'./" + dotted.replace('.', '/') + "'");
     }
 
     private void emitExportBlock() {

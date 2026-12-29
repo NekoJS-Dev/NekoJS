@@ -4,6 +4,7 @@ import com.tkisor.nekojs.core.compiler.js.JsCode;
 import com.tkisor.nekojs.core.compiler.js.JsCode.Child;
 import com.tkisor.nekojs.core.compiler.js.JsCode.Region;
 import com.tkisor.nekojs.core.compiler.js.JsCode.Span;
+import com.tkisor.nekojs.core.types.TypeRef;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,7 +37,8 @@ final class Syntax {
 
     void insert(int at, String text) { replace(at, at, new JsCode.Text(text, at)); }
 
-    sealed interface Value permits Unknown, Scalar, Constant, Fields, Elements, Reference, Member, Invocation, FunctionValue {
+    sealed interface Value permits Unknown, Scalar, Constant, Fields, Elements, Reference, Member, Invocation,
+            FunctionValue, Typed, Constructed, ExportProperty {
         int at();
     }
     record Unknown(int at) implements Value {}
@@ -53,4 +55,13 @@ final class Syntax {
     record Member(int at, Reference receiver, String name, int property, int directEnd) implements Value {}
     record FunctionValue(int at, Scope.Signature signature) implements Value {}
     record Invocation(int at, Value target) implements Value {}
+    record Typed(int at, Scope scope, TypeRef type, Value directReturn) implements Value {
+        Typed(int at, Scope scope, TypeRef type) {
+            this(at, scope, type, null);
+        }
+    }
+    record Constructed(int at, Scope owner, String name, List<TypeRef.Callable> constructors) implements Value {
+        Constructed { constructors = List.copyOf(constructors); }
+    }
+    record ExportProperty(int at, Reference receiver, String name) implements Value {}
 }

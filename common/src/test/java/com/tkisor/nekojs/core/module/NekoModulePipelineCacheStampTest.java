@@ -2,8 +2,10 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.api.module.ScriptModule;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -26,7 +28,6 @@ import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Source;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Function;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 
@@ -62,62 +63,67 @@ class NekoModulePipelineCacheStampTest {
         cache.clear();
     }
 
+    private NekoModulePipelineCache scriptedCache(IScriptCompiler compiler) {
+        var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        compilers.registerFrontend("fixture:pure", "1", "javascript", Set.of(".js"), compiler,
+                new FrontendSemantics(FrontendSemantics.JAVASCRIPT_SOURCE, FrontendSemantics.JAVASCRIPT_OUTPUT,
+                        Set.of(), FrontendSemantics.CachePolicy.REUSABLE));
+        compilers.freeze();
+        var modules = new ScriptModuleCatalog.Builder(compilers);
+        modules.scopedTo("fixture").register(ScriptModule.builder("fixture:cache")
+                .source("fixture.js", "globalThis.builtinRuns = (globalThis.builtinRuns || 0) + 1; builtinRuns;")
+                .format(ScriptModule.Format.BOOTSTRAP).frontend("fixture:pure").build());
+        return new NekoModulePipelineCache(new NekoModulePipeline(registry, SandboxConfig.defaultConfig()),
+                new SourceMapRegistry(NekoJSPaths.get().root()),
+                new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()), NekoTrustContext.local(), modules.freeze());
+    }
+
     @Test
-    void builtinSourcesSurviveSessionCloseWithoutSharingGuestState() {
+    void scriptModuleSourcesSurviveSessionCloseWithoutSharingGuestState() {
         AtomicInteger preparations = new AtomicInteger();
-        Function<ScriptCompilerRegistry.Capture, Source> prepare = frontend -> {
+        try (var owner = scriptedCache((file, source, options) -> {
             preparations.incrementAndGet();
-            return Source.create("js",
-                    "globalThis.builtinRuns = (globalThis.builtinRuns || 0) + 1; builtinRuns;");
-        };
-        NekoModulePipelineCache firstSession = cache.openSession();
-        Source firstSource =
-                firstSession.prepareBuiltinSource("nekojs/node/fixture.js", prepare);
-        firstSession.closeSession();
-        try (NekoModulePipelineCache secondSession = cache.openSession();
-             Context firstContext = Context.create("js");
-             Context secondContext = Context.create("js")) {
-            Source secondSource =
-                    secondSession.prepareBuiltinSource("nekojs/node/fixture.js", prepare);
-            assertSame(firstSource, secondSource);
-            assertEquals(1, preparations.get());
-            assertEquals(1, firstContext.eval(firstSource).asInt());
-            assertEquals(2, firstContext.eval(firstSource).asInt());
-            assertEquals(1, secondContext.eval(secondSource).asInt());
+            return ScriptCompileResult.codeOnly(source);
+        })) {
+            NekoModulePipelineCache firstSession = owner.openSession();
+            Source first = firstSession.prepareScriptModule("fixture:cache").source();
+            firstSession.closeSession();
+            try (var next = owner.openSession();
+                 Context firstContext = Context.create("js");
+                 Context secondContext = Context.create("js")) {
+                Source second = next.prepareScriptModule("fixture:cache").source();
+                assertSame(first, second);
+                assertEquals(1, preparations.get());
+                assertEquals(1, firstContext.eval(first).asInt());
+                assertEquals(2, firstContext.eval(first).asInt());
+                assertEquals(1, secondContext.eval(second).asInt());
+            }
         }
     }
 
     @Test
-    void builtinPreparationRetriesAndRespectsOwnerInvalidation() {
+    void scriptModulePreparationRetriesAndRespectsOwnerInvalidation() {
         AtomicInteger attempts = new AtomicInteger();
-        Function<ScriptCompilerRegistry.Capture, Source> prepare = frontend -> {
-            if (attempts.incrementAndGet() == 1) {
-                throw new IllegalStateException("Fixture preparation failure");
-            }
-            return Source.create("js", "42");
-        };
-        Assertions.assertThrows(IllegalStateException.class,
-                () -> cache.prepareBuiltinSource("nekojs/node/retry.js", prepare));
-        Source prepared =
-                cache.prepareBuiltinSource("nekojs/node/retry.js", prepare);
-        assertEquals(2, attempts.get());
-        cache.clear(ScriptType.TEST);
-        assertSame(prepared, cache.prepareBuiltinSource("nekojs/node/retry.js", prepare));
-        assertEquals(2, attempts.get());
-        cache.clear();
-        cache.prepareBuiltinSource("nekojs/node/retry.js", prepare);
-        assertEquals(3, attempts.get());
-        Assertions.assertThrows(IllegalArgumentException.class,
-                () -> cache.prepareBuiltinSource("user-script.js", prepare));
-        Assertions.assertThrows(IllegalArgumentException.class,
-                () -> cache.prepareBuiltinSource("nekojs/node/modules.v1/untyped", prepare));
-        cache.close();
-        Assertions.assertThrows(IllegalStateException.class,
-                () -> cache.prepareBuiltinSource("nekojs/node/retry.js", prepare));
+        var owner = scriptedCache((file, source, options) -> {
+            if (attempts.incrementAndGet() == 1) throw new IllegalStateException("Fixture preparation failure");
+            return ScriptCompileResult.codeOnly("42");
+        });
+        try (owner) {
+            Assertions.assertThrows(IllegalStateException.class, () -> owner.prepareScriptModule("fixture:cache"));
+            var prepared = owner.prepareScriptModule("fixture:cache");
+            assertEquals(2, attempts.get());
+            owner.clear(ScriptType.TEST);
+            assertSame(prepared, owner.prepareScriptModule("fixture:cache"));
+            assertEquals(2, attempts.get());
+            owner.clear();
+            owner.prepareScriptModule("fixture:cache");
+            assertEquals(3, attempts.get());
+            Assertions.assertThrows(IllegalArgumentException.class, () -> owner.prepareScriptModule("user-script.js"));
+            Assertions.assertThrows(IllegalArgumentException.class, () -> owner.prepareScriptModule("unregistered"));
+        }
+        Assertions.assertThrows(IllegalStateException.class, () -> owner.prepareScriptModule("fixture:cache"));
         assertEquals(3, attempts.get());
     }
-
-    // ---- Behavior regression: same-length overwrite with the mtime restored must recompile ----
 
     @Test
     void prepareRecompilesWhenOnlyContentChanges() throws Exception {
