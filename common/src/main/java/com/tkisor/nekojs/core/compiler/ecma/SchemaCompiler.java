@@ -69,6 +69,12 @@ final class SchemaCompiler {
             var items = new JsonArray();
             for (var item : tuple.items()) items.add(add(use.child(item), depth + 1));
             node.add("items", items);
+            if (tuple.required() < tuple.items().size()) node.addProperty("required", tuple.required());
+            if (tuple.rest() != null) {
+                Use tail = types.resolve(use.child(tuple.rest()));
+                if (!(tail.type() instanceof Array array)) throw failure(t, "A schema tuple rest type must be an array");
+                node.addProperty("rest", add(tail.child(array.element()), depth + 1));
+            }
         } else if (t instanceof Enumeration enumeration) {
             if (enumeration.values().isEmpty()) throw failure(t, "An empty enum has no valid data values");
             JsonArray values = new JsonArray();
@@ -83,15 +89,19 @@ final class SchemaCompiler {
         } else if (t instanceof Union) {
             union(node, use, depth);
         } else {
-            var fields = types.fields(use);
-            if (fields == null) {
+            var object = types.properties(use);
+            if (object == null) {
                 String detail = t instanceof Named n ? " '" + n.name() + "'" : "";
                 throw failure(t, "Cannot generate a data schema for this type" + detail);
             }
             node.addProperty("kind", "object");
-            reserve(fields.size(), t);
+            if (object.index() != null) {
+                if (!object.fields().isEmpty()) throw failure(t, "A schema index signature cannot overlap fixed fields");
+                node.addProperty("index", add(object.index(), depth + 1));
+            }
+            reserve(object.fields().size(), t);
             var list = new JsonArray();
-            for (var field : fields) {
+            for (var field : object.fields()) {
                 var item = new JsonObject();
                 item.addProperty("name", checked(field.declaration().name(), t));
                 item.addProperty("type", add(field.type(), depth + 1));
@@ -125,11 +135,13 @@ final class SchemaCompiler {
         }
         var field = discriminator(leaves);
         if (field == null) {
-            throw failure(use.type(), "A schema union needs literals or a shared required field with distinct literal values");
+            node.addProperty("kind", "union");
+            reserve(leaves.size(), use.type());
+        } else {
+            node.addProperty("kind", "variant");
+            reserve(leaves.size() + field.cases(), use.type());
+            node.addProperty("field", checked(field.name(), use.type()));
         }
-        node.addProperty("kind", "variant");
-        reserve(leaves.size() + field.cases(), use.type());
-        node.addProperty("field", checked(field.name(), use.type()));
         if (nullable) node.addProperty("nullable", true);
         var branches = new JsonArray();
         for (Use leaf : leaves) branches.add(add(leaf, depth + 1));

@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "test:probe-types": "node scripts/run-probe-types.mjs",
+    "check:scripts": "node scripts/run-probe-types.mjs --project",
     "test:probe-enum-heritage": "tsc -p common/build/probe-ts-enum-heritage/plain/tsconfig.json && tsc -p common/build/probe-ts-enum-heritage/renamed/tsconfig.json && tsc -p common/build/probe-ts-enum-heritage/collision/tsconfig.json && tsc -p common/build/probe-ts-enum-heritage/interfaces/tsconfig.json && tsc -p common/build/probe-ts-enum-heritage/interfaces-renamed/tsconfig.json && tsc -p common/build/probe-ts-enum-heritage/interfaces-edited/tsconfig.json",
     "test:probe-generic-adapter": "tsc -p common/build/probe-ts-generic-adapter/plain/tsconfig.json && tsc -p common/build/probe-ts-generic-adapter/renamed/tsconfig.json && tsc -p common/build/probe-ts-generic-adapter/edited/tsconfig.json",
     "test:probe-raw-input": "tsc -p common/build/probe-ts-raw-input/tsconfig.json && tsc -p common/build/probe-ts-raw-output/plain/tsconfig.json && tsc -p common/build/probe-ts-raw-output/renamed/tsconfig.json && tsc -p common/build/probe-ts-raw-output/edited/tsconfig.json",

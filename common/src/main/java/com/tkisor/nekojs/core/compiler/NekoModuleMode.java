@@ -14,8 +14,8 @@ public enum NekoModuleMode {
             return AUTO;
         }
         return switch (extension.toLowerCase(Locale.ROOT).trim()) {
-            case ".mjs", "mjs" -> ESM;
-            case ".cjs", "cjs" -> COMMONJS;
+            case ".mjs", "mjs", ".mts", "mts" -> ESM;
+            case ".cjs", "cjs", ".cts", "cts" -> COMMONJS;
             default -> AUTO;
         };
     }

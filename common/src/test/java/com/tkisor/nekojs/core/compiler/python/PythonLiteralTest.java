@@ -71,10 +71,11 @@ class PythonLiteralTest {
     void integerRangeIsConsistentAcrossBases() throws Exception {
         assertEquals("var x = 9007199254740991;", emit("9_007_199_254_740_991"));
         assertEquals("var x = 9007199254740991;", emit("0x1f_ffff_ffff_ffff"));
-        for (String literal : new String[]{"9007199254740992", "9007199254740993", "0x20_0000_0000_0000",
-                "18446744073709551615", "0xffff_ffff_ffff_ffff"}) {
-            assertTrue(invalidNumber(literal).getMessage().contains("safe integer"), literal);
-        }
+        assertEquals("var x = 9007199254740992n;", emit("0x20_0000_0000_0000"));
+        assertEquals("var x = 9007199254740993n;", emit("9007199254740993"));
+        assertEquals("var x = 18446744073709551615n;", emit("0xffff_ffff_ffff_ffff"));
+        assertEquals("var x = 18446744073709551615n;", emit("18446744073709551615"));
+        assertTrue(invalidNumber("1".repeat(16385)).getMessage().contains("too long"));
     }
 
     private static NekoCompileException invalidNumber(String literal) {

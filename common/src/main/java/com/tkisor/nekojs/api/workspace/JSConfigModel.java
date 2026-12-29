@@ -17,6 +17,8 @@ public class JSConfigModel {
             "./**/*.mjs",
             "./**/*.cjs",
             "./**/*.ts",
+            "./**/*.mts",
+            "./**/*.cts",
             "./**/*.jsx",
             "./**/*.tsx"
     );
@@ -57,7 +59,7 @@ public class JSConfigModel {
 
         public boolean esModuleInterop = true;
         public boolean allowSyntheticDefaultImports = true;
-        // The runtime does not support decorators.
+        // Use standard decorator semantics in TypeScript projects.
         public boolean experimentalDecorators = false;
         public boolean strict = true;
         public Map<String, List<String>> paths = new LinkedHashMap<>();

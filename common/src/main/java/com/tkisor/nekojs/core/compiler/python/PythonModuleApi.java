@@ -2,7 +2,6 @@ package com.tkisor.nekojs.core.compiler.python;
 
 import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.api.module.ModuleApi;
-import com.tkisor.nekojs.api.module.ModuleNames;
 import com.tkisor.nekojs.api.module.ModuleType;
 import com.tkisor.nekojs.api.module.ModuleType.*;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
@@ -23,6 +22,10 @@ import static com.tkisor.nekojs.api.module.ModuleType.Primitive.*;
 final class PythonModuleApi {
     private final Map<String, ModuleApi.TypeImport> imports = new LinkedHashMap<>();
     private final Set<String> classes = new HashSet<>();
+    private final Set<String> typingNamespaces = new HashSet<>(Set.of("typing"));
+    private final Map<String, String> typingNames = new LinkedHashMap<>();
+    private final Set<String> typeNames = new HashSet<>();
+    private Set<String> activeParameters = Set.of();
     private final Map<String, ModuleApi.Value> values = new LinkedHashMap<>();
     private final Map<String, ModuleApi.Definition> types = new LinkedHashMap<>();
 
@@ -33,11 +36,22 @@ final class PythonModuleApi {
         var body = bindings.module.body();
         for (var stmt : body) {
             if (stmt instanceof ClassDef cls && cls.decorators().isEmpty()) api.classes.add(cls.name());
+            if (stmt instanceof TypeAlias alias) api.typeNames.add(alias.name());
+            if (stmt instanceof Import imp) {
+                for (var spec : imp.specs()) {
+                    if ("typing".equals(spec.name()) && spec.alias() != null) api.typingNamespaces.add(spec.alias());
+                }
+            }
             if (stmt instanceof ImportFrom from) {
-                ModuleNames.fromPythonPath(from.module()).ifPresent(id -> {
+                // Module descriptions precede catalog construction. Recognize standard
+                // annotation imports without loading the module or executing its code.
+                var target = from.module().equals("typing") ? java.util.Optional.of("python:typing")
+                        : bindings.specifier(from.module());
+                target.ifPresent(id -> {
                     for (var spec : from.specs()) {
                         String local = spec.alias() == null ? spec.name() : spec.alias();
-                        api.imports.put(local, new ModuleApi.TypeImport(id, spec.name(), local));
+                        if (id.equals("python:typing")) api.typingNames.put(local, spec.name());
+                        else api.imports.put(local, new ModuleApi.TypeImport(id, spec.name(), local));
                     }
                 });
             }
@@ -49,7 +63,11 @@ final class PythonModuleApi {
     }
 
     private void statement(PythonNode stmt) {
-        if (stmt instanceof FunctionDef def) {
+        if (stmt instanceof TypeAlias alias) {
+            activeParameters = Set.copyOf(alias.typeParameters());
+            types.put(alias.name(), new ModuleApi.Definition(alias.name(), alias.typeParameters(), annotation(alias.value()), ""));
+            activeParameters = Set.of();
+        } else if (stmt instanceof FunctionDef def) {
             ModuleType type = def.decorators().isEmpty() ? new Function(signature(def, false)) : UNKNOWN;
             values.put(def.name(), new ModuleApi.Value(def.name(), type, doc(def.body())));
         } else if (stmt instanceof Assign assign) {
@@ -59,7 +77,9 @@ final class PythonModuleApi {
                 }
             }
         } else if (stmt instanceof ClassDef cls && cls.decorators().isEmpty()) {
+            activeParameters = Set.copyOf(cls.typeParameters());
             describeClass(cls);
+            activeParameters = Set.of();
         }
     }
 
@@ -91,11 +111,14 @@ final class PythonModuleApi {
     }
 
     private Signature signature(FunctionDef def, boolean receiver) {
+        var outer = activeParameters;
+        activeParameters = new HashSet<>(outer);
+        activeParameters.addAll(def.typeParameters());
         var parameters = new ArrayList<Parameter>();
         for (int index = receiver ? 1 : 0; index < def.params().size(); index++) {
             Param p = def.params().get(index);
             // Keyword carriers are private to the lowered implementation. Imported calls are positional.
-            if (!p.kwDict()) {
+            if (!p.kwDict() && !p.keywordOnly()) {
                 parameters.add(new Parameter(p.name(), annotation(p.annotation()), p.defaultValue() != null, p.starArg()));
             }
         }
@@ -104,14 +127,16 @@ final class PythonModuleApi {
                 && def.body().getFirst() instanceof Return direct && direct.value() != null) {
             returns = literalType(direct.value());
         }
-        return new Signature(parameters, returns);
+        if (def.async()) returns = new Named(def.isGenerator() ? "AsyncIterable" : "Promise", List.of(returns));
+        activeParameters = outer;
+        return new Signature(def.typeParameters(), parameters, returns);
     }
 
     private void describeClass(ClassDef cls) {
-        var instance = new Named(cls.name());
+        var instance = new Named(cls.name(), cls.typeParameters().stream().<ModuleType>map(Named::new).toList());
         var members = new LinkedHashMap<String, Member>();
         var constructor = new Signature(List.of(), instance);
-        var base = cls.base() instanceof Name name ? values.get(name.id()) : null;
+        var base = !cls.bases().isEmpty() && cls.bases().getFirst() instanceof Name name ? values.get(name.id()) : null;
         if (base != null && base.type() instanceof Constructor parent) {
             var definition = types.get(parent.instance().name());
             if (definition != null && definition.type() instanceof Shape inherited) {
@@ -124,9 +149,9 @@ final class PythonModuleApi {
                 members.put(field.id(), new Member(field.id(), assignedType(assign)));
             }
             if (!(stmt instanceof FunctionDef def)) continue;
-            boolean isStatic = def.decorators().contains("staticmethod");
-            boolean isClass = def.decorators().contains("classmethod");
-            boolean property = def.decorators().contains("property");
+            boolean isStatic = def.decorated("staticmethod");
+            boolean isClass = def.decorated("classmethod");
+            boolean property = def.decorated("property");
             var method = signature(def, !isStatic);
             if (def.name().equals("__init__")) {
                 constructor = new Signature(method.parameters(), instance);
@@ -139,7 +164,7 @@ final class PythonModuleApi {
         }
         var shape = new Shape(List.copyOf(members.values()));
         String documentation = doc(cls.body());
-        types.put(cls.name(), new ModuleApi.Definition(cls.name(), List.of(), shape, documentation));
+        types.put(cls.name(), new ModuleApi.Definition(cls.name(), cls.typeParameters(), shape, documentation));
         values.put(cls.name(), new ModuleApi.Value(cls.name(), new Constructor(instance, List.of(constructor)), documentation));
     }
 
@@ -178,8 +203,8 @@ final class PythonModuleApi {
         }
         var base = expr instanceof Index index ? index.obj() : expr;
         String name = switch (base) {
-            case Name ref -> ref.id();
-            case Attribute attr when attr.obj() instanceof Name ref && ref.id().equals("typing") -> attr.attr();
+            case Name ref -> typingNames.getOrDefault(ref.id(), ref.id());
+            case Attribute attr when attr.obj() instanceof Name ref && typingNamespaces.contains(ref.id()) -> attr.attr();
             default -> "";
         };
         List<PythonNode> args = expr instanceof Index index
@@ -190,7 +215,7 @@ final class PythonModuleApi {
             return literals.isEmpty() ? UNKNOWN : literals.size() == 1 ? literals.getFirst() : new Union(literals);
         }
         var arguments = args.stream().map(arg -> annotation(arg, depth + 1)).toList();
-        if (classes.contains(name) || imports.containsKey(name)) return new Named(name, arguments);
+        if (classes.contains(name) || imports.containsKey(name) || activeParameters.contains(name) || typeNames.contains(name)) return new Named(name, arguments);
         var item = arguments.size() == 1 ? arguments.getFirst() : UNKNOWN;
         return switch (name) {
             case "str" -> STRING;
@@ -201,10 +226,13 @@ final class PythonModuleApi {
             case "object" -> OBJECT;
             case "Any" -> ANY;
             case "Never", "NoReturn" -> NEVER;
-            case "list", "List" -> new Array(item);
+            case "list", "List", "Sequence" -> new Array(item);
+            case "Iterable" -> new Named("Iterable", List.of(item));
+            case "Final", "ClassVar" -> item;
+            case "Annotated" -> arguments.isEmpty() ? UNKNOWN : arguments.getFirst();
             case "tuple", "Tuple" -> arguments.isEmpty() ? new Array(UNKNOWN) : new Tuple(arguments);
             case "set", "Set" -> new Named("Set", List.of(item));
-            case "dict", "Dict" -> new Named("Record", arguments.size() == 2 ? arguments : List.of(STRING, UNKNOWN));
+            case "dict", "Dict", "Mapping" -> new Named("Record", arguments.size() == 2 ? arguments : List.of(STRING, UNKNOWN));
             case "Optional" -> new Union(List.of(item, NULL));
             case "Union" -> arguments.isEmpty() ? UNKNOWN : new Union(arguments);
             case "Iterator" -> new Named("Iterator", List.of(item));

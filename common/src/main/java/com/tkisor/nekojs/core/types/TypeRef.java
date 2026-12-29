@@ -12,8 +12,11 @@ public sealed interface TypeRef {
     }
     record Literal(int at, Object value) implements TypeRef {}
     record Array(int at, TypeRef element) implements TypeRef {}
-    record Tuple(int at, List<TypeRef> items) implements TypeRef {
-        public Tuple { items = List.copyOf(items); }
+    record Tuple(int at, List<TypeRef> items, int required, TypeRef rest) implements TypeRef {
+        public Tuple {
+            items = List.copyOf(items);
+            if (required < 0 || required > items.size()) throw new IllegalArgumentException("Invalid tuple arity");
+        }
     }
     record Parameter(String name, TypeRef type, boolean optional, boolean variadic) {}
     record Callable(int at, List<String> typeParameters, List<Parameter> parameters, TypeRef returns) implements TypeRef {
@@ -42,6 +45,9 @@ public sealed interface TypeRef {
     }
     record Intersection(int at, List<TypeRef> parts) implements TypeRef {
         public Intersection { parts = List.copyOf(parts); }
+    }
+    record Template(int at, List<TypeRef> parts) implements TypeRef {
+        public Template { parts = List.copyOf(parts); }
     }
     record Enumeration(int at, String name, List<Object> values) implements TypeRef {
         public Enumeration { values = List.copyOf(values); }

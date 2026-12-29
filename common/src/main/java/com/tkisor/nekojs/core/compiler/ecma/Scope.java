@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.compiler.ecma;
 
 import com.tkisor.nekojs.core.types.TypeRef;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -16,16 +17,18 @@ final class Scope {
             this(owner, parameters, type, Map.of(), false);
         }
     }
-    record Signature(Scope owner, List<String> generics, List<TypeRef> parameters, TypeRef returns) {}
+    record Signature(int at, Scope owner, List<String> generics, List<TypeRef.Parameter> parameters) {}
 
     static final class Symbol {
         boolean schema;
-        boolean overloaded;
+        List<Signature> overloads;
         boolean declared;
         boolean exported;
         boolean qualified;
         int availableFrom;
         Signature signature;
+        Syntax.Fields members;
+        boolean mutated;
         EnumConstants enumeration;
         TypeRef annotation;
         Scope annotationScope;
@@ -35,6 +38,11 @@ final class Scope {
         void annotate(Scope scope, TypeRef type) {
             annotationScope = scope;
             annotation = type;
+        }
+
+        void overload(Signature candidate) {
+            if (overloads == null) overloads = new ArrayList<>();
+            overloads.add(candidate);
         }
         Scope owner;
     }
@@ -52,6 +60,11 @@ final class Scope {
     final Map<String, Namespace> namespaces = new HashMap<>();
     final boolean function;
     boolean body;
+    boolean async;
+    int listDepth = -1;
+    int listStart;
+    int listMark;
+    ResourceManagement.Block resources;
     boolean runtime;
     String container;
     String parameter;
@@ -60,10 +73,17 @@ final class Scope {
     Namespace namespace;
     EnumConstants enumConstants;
     TypeRef returns;
+    Map<String, TypeRef> constraints = Map.of();
 
     Scope(Scope parent, boolean function) {
         this.parent = parent;
         this.function = function;
+    }
+
+    void beginList(int depth, int start, int mark) {
+        listDepth = depth;
+        listStart = start;
+        listMark = mark;
     }
 
     Symbol bind(String name) {

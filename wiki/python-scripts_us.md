@@ -9,7 +9,7 @@ Python support is built into NekoJS. Put a `.py` file in a script folder and it 
 
 You don't need to install Python, and you don't need to `pip install` anything. NekoJS converts your Python code to JavaScript and runs it on Graal. Ordinary Bindings such as `Item` remain available directly. Java plugin and native Event Groups are available through modules. The recipe example below uses a local JavaScript bridge.
 
-Keep in mind that this is not full Python. Only part of the syntax and built-in functions are supported, and there is no Python standard library. This page explains what works and what doesn't.
+NekoJS supports a subset of Python syntax, built-ins and libraries. Scripts run on GraalJS. You cannot install pip packages or use CPython native extensions directly.
 
 <a id="wiki-section-2"></a>
 ## Your first Python script
@@ -96,7 +96,7 @@ Everything below works as written.
 <a id="wiki-section-6"></a>
 ### Functions
 
-Default arguments, `*args` and `**kwargs` are supported:
+Default arguments, `*args` and `**kwargs` work. Call `def f(a, /, *, b)` as `f(1, b=2)`.
 
 ```python
 def greet(name, prefix='Hello'):
@@ -121,7 +121,7 @@ Defaults are evaluated once from left to right when the definition runs. A defau
 <a id="wiki-section-7"></a>
 ### Classes
 
-`__init__`, single inheritance, `super()`, `@staticmethod`, `@classmethod`, `@property` and `__str__` are supported:
+`__init__`, inheritance, `super()`, `@staticmethod`, `@classmethod`, `@property` and `__str__` are supported:
 
 ```python
 class Counter:
@@ -150,8 +150,8 @@ print(c, c.doubled)   # Counter(8) 16
 
 Keep these rules in mind when defining a class.
 
-- A class can have only one base class.
-- `@property` is read-only; setters are not supported.
+- Python base classes use C3 method resolution. Call `super()` to reach the next implementation.
+- To make a `value` property writable, define another method named `value` and decorate it with `@value.setter`.
 - Assigning `x = 5` in the class body creates a shared class attribute. Read it as `C.x` or `self.x`. Assigning to `self.x` affects the current instance only.
 - Use `cls(...)` inside a `@classmethod` to create an instance of the calling class, including a subclass.
 
@@ -171,7 +171,7 @@ print(f'{0.25:.0%}')       # 25%
 print('%s has %d items' % ('box', 3))
 ```
 
-`format(x, '.2f')` and `%` formatting also work. The `str.format` method (`'{}'.format(x)`) is **not** supported; use an f-string instead.
+You can also use `format(x, '.2f')`, `%` formatting, `'{:03d}'.format(12)`, `f'{x=}'` and dynamic widths such as `f'{x:{width}}'`.
 
 <a id="wiki-section-9"></a>
 ### Comprehensions and generators
@@ -189,7 +189,7 @@ print(list(squares(4)))                    # [0, 1, 4, 9]
 print(sum(x for x in squares(4) if x > 1)) # 13
 ```
 
-List, dict and set comprehensions, nested `for` clauses, `yield`, `yield from` and generator expressions all work.
+List, dict and set comprehensions, nested `for` clauses, `yield`, `yield from` and generator expressions all work. Function generators support `send`, `throw` and `close`. Use `[*row for row in rows]` to flatten rows into a list.
 
 <a id="wiki-section-10"></a>
 ### Exceptions
@@ -226,7 +226,7 @@ def describe(point):
             return 'something else'
 ```
 
-Patterns support literals, `_`, captures, `|`, sequences with `*rest`, nested dict patterns and `if` guards. Use `case Point(x=0):` to match an attribute. If the class defines `__match_args__ = ('x', 'y')`, you can also use `case Point(0, y):`. Built-ins support forms such as `case int(n):`. Captures are bound before the guard runs.
+Patterns support literals, `_`, captures, `|`, sequences with `*rest`, nested dict patterns and `if` guards. Use `case Point(x=0):` to match an attribute. If the class defines `__match_args__ = ('x', 'y')`, you can also use `case Point(0, y):`. Built-ins support forms such as `case int(n):`. Captures are bound before the guard runs. Use `case [a, b] as pair:` to keep the full subject or `case Keys.ID:` to compare a named constant.
 
 <a id="wiki-section-12"></a>
 ### with and decorators
@@ -255,7 +255,7 @@ def base(x):
 print(base(20))   # 42
 ```
 
-A `with` manager must define `__enter__` and `__exit__`. Managers exit in reverse order of entry. On success `__exit__` receives three `None` values. On failure it receives the exception type, the exception and `None`. Return a truthy value to suppress the exception. Decorators accept names such as `@double` or `@pkg.helper`. Calls such as `@deco(1)` are unsupported.
+A `with` manager must define `__enter__` and `__exit__`. Managers exit in reverse order of entry. On success `__exit__` receives three `None` values. On failure it receives the exception type, the exception and `None`. Return a truthy value to suppress the exception. Decorators can use `@double`, `@pkg.helper` or `@deco(1)`.
 
 <a id="wiki-section-13"></a>
 ## Importing between files
@@ -278,10 +278,10 @@ kit = make_kit('starter', ['minecraft:bread'])
 Rules:
 
 - Local module paths are relative to the current file. `foo` is `foo.py` (or `foo.js`) in the same folder, and `lib.kits` is `lib/kits.py`.
-- Keep imports at module scope. An import after other statements loads the module when execution reaches that line. `from counter import value` binds the current value. To see later assignments to `value`, use `import counter` and read `counter.value`.
-- Relative imports starting with a dot (`from .foo import x`) and `from foo import *` are not supported. `from nekojs import *` is the only exception.
+- Imports can appear at module scope or inside functions. An import after other statements loads the module when execution reaches that line. `from counter import value` binds the current value. To see later assignments to `value`, use `import counter` and read `counter.value`.
+- `from .foo import x` resolves from this directory. `from ..foo import x` resolves from its parent within the allowed script root. List names explicitly except in `from nekojs import *`.
 - You can import a local Python class directly. After `from models import Point`, call `Point(3)`.
-- There is no Python standard library. `import math` or `from typing import List` is treated as importing a file from the same folder and fails. For math, use JavaScript's `Math` directly, for example `Math.floor(x)`.
+- Import selected functions directly from `math`, `json`, `typing`, `statistics`, `itertools` and `asyncio`. Built-in names take precedence. Use a relative import for a local file of the same name. Run `/nekojs probe python` to see the corresponding module declarations under `nekojs.modules.python`.
 
 **Importing registered modules.** Imports under `nekojs.modules` load a module at runtime. Here is an example using `node:path`.
 
@@ -302,17 +302,17 @@ Ordinary global bindings such as `Item` need no runtime import. Java plugin and 
 |---|---|---|
 | `if` / `elif` / `else`, `for`, `while`, `for ... else` | Yes | |
 | `def`, default arguments, `*args`, `**kwargs`, `lambda` | Yes | Defaults are evaluated once when the definition runs |
-| `class`, `super()`, `@staticmethod` / `@classmethod` / `@property` | Yes | One base class only |
+| `class`, `super()`, `@staticmethod` / `@classmethod` / `@property` | Yes | Supports multiple Python bases |
 | Comprehensions, generators, `yield` / `yield from` | Yes | |
-| f-strings, `%` formatting, `format()` | Yes | The `str.format` method doesn't work |
+| f-strings, `%` formatting, `format()` | Yes | Common `str.format` fields also work |
 | `try` / `except` / `else` / `finally`, `raise` | Yes | `raise ... from ...` stores the cause in `e.cause` |
 | `match` / `case` | Partly | See above |
-| `with`, decorators | Yes | Decorators can't take arguments |
-| Slices `xs[1:3]`, `xs[::-1]`, `xs[-1]` | Yes | |
+| `with`, decorators | Yes | Supports parenthesized managers and decorator factories |
+| Slices `xs[1:3]`, `xs[::-1]`, `xs[-1]` | Yes | Assign to list slices or remove them with `del xs[1::2]` |
 | `a, b = b, a`, `a = b = 0`, `+=` and similar | Yes | Each unpacking level can have one starred target, as in `a, *rest = xs` |
 | Walrus operator `:=` | Yes | Can introduce a new variable |
-| `assert`, `del x`, `del d[k]`, `del obj.attr` | Yes | You cannot delete slices or imported bindings |
-| Type annotations `x: int = 5`, `-> str` | Yes | Ignored, not checked |
+| `assert`, `del x`, `del d[k]`, `del obj.attr` | Yes | You cannot delete imported bindings |
+| Type annotations `x: int = 5`, `-> str` | Yes | Probe reads them without runtime type checks |
 | `import` / `from ... import ...` | Yes | Files in script folders and registered modules |
 
 <a id="wiki-section-15"></a>
@@ -320,7 +320,7 @@ Ordinary global bindings such as `Item` need no runtime import. Java plugin and 
 
 These built-in functions are available:
 
-`range`, `len`, `print`, `abs`, `min`, `max`, `sum`, `round`, `divmod`, `pow`, `str`, `int`, `float`, `bool`, `list`, `dict`, `set`, `tuple`, `frozenset`, `sorted`, `reversed`, `enumerate`, `zip`, `map`, `filter`, `any`, `all`, `ord`, `chr`, `hex`, `oct`, `bin`, `repr`, `format`, `isinstance`, `type`, `callable`, `getattr`, `hasattr`, `setattr`, `delattr`, `iter`, `next`.
+`range`, `len`, `print`, `abs`, `min`, `max`, `sum`, `round`, `divmod`, `pow`, `str`, `int`, `float`, `bool`, `list`, `dict`, `set`, `tuple`, `frozenset`, `sorted`, `reversed`, `enumerate`, `zip`, `map`, `filter`, `any`, `all`, `ord`, `chr`, `hex`, `oct`, `bin`, `repr`, `format`, `isinstance`, `type`, `callable`, `getattr`, `hasattr`, `setattr`, `delattr`, `iter`, `next`, `hash`, `frozendict`, `sentinel`.
 
 Anything not on this list (such as `input`, `open`, `eval` or `id`) is not available.
 
@@ -328,12 +328,12 @@ These common methods are converted to their JavaScript equivalents automatically
 
 | Type | Supported methods |
 |---|---|
-| String | `upper` `lower` `strip` `lstrip` `rstrip` `find` `rfind` `index` `count` `replace` `split` `join` `startswith` `endswith` `ljust` `rjust` `zfill` |
+| String | `upper` `lower` `strip` `lstrip` `rstrip` `find` `rfind` `index` `count` `replace` `split` `join` `startswith` `endswith` `ljust` `rjust` `zfill` `casefold` `removeprefix` `removesuffix` `format` |
 | List | `append` `extend` `insert` `remove` `pop` `sort` `reverse` `copy` |
 | Dict | `get` `keys` `values` `items` `update` `pop` `copy` |
 | Set | `add` `discard` `remove` `pop` `copy` `update` |
 
-Methods like `strip()` work only without arguments. Methods not listed are called as written, so they work if the object really has that method.
+`strip('-_')` removes selected characters from both ends. `casefold()` covers common mappings and can differ from CPython for some characters.
 
 `d.get(key(), fallback())` calls `key()` and then `fallback()` once each, even when the key exists. To compute a default only for a missing key, save the key as `k` and use `d[k] if k in d else fallback()`.
 
@@ -343,7 +343,7 @@ Methods like `strip()` work only without arguments. Methods not listed are calle
 
 For lists and plain dicts, `==` compares contents recursively and `is` checks identity. String lengths, indices and slices count Unicode code points. With `i = -1`, `'🍊x'[i]` yields `'x'`. `round(2.5)` gives `2` because ties round to even.
 
-`range` produces numbers on demand. Slicing it gives another `range`. `map`, `filter`, `enumerate` and `zip` return iterators. You can resume an iterator after `any` or `all` stops early. After exhaustion, `next(it)` raises `StopIteration` and `next(it, None)` returns `None`.
+`range` produces numbers on demand. Slicing it gives another `range`. `map`, `filter`, `enumerate` and `zip` return iterators. You can resume an iterator after `any` or `all` stops early. After exhaustion, `next(it)` raises `StopIteration` and `next(it, None)` returns `None`. `map` accepts multiple iterables. `zip(..., strict=True)` raises `ValueError` on unequal lengths.
 
 <a id="wiki-section-16"></a>
 ## Differences from standard Python
@@ -354,30 +354,28 @@ The code finally runs as JavaScript, so these cases give different results from 
 |---|---|---|
 | Dict keys | A Python dict distinguishes numeric keys from string keys. JavaScript objects and JSON can lose this distinction | Prefer string keys when exporting data to JavaScript or JSON |
 | Lists and tuples | Both reach JavaScript as arrays. The array for a tuple is frozen | Check `isinstance(x, tuple)` in Python. Copy with `list(x)` before making changes |
-| Set elements and dict keys | Containers generally compare by identity here. `True` equals `1` and `False` equals `0` | Prefer strings or numbers |
-| `int` and `float` | Both use JavaScript numbers. Across a function or module boundary, `2.0` can be treated as an integer | For a fixed decimal place, use `f'{value:.1f}'` |
-| Large integers | Integer literals and `int` conversions support magnitudes up to `2^53 - 1`. General arithmetic uses JavaScript numbers | Avoid relying on arbitrary precision |
-| Assigning to an outer variable inside a function | Creates a new local variable; there is no `global` / `nonlocal` | Keep data you need to change in a dict or list |
+| Set elements and dict keys | Equal tuples are interchangeable. Lists, dicts and mutable sets cannot be keys | Keep `__eq__` and `__hash__` consistent for custom classes |
+| `int` and `float` | Small integers and floats share the JavaScript number representation. Across a function or module boundary, `2.0` can be treated as an integer | For a fixed decimal place, use `f'{value:.1f}'` |
+| Large integers | Integers outside the safe range use JavaScript `BigInt`. Literal length, powers and shifts have limits | Check the range or use strings for JSON and APIs that only accept ordinary numbers |
+| Assigning to an outer variable in a function | Assignment creates a local by default | Use `global` for module variables and `nonlocal` for enclosing function variables |
 | `print(..., end='')` | `end` is ignored; every call ends the line | Build the string first, then print it |
 
-`True`, `False` and `None` work as usual. Empty lists, dicts and strings count as false in `if`, just like in Python.
+`True`, `False` and `None` work as usual. Empty lists, dicts and strings count as false in `if`, just like in Python. Custom objects use `__bool__`, falling back to `__len__`. Calling an `async def` starts execution immediately. `await` accepts promises. You can also use `async for` and `async with`.
 
 <a id="wiki-section-17"></a>
 ## Unsupported syntax
 
 | Syntax | Alternative |
 |---|---|
-| `async` / `await` | None; use event callbacks |
-| `global` / `nonlocal` | Keep state in a dict or list |
+| `asyncio.TaskGroup` | Coordinate asynchronous operations with promises |
+| Metaclasses | Use class decorators |
 | `from X import *` (except `nekojs`) | List the names you import |
 | `import nekojs`, `from nekojs import X as Y` | Use `from nekojs import *` or an unaliased `from nekojs import X` |
-| Decorators with arguments `@deco(...)` | Write a function that returns the decorator, then use `@name` |
-| Multiple base classes | Use single inheritance or composition |
-| Positional-only `def f(a, /, b)` and keyword-only `def f(a, *, b)` parameters | Use plain parameters, or `**kwargs` |
-| `str.format` | f-strings |
-| Matrix multiplication `@` | Write a function |
-| `b'...'` byte strings, complex numbers, `...` | Not supported |
-| Python standard library (`math`, `json`, `re` and so on) | Use JavaScript's built-in `Math` and `JSON`, or NekoJS bindings |
+| `except*` | Handle ordinary exceptions separately |
+| t-strings | Use f-strings for immediate formatting |
+| Matrix multiplication `@` on lists | Implement `__matmul__` on a custom type |
+| `b'...'` byte strings and complex numbers | Handle these in a JavaScript module |
+| Missing libraries and functions | `math` includes `sqrt`, `gcd` and `isqrt`. `json` supports single-argument `loads` and `dumps`. `typing` supports common annotation names and `cast`. `statistics` supplies means, medians and modes. `itertools` includes `chain` and `islice`. `asyncio.sleep` uses the script timer queue and `asyncio.gather` returns results in input order. Plugins can supply additional modules |
 
 <a id="wiki-section-18"></a>
 ## Script properties

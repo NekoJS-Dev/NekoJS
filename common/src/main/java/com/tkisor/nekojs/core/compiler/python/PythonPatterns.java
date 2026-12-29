@@ -40,12 +40,16 @@ final class PythonPatterns {
         List<String> terms = new ArrayList<>();
         switch (pattern) {
             case LiteralPat literal -> {
-                String expected = PythonExpressions.patternLiteral(literal.value());
+                String expected = valueExpression(literal.value());
                 if (literal.value() instanceof BoolLit || literal.value() instanceof NoneLit) {
                     terms.add(value + " === " + expected);
                 } else {
                     terms.add(runtime.reference(PythonRuntime.Operation.EQUAL) + "(" + value + ", " + expected + ")");
                 }
+            }
+            case AsPat as -> {
+                terms.add(test(as.inner(), value, bound));
+                terms.add(assign(slot(as.name(), bound), value));
             }
             case CapturePat capture -> {
                 if (!capture.name().equals("_")) {
@@ -86,8 +90,12 @@ final class PythonPatterns {
                 List<String> excluded = new ArrayList<>();
                 for (int i = 0; i < mapping.keys().size(); i++) {
                     var literal = mapping.keys().get(i);
-                    String key = PythonExpressions.patternLiteral(literal);
-                    if (!keys.add(keyIdentity(literal))) throw error.apply("Duplicate mapping pattern key " + key);
+                    String key = valueExpression(literal);
+                    if (literal instanceof Attribute) {
+                        String captured = temporary.get();
+                        terms.add(assign(captured, key));
+                        key = captured;
+                    } else if (!keys.add(keyIdentity(literal))) throw error.apply("Duplicate mapping pattern key " + key);
                     excluded.add(key);
                     terms.add("__nekoHas(" + value + ", " + key + ")");
                     child(terms, mapping.values().get(i),
@@ -131,10 +139,19 @@ final class PythonPatterns {
         terms.add(test(pattern, member, bound));
     }
 
+    private String valueExpression(com.tkisor.nekojs.core.compiler.python.ast.PythonNode node) {
+        if (node instanceof Name name) return reference.apply(name);
+        if (node instanceof Attribute attr) {
+            runtime.need(PythonRuntime.Helper.ATTRIBUTES);
+            return "__nekoAttr(" + valueExpression(attr.obj()) + ", " + PythonExpressions.string(attr.attr()) + ")";
+        }
+        return PythonExpressions.patternLiteral(node);
+    }
+
     private static String keyIdentity(com.tkisor.nekojs.core.compiler.python.ast.PythonNode key) {
         return switch (key) {
             case BoolLit b -> b.value() ? "1" : "0";
-            case IntLit n -> Long.toString(n.value());
+            case IntLit n -> n.value().toString();
             case FloatLit n -> java.math.BigDecimal.valueOf(n.value()).stripTrailingZeros().toPlainString();
             case Unary u -> {
                 String number = keyIdentity(u.operand());

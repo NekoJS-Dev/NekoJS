@@ -3,7 +3,7 @@
 // Each TypeScript worker reuses parsed source files from node_modules across checks.
 
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -101,6 +101,10 @@ async function runWorker() {
     }
 
     const options = { ...parsed.options, noEmit: true };
+    if (task.project) {
+      options.noCheck = false;
+      options.allowImportingTsExtensions = true;
+    }
     const baseHost = ts.createCompilerHost(options, /* setParentNodes */ true);
     const origGetSourceFile = baseHost.getSourceFile.bind(baseHost);
 
@@ -123,7 +127,9 @@ async function runWorker() {
       return origGetSourceFile(fileName, languageVersionOrOptions, onError, shouldCreateNewSourceFile);
     };
 
-    const program = ts.createProgram(parsed.fileNames, options, baseHost);
+    const program = ts.createProgram({
+      rootNames: parsed.fileNames, options, host: baseHost, projectReferences: parsed.projectReferences,
+    });
     const diagnostics = ts.getPreEmitDiagnostics(program);
     if (diagnostics.length > 0) {
       failures.push({
@@ -134,6 +140,21 @@ async function runWorker() {
   }
 
   parentPort.postMessage({ failures });
+}
+
+// Keep user projects separate from repository fixtures. Read the same config
+// as the editor, including Probe paths, and never execute or emit user code.
+function projectTasks(paths) {
+  if (!paths.length) throw new Error('Supply a script directory or a tsconfig.json / jsconfig.json path.');
+  const tscTasks = paths.map(input => {
+    let configPath = path.resolve(input);
+    if (statSync(configPath).isDirectory()) {
+      const preferred = path.join(configPath, 'tsconfig.json');
+      configPath = existsSync(preferred) ? preferred : path.join(configPath, 'jsconfig.json');
+    }
+    return { label: configPath, configPath, noEmit: true, project: true };
+  });
+  return { tscTasks, nodeTasks: [] };
 }
 
 function collectTasks() {
@@ -221,7 +242,8 @@ function runTscWorker(tasks) {
 }
 
 async function main() {
-  const { tscTasks, nodeTasks } = collectTasks();
+  const { tscTasks, nodeTasks } = process.argv[2] === '--project'
+    ? projectTasks(process.argv.slice(3)) : collectTasks();
   const totalCount = tscTasks.length + nodeTasks.length;
   const envJobs = Number.parseInt(process.env.PROBE_TYPECHECK_JOBS ?? '', 10);
   const cpuCount = typeof os.availableParallelism === 'function'

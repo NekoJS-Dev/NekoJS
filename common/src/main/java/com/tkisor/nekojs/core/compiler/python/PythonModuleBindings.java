@@ -1,7 +1,6 @@
 package com.tkisor.nekojs.core.compiler.python;
 
 import com.tkisor.nekojs.api.module.ModuleIndex;
-import com.tkisor.nekojs.api.module.ModuleNames;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode.*;
 
@@ -13,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -28,7 +28,7 @@ final class PythonModuleBindings {
             "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
             "yield", "let", "static", "implements", "interface", "package", "private", "protected",
             "public", "await", "async", "arguments", "eval", "undefined", "NaN", "Infinity",
-            "constructor", "prototype", "Object", "Set", "Map", "Array", "Math", "String", "Number",
+            "constructor", "prototype", "Object", "Set", "Map", "WeakMap", "Array", "Math", "String", "Number",
             "Boolean", "Symbol", "JSON", "BigInt", "ArrayBuffer", "DataView", "globalThis", "ReferenceError", "Error", "Reflect", "parseInt", "Proxy", "console", "__kw", "__posCount", "__i");
 
     private record Binding(String module, String member, String specifier, int offset, PythonNode definition) {
@@ -40,8 +40,16 @@ final class PythonModuleBindings {
     private static final class Scope {
         final Scope outer;
         boolean comprehension;
+        boolean classBody;
+
+        Scope enclosing() {
+            return classBody ? outer : this;
+        }
         int conditionalDepth;
         int initializer = Integer.MIN_VALUE;
+        final Set<String> globals = new HashSet<>();
+        final Set<String> nonlocals = new HashSet<>();
+        final Set<String> used = new HashSet<>();
         final Set<String> uncertain = new HashSet<>();
         final Map<String, Binding> locals = new HashMap<>();
 
@@ -49,6 +57,9 @@ final class PythonModuleBindings {
 
         Binding find(String key) {
             for (Scope current = this; current != null; current = current.outer) {
+                if (current.globals.contains(key)) {
+                    while (current.outer != null) current = current.outer;
+                }
                 Binding binding = current.locals.get(key);
                 if (binding != null) return binding;
             }
@@ -57,9 +68,30 @@ final class PythonModuleBindings {
     }
 
     private final Scope global = new Scope(null);
+    private final Map<FunctionDef, Scope> functions = new IdentityHashMap<>();
+    private final Set<String> moduleCells = new LinkedHashSet<>();
+    private final Set<String> newGlobals = new LinkedHashSet<>();
+
+    Set<String> moduleCells() { return moduleCells; }
+    Set<String> newGlobals() { return newGlobals; }
+
+    boolean outerWrite(FunctionDef function, String name) {
+        var scope = functions.get(function);
+        return scope != null && (scope.globals.contains(name) || scope.nonlocals.contains(name));
+    }
+
+    String target(FunctionDef function, String name) {
+        var scope = functions.get(function);
+        return scope != null && scope.globals.contains(name) ? "__nekoGlobals." + name : identifier(name);
+    }
     private final ModuleIndex modules;
+
+    Optional<String> specifier(String dotted) {
+        return PythonImports.specifier(dotted, modules);
+    }
     final PythonNode.Module module;
     final PythonOrigins origins;
+    private final Set<Name> classReads = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Name> checkedReads = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Name> globalReads = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Map<Name, Binding> references = new IdentityHashMap<>();
@@ -124,11 +156,16 @@ final class PythonModuleBindings {
 
     Set<String> exports() { return exports; }
     boolean emits(Spec spec) { return imports.contains(spec); }
+    boolean classRead(Name ref) { return classReads.contains(ref); }
     boolean checked(Name ref) { return checkedReads.contains(ref); }
     boolean global(Name ref) { return globalReads.contains(ref); }
-    boolean isBound(Name ref) { return references.containsKey(ref); }
+    boolean hasLexicalBinding(Name ref) { return references.containsKey(ref); }
+    boolean isBound(Name ref) { return classRead(ref) || hasLexicalBinding(ref); }
     String identifier(String name) { return renames.getOrDefault(name, name); }
-    String reference(Name name) { return isBound(name) ? identifier(name.id()) : name.id(); }
+    String reference(Name name) {
+        if (global(name) && moduleCells.contains(name.id())) return "__nekoGlobals." + name.id();
+        return isBound(name) ? identifier(name.id()) : name.id();
+    }
 
     String availableName(String base) {
         String name = base;
@@ -156,6 +193,7 @@ final class PythonModuleBindings {
     boolean isConstructor(PythonNode callee) {
         String property = null;
         for (int depth = 0; depth < 32; depth++) {
+            if (callee instanceof Name name && classRead(name)) return false;
             if (callee instanceof Attribute attr && property == null) {
                 property = attr.attr();
                 callee = attr.obj();
@@ -179,7 +217,7 @@ final class PythonModuleBindings {
 
     private void addImport(Spec spec, String module, String member, int offset, boolean refresh) {
         String local = spec.alias() != null ? spec.alias() : spec.name().substring(spec.name().lastIndexOf('.') + 1);
-        String specifier = ModuleNames.fromPythonPath(module).orElse(null);
+        String specifier = specifier(module).orElse(null);
         // The first static import establishes the binding. A later from-import
         // must read the current member again after intervening Python statements.
         var next = new Binding(module, member, specifier, origins.anchor(spec, offset), null);
@@ -209,6 +247,7 @@ final class PythonModuleBindings {
 
     private void collectBindings(PythonNode node, Scope scope, int offset) {
         Consumer<String> declare = name -> {
+            if (scope.nonlocals.contains(name) || scope.globals.contains(name)) return;
             boolean first = bind(scope, name, Binding.local(offset, node));
             if (scope == global && (node instanceof Assign a && a.value() != null
                     || node instanceof FunctionDef || node instanceof ClassDef)) exports.add(name);
@@ -220,14 +259,52 @@ final class PythonModuleBindings {
             }
         };
         switch (node) {
+            case ScopeDirective directive -> {
+                for (String name : directive.names()) {
+                    if (scope == global && directive.global()) continue;
+                    if (scope == global || scope.classBody) throw origins.error(offset, "scope declaration requires a function");
+                    if (scope.locals.containsKey(name)) throw origins.error(offset, "scope declaration follows binding of '" + name + "'");
+                    if (directive.global()) {
+                        if (scope.nonlocals.contains(name)) throw origins.error(offset, "name declared both global and nonlocal");
+                        scope.globals.add(name);
+                        moduleCells.add(name);
+                        if (global.locals.get(name) == null) {
+                            bind(global, name, Binding.local(offset, null));
+                            newGlobals.add(name);
+                            exports.add(name);
+                        }
+                        global.uncertain.add(name);
+                    } else {
+                        if (scope.globals.contains(name)) throw origins.error(offset, "name declared both global and nonlocal");
+                        Binding enclosing = scope.outer.find(name);
+                        if (enclosing == null || enclosing == global.locals.get(name)) {
+                            throw origins.error(offset, "no binding for nonlocal '" + name + "'");
+                        }
+                        scope.nonlocals.add(name);
+                    }
+                }
+                return;
+            }
+            case Import imp -> {
+                for (Spec spec : imp.specs()) addLocalImport(scope, spec, spec.name(), null, offset);
+                return;
+            }
+            case ImportFrom from -> {
+                if (from.star() || from.module().equals("__future__"))
+                    throw origins.error(offset, "invalid nested import");
+                for (Spec spec : from.specs()) addLocalImport(scope, spec, from.module(), spec.name(), offset);
+                return;
+            }
             case FunctionDef f -> {
                 declare.accept(f.name());
+                for (var decorator : f.decorators()) collect(decorator, scope, offset);
                 collectDefaults(f.params(), scope, offset);
                 return;
             }
             case ClassDef c -> {
                 declare.accept(c.name());
-                if (c.base() != null) collect(c.base(), scope, offset);
+                for (var decorator : c.decorators()) collect(decorator, scope, offset);
+                for (var base : c.bases()) collect(base, scope, offset);
                 return;
             }
             case Lambda lambda -> {
@@ -269,6 +346,10 @@ final class PythonModuleBindings {
 
     static void patternNames(Pattern pattern, Consumer<String> declare) {
         switch (pattern) {
+            case AsPat as -> {
+                patternNames(as.inner(), declare);
+                declare.accept(as.name());
+            }
             case CapturePat c -> { if (!c.name().equals("_")) declare.accept(c.name()); }
             case SequencePat s -> {
                 if (s.starName() != null && !s.starName().equals("_")) declare.accept(s.starName());
@@ -296,9 +377,19 @@ final class PythonModuleBindings {
 
     private void resolveReferences(PythonNode node, Scope scope, int offset) {
         switch (node) {
+            case ScopeDirective directive -> {
+                for (String name : directive.names()) {
+                    if (scope.used.contains(name)) throw origins.error(offset, "scope declaration follows use of '" + name + "'");
+                }
+            }
             case Name ref -> {
+                scope.used.add(ref.id());
                 userNames.add(ref.id());
-                Binding binding = scope.find(ref.id());
+                if (scope.classBody && scope.locals.containsKey(ref.id())) {
+                    // Class suites use a live namespace. Method bodies and comprehensions skip it.
+                    classReads.add(ref);
+                }
+                Binding binding = scope.enclosing().find(ref.id());
                 if (binding != null) {
                     references.put(ref, binding);
                     if (global.find(ref.id()) == binding) globalReads.add(ref);
@@ -321,19 +412,16 @@ final class PythonModuleBindings {
                 }
             }
             case FunctionDef f -> {
-                f.decorators().forEach(this::reserveDecorator);
-                function(f.params(), f.body(), scope, offset);
+                for (var decorator : f.decorators()) resolve(decorator, scope, offset);
+                functions.put(f, function(f.params(), f.body(), scope, offset));
             }
             case ClassDef c -> {
-                c.decorators().forEach(this::reserveDecorator);
-                if (c.base() != null) resolve(c.base(), scope, offset);
-                for (PythonNode item : c.body()) {
-                    if (item instanceof FunctionDef method) {
-                        function(method.params(), method.body(), scope, origins.anchor(item, offset));
-                    } else {
-                        resolve(item, scope, offset);
-                    }
-                }
+                for (var decorator : c.decorators()) resolve(decorator, scope, offset);
+                for (var base : c.bases()) resolve(base, scope, offset);
+                var suite = new Scope(scope.enclosing());
+                suite.classBody = true;
+                for (var item : c.body()) collect(item, suite, offset);
+                for (var item : c.body()) resolve(item, suite, offset);
             }
             case Walrus w -> {
                 for (Scope current = scope; current != null && current.comprehension; current = current.outer) {
@@ -356,13 +444,14 @@ final class PythonModuleBindings {
         }
     }
 
-    private void reserveDecorator(String name) {
-        int dot = name.indexOf('.');
-        userNames.add(dot < 0 ? name : name.substring(0, dot));
+    private void addLocalImport(Scope scope, Spec spec, String module, String member, int offset) {
+        String local = spec.alias() != null ? spec.alias() : spec.name().substring(spec.name().lastIndexOf('.') + 1);
+        bind(scope, local, new Binding(module, member, specifier(module).orElse(null), offset, null));
+        imports.add(spec);
     }
 
-    private void function(List<Param> params, List<PythonNode> body, Scope outer, int offset) {
-        Scope scope = new Scope(outer);
+    private Scope function(List<Param> params, List<PythonNode> body, Scope outer, int offset) {
+        Scope scope = new Scope(outer.enclosing());
         for (Param param : params) {
             if (param.defaultValue() != null) resolve(param.defaultValue(), outer, offset);
             if (!bind(scope, param.name(), Binding.local(offset, null))) {
@@ -371,10 +460,11 @@ final class PythonModuleBindings {
         }
         for (var stmt : body) collect(stmt, scope, offset);
         for (var stmt : body) resolve(stmt, scope, offset);
+        return scope;
     }
 
     private void comprehension(List<CompClause> clauses, Scope outer, int offset, PythonNode... items) {
-        Scope scope = new Scope(outer);
+        Scope scope = new Scope(outer.enclosing());
         scope.comprehension = true;
         for (CompClause clause : clauses) {
             if (clause instanceof ForComp loop) {

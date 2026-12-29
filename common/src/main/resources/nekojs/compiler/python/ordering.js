@@ -20,8 +20,9 @@ function __nekoLess(a, b, depth = 0) {
     }
     return a.length < b.length
   }
-  if ((typeof a === "boolean" || typeof a === "number") &&
-      (typeof b === "boolean" || typeof b === "number")) return a < b
+  if (__nekoNumeric(a) && __nekoNumeric(b)) return a < b
+  const result = __nekoBinary(a, b, "__lt__", "__gt__")
+  if (result !== __nekoNotImplemented) return __nekoTruthy(result)
   throw new TypeError("values cannot be ordered")
 }
 function __nekoOrder(a, b, operator) {

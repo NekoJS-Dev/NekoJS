@@ -114,7 +114,7 @@ class NekoTypeScriptJsxPrepareTest {
 
     @Test
     void typescriptTransformErrorCarriesAuthoredFileLineAndColumn() throws Exception {
-        Path file = write("prepare/decorator.ts", "class Plain { }\n@Component\nclass Decorated { }\n");
+        Path file = write("prepare/decorator.ts", "class Plain { }\n@Component\nfunction unsupported() { }\n");
 
         Exception failure = assertThrows(Exception.class, () -> cache.prepare(file));
 

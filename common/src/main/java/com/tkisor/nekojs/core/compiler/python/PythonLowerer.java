@@ -1,6 +1,5 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.api.module.ModuleNames;
 import com.tkisor.nekojs.core.compiler.js.JsCode;
 import com.tkisor.nekojs.core.compiler.python.PythonRuntime.Helper;
 import com.tkisor.nekojs.core.compiler.python.PythonRuntime.Operation;
@@ -30,6 +29,9 @@ final class PythonLowerer {
     private final List<JsCode> output = new ArrayList<>();
     private final PythonOrigins origins;
     private boolean constructorBody;
+    private boolean modulesAllowed;
+    private String require;
+    private String createRequire;
     private final PythonModuleBindings bindings;
     private PythonNode.FunctionDef currentFunction;
     private String classBody;
@@ -48,6 +50,7 @@ final class PythonLowerer {
     }
 
     JsCode lower(boolean modulesAllowed) {
+        this.modulesAllowed = modulesAllowed;
         var module = bindings.module;
         if (!modulesAllowed) {
             for (var stmt : module.body()) {
@@ -61,18 +64,11 @@ final class PythonLowerer {
         // Only the initial import group may be instantiated before module execution.
         // Later imports must observe the preceding Python statements and side effects.
         int helpers = -1;
-        String require = null;
         for (PythonNode stmt : module.body()) {
             if (stmt instanceof PythonNode.Import || stmt instanceof PythonNode.ImportFrom) {
                 currentStatement = stmt;
                 boolean late = helpers != -1;
-                if (late && require == null && importsRuntimeValue(stmt)) {
-                    require = availableName("__nekoRequire");
-                    String create = availableName("__nekoCreateRequire");
-                    line("import { createRequire as " + create + " } from 'node:module';");
-                    line("const " + require + " = " + create + "(import.meta.filename);");
-                }
-                emitImport(stmt, late ? require : null);
+                emitImport(stmt, late && importsRuntimeValue(stmt) ? requireFunction() : null);
                 continue;
             }
             if (helpers == -1 && !(stmt == module.body().getFirst() && stmt instanceof PythonNode.ExprStmt e
@@ -84,8 +80,26 @@ final class PythonLowerer {
         // Emit the export block. Has no Python source line → no source-map entry. Skipped when
         // the module defines no names (e.g. a bare expression script stays plain JS, not ESM).
         if (!bindings.exports().isEmpty()) emitExportBlock();
+        for (var name : bindings.newGlobals()) locals.add(jsName(name));
+        if (!bindings.moduleCells().isEmpty()) {
+            // A global declaration may skip an intervening function with the same name.
+            var cells = new ArrayList<String>();
+            for (var name : bindings.moduleCells()) {
+                String local = jsName(name);
+                cells.add("get " + name + "() { return " + local + "; }, set " + name + "($v) { " + local + " = $v; }");
+            }
+            output.add(helpers, new JsCode.Synthetic("const __nekoGlobals = {" + String.join(", ", cells) + "};\n"));
+        }
         declareLocals(helpers);
+        if (usesType) {
+            var types = PythonExpressions.BUILTIN_TYPES.stream().sorted().map(this::builtinType).toList();
+            output.add(helpers, new JsCode.Synthetic(String.join(";\n", types) + ";\n"));
+        }
         output.add(helpers, runtime.prelude());
+        if (require != null) {
+            output.add(helpers, new JsCode.Synthetic("import { createRequire as " + createRequire + " } from 'node:module';\n"
+                    + "const " + require + " = " + createRequire + "(import.meta.filename);\n"));
+        }
         return new JsCode.Sequence(output);
     }
 
@@ -104,9 +118,13 @@ final class PythonLowerer {
             case PythonNode.If i -> writeIf(i, true);
             case PythonNode.For f -> {
                 String label = startLoop(f.elseBody());
-                boolean simple = f.target() instanceof PythonNode.Name;
+                boolean simple = classBody == null && f.target() instanceof PythonNode.Name n
+                        && !bindings.outerWrite(currentFunction, n.id());
                 String target = simple ? emitTarget(f.target()) : temporary();
-                line("for (var " + target, " of " + op(Operation.ITER) + "(", emitExpr(f.iter()), ")) {");
+                if (f.async()) {
+                    runtime.need(Helper.ASYNC);
+                    line("for await (var " + target, " of __nekoAsyncIter(", emitExpr(f.iter()), ")) {");
+                } else line("for (var " + target, " of " + op(Operation.ITER) + "(", emitExpr(f.iter()), ")) {");
                 loopLabels.push(label);
                 indent++;
                 if (!simple) emitAssignTarget(f.target(), code(target));
@@ -152,7 +170,7 @@ final class PythonLowerer {
             }
             case PythonNode.Del d -> d.targets().forEach(this::delete);
             case PythonNode.Yield y -> {
-                if (y.from()) line("yield* ", op(Operation.ITER), "(", emitExpr(y.value()), ");");
+                if (y.from()) line("yield* ", op(Operation.DELEGATE), "(", emitExpr(y.value()), ");");
                 else line("yield ", y.value() == null ? "null" : emitExpr(y.value()), ";");
             }
             case PythonNode.Break b -> {
@@ -164,14 +182,14 @@ final class PythonLowerer {
                 if (loopLabels.isEmpty()) throw err("Python 'continue' requires an enclosing loop");
                 line("continue;");
             }
-            case PythonNode.Pass p -> { /* emit nothing */ }
+            case PythonNode.Pass ignored -> { }
+            case PythonNode.TypeAlias ignored -> { }
+            case PythonNode.ScopeDirective ignored -> { }
             case PythonNode.Assign a -> emitAssign(a);
             case PythonNode.AugAssign a -> emitAugAssign(a);
             case PythonNode.ExprStmt e -> line(emitExpr(e.expr()), ";");
-            case PythonNode.Import imp -> throw err(
-                    "python 'import' is only supported at module top level");
-            case PythonNode.ImportFrom imp -> throw err(
-                    "python 'from ... import' is only supported at module top level");
+            case PythonNode.Import imp -> emitImport(imp, requireFunction());
+            case PythonNode.ImportFrom from -> emitImport(from, requireFunction());
             default -> throw err("unsupported statement: " + node.getClass().getSimpleName());
         }
         currentStatement = previous;
@@ -210,6 +228,10 @@ final class PythonLowerer {
         if (!locals.isEmpty()) output.add(offset, new JsCode.Synthetic(ind() + declarations() + "\n"));
     }
 
+    private String declaration(String name) {
+        return bindings.outerWrite(currentFunction, name) ? bindings.target(currentFunction, name) : "var " + jsName(name);
+    }
+
     private String jsName(String name) {
         return bindings.identifier(name);
     }
@@ -221,41 +243,51 @@ final class PythonLowerer {
         runtime.need(Helper.CALLS);
         var names = new ArrayList<String>();
         var defaults = new ArrayList<String>();
+        int positional = 0, limited = 0;
         boolean star = false, keywords = false;
         for (var param : params) {
             if (param.starArg()) star = true;
             else if (param.kwDict()) keywords = true;
             else {
+                if (param.positionalOnly()) limited++;
+                if (!param.keywordOnly()) positional++;
+                if (param.defaultValue() != null) defaults.add(names.size() + ": " + defaultValues.get(param));
                 names.add(PythonExpressions.string(param.name()));
-                if (param.defaultValue() != null) defaults.add(defaultValues.get(param));
             }
         }
-        return "__nekoFunction(" + PythonExpressions.string(name) + ", [" + String.join(", ", names)
-                + "], [" + String.join(", ", defaults) + "], " + star + ", " + keywords + ", " + (generator ? "__nekoGenerator" : "null") + ", ";
+        if (keywords) runtime.need(Helper.DICTIONARY);
+        return "__nekoFunction(" + PythonExpressions.string(name) + ", {names: [" + String.join(", ", names)
+                + "], defaults: {" + String.join(", ", defaults) + "}, positional: " + positional + ", limited: " + limited
+                + ", star: " + star + ", keywords: " + (keywords ? "__nekoEmptyDict" : "null") + "}, " + (generator ? "__nekoGenerator" : "null") + ", ";
     }
 
     private void emitFunction(PythonNode.FunctionDef function) {
         boolean method = classBody != null;
-        String kind = "method";
-        if (method) {
-            var decorators = function.decorators();
-            if (decorators.size() > 1) throw err("Combining method decorators is unsupported");
-            if (!decorators.isEmpty()) {
-                kind = decorators.getFirst();
-                if (!Set.of("classmethod", "staticmethod", "property").contains(kind)) {
-                    throw err("Unsupported Python method decorator @" + kind);
-                }
-                if (kind.equals("property") && (function.params().size() != 1 || function.isGenerator())) {
-                    throw err("A property getter must take exactly one receiver");
-                }
-            }
-        }
-        var decorators = method ? List.<String>of() : prepareDecorators(function.decorators());
-        prepareDefaults(function.params(), this::capture);
         String name = function.name();
+        String kind = "method";
+        var userDecorators = new ArrayList<PythonNode>();
+        for (var decorator : function.decorators()) {
+            if (method && decorator instanceof PythonNode.Name ref
+                    && Set.of("classmethod", "staticmethod", "property").contains(ref.id()) && !bindings.isBound(ref)) {
+                if (!kind.equals("method")) throw err("Conflicting method decorators");
+                kind = ref.id();
+            } else if (method && decorator instanceof PythonNode.Attribute attr && attr.attr().equals("setter")
+                    && attr.obj() instanceof PythonNode.Name ref && ref.id().equals(name)) {
+                kind = "setter";
+            } else userDecorators.add(decorator);
+        }
+        if (kind.equals("property") && (function.params().size() != 1 || function.isGenerator() || function.async())) {
+            throw err("A property getter must take exactly one receiver");
+        }
+        if (kind.equals("setter") && function.params().size() != 2) throw err("Invalid property setter");
+        if (method && name.equals("__init__") && function.async()) throw err("An initializer cannot be async");
+        var decorators = prepareDecorators(userDecorators);
+        prepareDefaults(function.params(), this::capture);
         String target = method ? "__nekoDefine(" + classBody + ", " + PythonExpressions.string(name) + ", "
-                + PythonExpressions.string(kind) + ", " : "var " + jsName(name) + " = ";
-        line(target, signature(name, function.params(), function.isGenerator()), function.isGenerator() ? "function*(" : "function(",
+                + PythonExpressions.string(kind) + ", " : declaration(name) + " = ";
+        String wrap = decorators.isEmpty() ? "" : String.join("(", decorators) + "(";
+        line(target, wrap, signature(name, function.params(), function.isGenerator() && !function.async()),
+                function.async() ? "async " : "", function.isGenerator() ? "function*(" : "function(",
                 emitParams(function.params()), ") {");
         var owner = definingClass;
         var enclosing = classBody;
@@ -264,8 +296,7 @@ final class PythonLowerer {
         emitFunctionBody(function, method && name.equals("__init__"));
         definingClass = owner;
         classBody = enclosing;
-        syntheticLine(method ? "}));" : "});");
-        applyDecorators(jsName(name), decorators);
+        syntheticLine("})" + ")".repeat(decorators.size()) + (method ? ");" : ";"));
     }
 
     String superMember(String key) {
@@ -281,6 +312,15 @@ final class PythonLowerer {
                 || stmt instanceof PythonNode.ImportFrom from && from.specs().stream().anyMatch(bindings::emits);
     }
 
+    private String requireFunction() {
+        if (!modulesAllowed) throw err("Python imports require ESM authoring");
+        if (require == null) {
+            require = availableName("__nekoRequire");
+            createRequire = availableName("__nekoCreateRequire");
+        }
+        return require;
+    }
+
     private void emitImport(PythonNode stmt, String require) {
         if (stmt instanceof PythonNode.Import imp) {
             for (var spec : imp.specs()) {
@@ -291,7 +331,13 @@ final class PythonLowerer {
         } else if (stmt instanceof PythonNode.ImportFrom from) {
             var specs = from.specs().stream().filter(bindings::emits).toList();
             if (specs.isEmpty()) return;
-            if (require == null) {
+            if (from.module().endsWith(".")) {
+                for (var spec : specs) {
+                    var child = new PythonNode.Spec(from.module() + spec.name(), spec.alias());
+                    if (require == null) line(esmNamespaceImport(child));
+                    else line("var " + namespaceName(child) + " = " + require + "(" + moduleSpecifier(child.name()) + ");");
+                }
+            } else if (require == null) {
                 // Link by name so missing exports still fail during linking. Python
                 // binds the value once, whereas an ESM imported name remains live.
                 line(esmNamedImport(from.module(), specs));
@@ -334,8 +380,14 @@ final class PythonLowerer {
 
     /// Probe's module namespace and the runtime share a reversible specifier mapping.
     /// Other dotted imports resolve to sibling files and packages.
-    private static String moduleSpecifier(String dotted) {
-        return ModuleNames.fromPythonPath(dotted)
+    private String moduleSpecifier(String dotted) {
+        if (dotted.startsWith(".")) {
+            int level = 1;
+            while (level < dotted.length() && dotted.charAt(level) == '.') level++;
+            return PythonExpressions.string((level == 1 ? "./" : "../".repeat(level - 1))
+                    + dotted.substring(level).replace('.', '/'));
+        }
+        return bindings.specifier(dotted)
                 .map(PythonExpressions::string)
                 .orElseGet(() -> "'./" + dotted.replace('.', '/') + "'");
     }
@@ -353,19 +405,14 @@ final class PythonLowerer {
     }
 
     /// Read dotted references before evaluating defaults or the class base.
-    private List<String> prepareDecorators(List<String> names) {
-        return names.stream().map(this::dottedName).map(this::capture).toList();
+    private List<String> prepareDecorators(List<PythonNode> decorators) {
+        return decorators.stream().map(this::emitExpr).map(this::capture).toList();
     }
 
     private void applyDecorators(String name, List<String> decorators) {
         for (int i = decorators.size() - 1; i >= 0; i--) {
             line(name + " = " + decorators.get(i) + "(" + name + ");");
         }
-    }
-
-    private String dottedName(String dotted) {
-        int dot = dotted.indexOf('.');
-        return dot < 0 ? jsName(dotted) : jsName(dotted.substring(0, dot)) + dotted.substring(dot);
     }
 
     private String availableName(String base) {
@@ -395,7 +442,7 @@ final class PythonLowerer {
     private void emitAssignTarget(PythonNode target, JsCode value) {
         switch (target) {
             case PythonNode.Name n -> {
-                if (classBody == null) line("var " + jsName(n.id()) + " = ", value, ";");
+                if (classBody == null) line(declaration(n.id()) + " = ", value, ";");
                 else line("__nekoDefine(", classBody, ", ", PythonExpressions.string(n.id()), ", \"field\", ", value, ");");
             }
             case PythonNode.TupleLit t -> emitUnpack(t.elements(), value);
@@ -418,7 +465,8 @@ final class PythonLowerer {
         }
         JsCode values = code("__nekoUnpack(", value, ", " + targets.size()
                 + (star < 0 ? "" : ", " + star) + ")");
-        if (targets.stream().allMatch(PythonNode.Name.class::isInstance)) {
+        if (classBody == null && targets.stream().allMatch(t -> t instanceof PythonNode.Name n
+                && !bindings.outerWrite(currentFunction, n.id()))) {
             line("var " + emitTarget(new PythonNode.TupleLit(targets)) + " = ", values, ";");
             return;
         }
@@ -433,13 +481,19 @@ final class PythonLowerer {
     JsCode comprehensionAssignment(PythonNode target, String item, int depth) {
         int start = output.size();
         int parent = indent;
+        var suite = classBody;
+        var function = currentFunction;
         try {
+            classBody = null;
+            currentFunction = null;
             indent = depth;
             emitAssignTarget(target, code(item));
             return new JsCode.Sequence(output.subList(start, output.size()));
         } finally {
             output.subList(start, output.size()).clear();
             indent = parent;
+            classBody = suite;
+            currentFunction = function;
         }
     }
 
@@ -458,13 +512,12 @@ final class PythonLowerer {
 
     private Slot assignmentSlot(PythonNode target) {
         return switch (target) {
-            case PythonNode.Name n -> new Slot(jsName(n.id()), null);
+            case PythonNode.Name n -> new Slot(bindings.target(currentFunction, n.id()), null);
             case PythonNode.Attribute attr -> {
                 String receiver = capture(emitExpr(attr.obj()));
                 yield new Slot(receiver + "." + attr.attr(), null);
             }
             case PythonNode.Index ix -> {
-                if (ix.index() instanceof PythonNode.Slice) throw err("python slice assignment is not supported");
                 runtime.need(Helper.STORE);
                 yield new Slot(capture(emitExpr(ix.obj())), capture(emitExpr(ix.index())));
             }
@@ -473,6 +526,13 @@ final class PythonLowerer {
     }
 
     private void emitAugAssign(PythonNode.AugAssign assignment) {
+        if (classBody != null && assignment.target() instanceof PythonNode.Name name) {
+            String previous = reference(name);
+            String key = PythonExpressions.string(name.id());
+            line("__nekoDefine(", classBody, ", ", key, ", \"field\", ",
+                    augmented(assignment, previous), ");");
+            return;
+        }
         Slot slot = assignmentSlot(assignment.target());
         if (slot.key() != null) runtime.need(Helper.ITEM);
         String previous = slot.read();
@@ -480,13 +540,16 @@ final class PythonLowerer {
             namedLocal(name.id());
             previous = reference(name);
         }
+        store(slot, augmented(assignment, previous));
+    }
+
+    private JsCode augmented(PythonNode.AugAssign assignment, String previous) {
         JsCode value = emitExpr(assignment.value());
         String operation = assignment.op();
         String binary = operation.substring(0, operation.length() - 1);
         if (PythonExpressions.BITWISE_AND_DIFFERENCE.contains(binary)) {
-            store(slot, code(op(Operation.BITS), "(", previous, ", ", value, ", ",
-                    PythonExpressions.string(binary), ", true)"));
-            return;
+            return code(op(Operation.BITS), "(", previous, ", ", value, ", ",
+                    PythonExpressions.string(binary), ", true)");
         }
         String helper = switch (operation) {
             case "**=" -> op(Operation.POWER);
@@ -496,16 +559,11 @@ final class PythonLowerer {
             case "*=" -> op(Operation.MUL);
             case "+=" -> op(Operation.IADD);
             case "|=" -> op(Operation.UNION);
-            case "@=" -> throw err("python matmul '@=' is not supported");
+            case "@=" -> op(Operation.MATMUL);
             default -> null;
         };
-        if (helper != null) {
-            store(slot, code(helper, "(", previous, ", ", value, operation.equals("|=") || operation.equals("*=") ? ", true)" : ")"));
-        } else if (slot.key() == null) {
-            line(previous + " " + operation + " ", value, ";");
-        } else {
-            store(slot, code(previous + " " + binary + " ", value));
-        }
+        if (helper == null) throw err("Invalid assignment operator " + operation);
+        return code(helper, "(", previous, ", ", value, operation.equals("|=") || operation.equals("*=") ? ", true)" : ")");
     }
 
     private String op(Operation operation) {
@@ -517,9 +575,13 @@ final class PythonLowerer {
         var decorators = prepareDecorators(c.decorators());
         String name = jsName(c.name());
         var outer = classBody;
+        var bases = c.bases().stream().map(expr -> expr instanceof PythonNode.Name n
+                ? reference(n) : capture(emitExpr(expr))).toList();
+        String base = bases.isEmpty() ? "" : " extends " + bases.getFirst();
         classBody = availableName("__nekoClass" + tempCounter++);
-        line("var " + name + " = __nekoClass(class " + name,
-                c.base() == null ? "" : code(" extends ", emitExpr(c.base())), " {}, (", classBody, ") => {");
+        String nested = outer == null ? null : availableName("__nekoNested" + tempCounter++);
+        String local = outer == null ? declaration(c.name()) : "const " + nested;
+        line(local + " = __nekoClass(class " + name, base, " {}, (", classBody, ") => {");
         indent++;
         for (PythonNode item : c.body()) {
             currentStatement = item;
@@ -528,9 +590,14 @@ final class PythonLowerer {
         }
         currentStatement = c;
         indent--;
-        syntheticLine("});");
+        syntheticLine("}, [" + String.join(", ", bases) + "]);");
         classBody = outer;
-        applyDecorators(name, decorators);
+        if (outer == null) applyDecorators(bindings.target(currentFunction, c.name()), decorators);
+        else {
+            String wrap = decorators.isEmpty() ? "" : String.join("(", decorators) + "(";
+            line("__nekoDefine(", outer, ", ", PythonExpressions.string(c.name()), ", \"field\", ",
+                    wrap, nested, ")".repeat(decorators.size()), ");");
+        }
     }
 
     /// A class docstring becomes a source-mapped comment because JavaScript class bodies cannot contain bare strings.
@@ -552,7 +619,6 @@ final class PythonLowerer {
                 line(local, " = undefined;");
             }
             case PythonNode.Index ix -> {
-                if (ix.index() instanceof PythonNode.Slice) throw err("Slice deletion is unsupported");
                 line(op(Operation.DELETE) + "(", emitExpr(ix.obj()), ", ", emitExpr(ix.index()), ");");
             }
             case PythonNode.Attribute member -> {
@@ -609,8 +675,8 @@ final class PythonLowerer {
                     ? "true" : expressions.exceptions(clause.types(), "__nekoErr"), ") {");
             indent++;
             if (clause.name() != null) {
-                String name = jsName(clause.name());
-                line("var " + name + " = __nekoErr;");
+                String name = bindings.target(currentFunction, clause.name());
+                line(declaration(clause.name()) + " = __nekoErr;");
                 syntheticLine("try {");
                 block(clause.body());
                 syntheticLine("} finally { " + name + " = undefined; }");
@@ -641,12 +707,13 @@ final class PythonLowerer {
         String ctx = capture(emitExpr(item.context()));
         // Imported managers may use getters. Snapshot both hooks once before entry and
         // preserve the receiver even if the body replaces the methods.
-        String enter = capture(ctx + "?.__enter__");
-        String exit = capture(ctx + "?.__exit__");
+        String enter = capture(ctx + (w.async() ? "?.__aenter__" : "?.__enter__"));
+        String exit = capture(ctx + (w.async() ? "?.__aexit__" : "?.__exit__"));
+        String await = w.async() ? "await " : "";
         runtime.need(Helper.HANDLERS);
         line("if (typeof " + enter + " !== 'function' || typeof " + exit
                 + " !== 'function') throw new TypeError('expected a context manager');");
-        String value = capture("Reflect.apply(" + enter + ", " + ctx + ", [])");
+        String value = capture(await + "Reflect.apply(" + enter + ", " + ctx + ", [])");
         String clean = temporary();
         line(clean + " = true;");
         line("try {");
@@ -659,13 +726,13 @@ final class PythonLowerer {
         line(clean + " = false;");
         syntheticLine("__nekoHandled.push(__nekoErr);");
         syntheticLine("try {");
-        line("  if (!" + op(Operation.TRUTHY) + "(Reflect.apply(" + exit + ", " + ctx
+        line("  if (!" + op(Operation.TRUTHY) + "(" + await + "Reflect.apply(" + exit + ", " + ctx
                 + ", [__nekoErr?.constructor, __nekoErr, null]))) throw __nekoErr;");
         syntheticLine("} finally { __nekoHandled.pop(); }");
         indent--;
         line("} finally {");
         indent++;
-        line("if (" + clean + ") Reflect.apply(" + exit + ", " + ctx + ", [null, null, null]);");
+        line("if (" + clean + ") " + await + "Reflect.apply(" + exit + ", " + ctx + ", [null, null, null]);");
         indent--;
         syntheticLine("}");
     }
@@ -683,7 +750,7 @@ final class PythonLowerer {
             var captures = pattern.captures();
             line("if (!" + matched + " && " + test + ") {");
             indent++;
-            captures.forEach((name, slot) -> line("var " + jsName(name) + " = " + slot + ";"));
+            captures.forEach((name, slot) -> emitAssignTarget(new PythonNode.Name(name), code(slot)));
             if (branch.guard() != null) {
                 line(matched + " = " + op(Operation.TRUTHY) + "(", emitExpr(branch.guard()), ");");
                 line("if (" + matched + ") {");
@@ -722,17 +789,35 @@ final class PythonLowerer {
     }
 
     String namedLocal(String name) {
+        if (bindings.outerWrite(currentFunction, name)) return bindings.target(currentFunction, name);
         String local = jsName(name);
         locals.add(local);
         return local;
     }
 
     String reference(PythonNode.Name name) {
-        if (!bindings.isBound(name)) {
+        String outer = lexicalReference(name);
+        if (!bindings.classRead(name)) return outer;
+        String key = PythonExpressions.string(name.id());
+        return "(__nekoHasField(" + classBody + ", " + key + ") ? " + classBody + "[" + key + "] : " + outer + ")";
+    }
+
+    private String lexicalReference(PythonNode.Name name) {
+        if (!bindings.hasLexicalBinding(name)) {
             if (BUILTIN_EXCEPTIONS.contains(name.id())) runtime.need(Helper.EXC);
             if (PythonExpressions.BUILTIN_TYPES.contains(name.id())) return builtinType(name.id());
             // Builtins can also be passed as callbacks or held in a container.
             return switch (name.id()) {
+                case "Ellipsis" -> "Symbol.for(\"nekojs.python.ellipsis\")";
+                case "sentinel" -> "(name => Symbol(name))";
+                case "frozendict" -> {
+                    runtime.need(Helper.DICT);
+                    yield "__nekoFrozenDict";
+                }
+                case "NotImplemented" -> {
+                    runtime.need(Helper.PROTOCOL);
+                    yield "__nekoNotImplemented";
+                }
                 case "len" -> op(Operation.LEN);
                 case "sum" -> op(Operation.SUM);
                 case "min" -> op(Operation.MIN);
@@ -747,8 +832,11 @@ final class PythonLowerer {
                 case "pow" -> op(Operation.POWER);
                 case "divmod" -> op(Operation.DIVMOD);
                 case "round" -> op(Operation.ROUND);
-                case "abs" -> "Math.abs";
-                case "chr" -> "String.fromCodePoint";
+                case "abs" -> op(Operation.ABS);
+                case "hash" -> op(Operation.HASH);
+                case "chr" -> op(Operation.CHR);
+                case "ord" -> op(Operation.ORD);
+                case "type" -> typeOf();
                 default -> name.id();
             };
         }
@@ -756,6 +844,13 @@ final class PythonLowerer {
         if (!bindings.checked(name)) return value;
         runtime.need(Helper.EXC);
         return "__nekoRead(" + value + ", " + PythonExpressions.string(name.id()) + ", " + !bindings.global(name) + ")";
+    }
+
+    private boolean usesType;
+
+    String typeOf() {
+        usesType = true;
+        return "__nekoTypeOf";
     }
 
     String builtinType(String name) {
@@ -811,7 +906,11 @@ final class PythonLowerer {
     }
 
     private String emitParams(List<Param> params) {
-        return String.join(", ", params.stream().map(param -> jsName(param.name())).toList());
+        // The binder appends the two variadic carriers after named slots.
+        var names = new ArrayList<String>();
+        for (var param : params) if (!param.starArg() && !param.kwDict()) names.add(jsName(param.name()));
+        for (var param : params) if (param.starArg() || param.kwDict()) names.add(jsName(param.name()));
+        return String.join(", ", names);
     }
 
     /// A target pattern (for-of / comprehension param): name or `[a, b]` destructuring.

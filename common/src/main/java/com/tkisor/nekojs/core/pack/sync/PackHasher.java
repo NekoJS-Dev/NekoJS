@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.pack.sync;
 
 import com.tkisor.nekojs.NekoJS;
+import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.pack.ScriptPackManifest;
 
 import java.io.IOException;
@@ -64,7 +65,7 @@ public final class PackHasher {
             if (!Files.isDirectory(contentDir)) continue;
             try (Stream<Path> stream = Files.walk(contentDir)) {
                 stream.filter(Files::isRegularFile)
-                    .filter(p -> !containsNodeModules(packDir.relativize(p)))
+                    .filter(p -> !ScriptFilePolicy.isDependencyPath(packDir.relativize(p)))
                     .forEach(p -> {
                         try {
                             String relative = packDir.relativize(p).toString().replace('\\', '/');
@@ -79,13 +80,6 @@ public final class PackHasher {
         }
         files.sort(Comparator.comparing(PackContentFile::relativePath));
         return files;
-    }
-
-    private static boolean containsNodeModules(Path relativePath) {
-        for (Path segment : relativePath) {
-            if (segment.toString().equals("node_modules")) return true;
-        }
-        return false;
     }
 
     /** Hash: the manifest bytes then the files in path order, with 0x00 between elements. */

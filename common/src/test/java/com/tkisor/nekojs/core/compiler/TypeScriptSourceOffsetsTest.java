@@ -49,7 +49,7 @@ class TypeScriptSourceOffsetsTest {
                     () -> EcmaDialect.TSX.compile(TSX, source, options));
             assertPosition(error, 1, source.indexOf("1e+") + 1);
 
-            for (String decorated : new String[]{"const v = <div/>; @d class Foo {}", "const view = <div/>;\n@d class Foo {}"}) {
+            for (String decorated : new String[]{"const v = <div/>; @d function foo() {}", "const view = <div/>;\n@d function foo() {}"}) {
                 NekoCompileException decorator = assertThrows(NekoCompileException.class,
                         () -> EcmaDialect.TSX.compile(TSX, decorated, options));
                 int[] pos = NekoSourceLexerBase.lineColumn(decorated, decorated.indexOf('@'));

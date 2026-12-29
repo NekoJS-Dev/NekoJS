@@ -1,5 +1,5 @@
-function __nekoMod(left, right) {
-  if (typeof left !== "string") return __nekoDivmod(left, right)[1]
+function __nekoMod(left, right, floating = false) {
+  if (typeof left !== "string") return __nekoDivmod(left, right, floating)[1]
   const args = __nekoIsTuple(right) ? right : [right]
   let index = 0
   const result = left.replace(/%(?:%|([# +0-]*)(\d*)(?:\.(\d+))?([sradiufFgGeExXoc])|)/g,
@@ -16,10 +16,10 @@ function __nekoMod(left, right) {
       const zero = !text && !minus && flags.includes("0") ? "0" : ""
       let precision = digits === undefined ? "" : "." + digits
       if (!text) {
-        value = __nekoNumber(value)
+        if (typeof value !== "bigint") value = __nekoNumber(value)
         if ("idu".includes(kind)) {
           kind = "d"
-          value = Math.trunc(value)
+          if (typeof value !== "bigint") value = Math.trunc(value)
         }
         if ("doxX".includes(kind)) precision = ""
       }

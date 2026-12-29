@@ -40,6 +40,170 @@ class NekoModuleResolverTest {
     }
 
     @Test
+    void resolvesDottedDirectoriesWithoutOverridingFilesOrChangingSourcePriority() throws Exception {
+        var resolver = resolverFor(gameDir);
+        var root = gameDir.resolve("nekojs");
+        var scripts = Files.createDirectories(root.resolve("server_scripts"));
+        String parent = "server_scripts/main.ts";
+        for (String pkg : java.util.List.of("tool.kit", "@scope/tool.kit", "plain")) {
+            Path module = Files.createDirectories(root.resolve("node_modules").resolve(pkg));
+            Path index = Files.writeString(module.resolve("index.js"), "").toRealPath();
+            assertEquals(index, resolver.resolve(parent, pkg).path());
+            assertEquals(index, resolver.resolveForRequire(parent, pkg).path());
+        }
+        Path directory = Files.createDirectories(scripts.resolve("local.js"));
+        Path index = Files.writeString(directory.resolve("index.cjs"), "").toRealPath();
+        Files.writeString(scripts.resolve("local.ts"), "");
+        assertEquals(index, resolver.resolve(parent, "./local.js").path());
+        assertEquals(index, resolver.resolveEntry("server_scripts/local.js").path());
+
+        Files.createDirectories(scripts.resolve("both"));
+        Files.writeString(scripts.resolve("both/index.js"), "");
+        Path file = Files.writeString(scripts.resolve("both.js"), "").toRealPath();
+        assertEquals(file, resolver.resolve(parent, "./both").path());
+    }
+
+    @Test
+    void selectsPublicScopedExportsByConditionAndMostSpecificSubpath() throws Exception {
+        var resolver = resolverFor(gameDir);
+        var pkg = Files.createDirectories(gameDir.resolve("nekojs/node_modules/@owner/tool.kit"));
+        var dist = Files.createDirectories(pkg.resolve("dist"));
+        Path esm = Files.writeString(dist.resolve("esm.mjs"), "").toRealPath();
+        Path cjs = Files.writeString(dist.resolve("node.cjs"), "").toRealPath();
+        Path index = Files.writeString(pkg.resolve("index.js"), "").toRealPath();
+        Files.writeString(pkg.resolve("package.json"), """
+                {
+                    "main": "index.js",
+                    "exports": {
+                        ".": {
+                            "types": "./missing.d.ts",
+                            "node": {"import": "./dist/esm.mjs", "require": "./dist/node.cjs"},
+                            "default": "./index.js"
+                        },
+                        "./*": "./*",
+                        "./lib/*": "./dist/*",
+                        "./lib/*.js": "./dist/*.mjs",
+                        "./lib/blocked.js": null,
+                        "./fallback": [{"browser": "./none.js"}, "./index.js"]
+                    }
+                }
+                """);
+        String parent = "server_scripts/main.ts";
+        assertEquals(esm, resolver.resolve(parent, "@owner/tool.kit").path());
+        assertEquals(cjs, resolver.resolveForRequire(parent, "@owner/tool.kit").path());
+        assertEquals(esm, resolver.resolve(parent, "@owner/tool.kit/lib/esm.js").path());
+        assertEquals(cjs, resolver.resolveForRequire(parent, "@owner/tool.kit/lib/node.cjs").path());
+        assertEquals(index, resolver.resolve(parent, "@owner/tool.kit/fallback").path());
+        var error = assertThrows(IOException.class, () -> resolver.resolve(parent, "@owner/tool.kit/lib/blocked.js"));
+        assertTrue(error.getMessage().contains("ERR_PACKAGE_PATH_NOT_EXPORTED"));
+    }
+
+    @Test
+    void packageManifestCannotExposePrivateFilesOrExitPackage() throws Exception {
+        var resolver = resolverFor(gameDir);
+        var pkg = Files.createDirectories(gameDir.resolve("nekojs/node_modules/sample"));
+        var manifest = pkg.resolve("package.json");
+        var sibling = Files.writeString(pkg.resolveSibling("sibling.js"), "");
+        Files.writeString(pkg.resolve("private.js"), "");
+        Files.writeString(pkg.resolve("index.js"), "");
+        Files.writeString(manifest, """
+                {"exports": {"import": "./index.js"}}
+                """);
+        String parent = "server_scripts/main.js";
+        assertThrows(IOException.class, () -> resolver.resolveForRequire(parent, "sample"));
+        for (String specifier : java.util.List.of("sample/private.js", "sample/../sibling.js",
+                "sample/../sample/private.js", "sample/node_modules/dep", "sample/package.json")) {
+            assertThrows(IOException.class, () -> resolver.resolve(parent, specifier));
+            assertThrows(IOException.class, () -> resolver.resolveForRequire(parent, specifier));
+        }
+        for (String contents : java.util.List.of("""
+                {"main":"../sibling.js"}
+                """, """
+                {"exports":"./../sibling.js"}
+                """, """
+                {"exports":"./missing.js"}
+                """, """
+                {"exports":{"import":"./index.js","./private":"./private.js"}}
+                """, "[]", "{")) {
+            Files.writeString(manifest, contents);
+            var error = assertThrows(IOException.class, () -> resolver.resolve(parent, "sample"));
+            assertTrue(error.getMessage().contains("NEKO-1039"), error::getMessage);
+        }
+        assertEquals(sibling.toRealPath(), resolver.resolve(parent, "sibling").path());
+    }
+
+    @Test
+    void mainAndExportsObserveEditsWithoutReusingPreviousResolution() throws Exception {
+        var resolver = resolverFor(gameDir);
+        var pkg = Files.createDirectories(gameDir.resolve("nekojs/node_modules/data"));
+        Path index = Files.writeString(pkg.resolve("index.cjs"), "").toRealPath();
+        var manifest = pkg.resolve("package.json");
+        String parent = "server_scripts/main.js";
+        assertEquals(index, resolver.resolve(parent, "data").path());
+        Path dist = Files.createDirectories(pkg.resolve("dist"));
+        Path main = Files.writeString(dist.resolve("index.js"), "").toRealPath();
+        Files.writeString(manifest, "{\"main\":\"dist\"}");
+        assertEquals(main, resolver.resolveForRequire(parent, "data").path());
+        Files.writeString(manifest, "{\"main\":\"dist\", \"exports\":\"./index.cjs\"}");
+        assertEquals(index, resolver.resolve(parent, "data").path());
+        Files.writeString(manifest, "{\"exports\":\"./dist/index.js\"}");
+        assertEquals(main, resolver.resolve(parent, "data").path());
+        Files.delete(manifest);
+        assertEquals(index, resolver.resolve(parent, "data").path());
+    }
+
+    @Test
+    void resolvesNearestProjectJsoncPathMapWithExactWildcardAndFallbackTargets() throws Exception {
+        var resolver = resolverFor(gameDir);
+        var scripts = Files.createDirectories(gameDir.resolve("nekojs/server_scripts"));
+        Path source = Files.createDirectories(scripts.resolve("src/lib"));
+        Path main = Files.writeString(source.resolve("index.ts"), "").toRealPath();
+        Path helper = Files.writeString(source.resolve("helper.ts"), "").toRealPath();
+        Files.writeString(source.resolve("index.d.ts"), "");
+        Files.writeString(scripts.resolve("jsconfig.json"), """
+                {"compilerOptions": {"paths": {"@lib/helper": ["./src/lib/helper.ts"]}}}
+                """);
+        String parent = "server_scripts/src/page.ts";
+        assertEquals(helper, resolver.resolve(parent, "@lib/helper").path());
+        var project = Files.writeString(scripts.resolve("tsconfig.json"), """
+                {
+                    // A declaration can precede executable fallbacks.
+                    "compilerOptions": {
+                        "baseUrl": "src",
+                        "paths": {
+                            "@*": ["./absent/*"],
+                            "@lib/*": ["./lib/index.d.ts", "./missing/*", "./lib/*.js",],
+                            "@lib/helper": ["./lib/index"],
+                            "fs": ["./lib/index"],
+                            "bad": ["../../../escape.js"],
+                        }, /* keep editor comments */
+                    },
+                }
+                """);
+        assertEquals(main, resolver.resolve(parent, "@lib/helper").path());
+        assertEquals(main, resolver.resolveForRequire(parent, "@lib/index").path());
+        assertEquals(NekoModuleKind.REGISTERED, resolver.resolve(parent, "fs").kind());
+        assertThrows(IOException.class, () -> resolver.resolve(parent, "bad"));
+        assertEquals(NekoModuleKind.SPECIAL, resolver.resolve("node_modules/pkg/main.ts", "@lib/index").kind());
+        Files.writeString(project, "{\"compilerOptions\":");
+        Path sibling = Files.writeString(Files.createDirectories(gameDir.resolve("nekojs/node_modules"))
+                .resolve("sibling.js"), "");
+        assertEquals(sibling.toRealPath(), resolver.resolve(parent, "sibling").path());
+    }
+
+    @Test
+    void exportSymlinksCannotEscapeToAnotherPackage() throws Exception {
+        var resolver = resolverFor(gameDir);
+        var pkg = Files.createDirectories(gameDir.resolve("nekojs/node_modules/sample"));
+        var sibling = Files.writeString(pkg.resolveSibling("private.js"), "");
+        Files.writeString(pkg.resolve("package.json"), "{\"exports\":\"./link.js\"}");
+        createSymbolicLinkOrSkip(pkg.resolve("link.js"), sibling);
+        assertThrows(IOException.class, () -> resolver.resolve("server_scripts/main.js", "sample"));
+        Files.delete(pkg.resolve("package.json"));
+        assertThrows(IOException.class, () -> resolver.resolve("server_scripts/main.js", "sample/link.js"));
+    }
+
+    @Test
     void resolvesBareUserNodeModuleAsScript() throws Exception {
         NekoModuleResolver resolver = resolverFor(gameDir);
         Path runtime = gameDir.resolve("nekojs/node_modules/nekojs/user-lib.js");

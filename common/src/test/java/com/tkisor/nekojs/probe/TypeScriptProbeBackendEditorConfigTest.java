@@ -63,7 +63,7 @@ class TypeScriptProbeBackendEditorConfigTest {
                 .findFirst().orElseThrow(() -> new AssertionError("server_scripts include contribution missing"));
         assertEquals(List.of(
                 "./**/*.js", "./**/*.mjs", "./**/*.cjs",
-                "./**/*.ts", "./**/*.jsx", "./**/*.tsx",
+                "./**/*.ts", "./**/*.mts", "./**/*.cts", "./**/*.jsx", "./**/*.tsx",
                 "../../.neko_probe/typescript/@package/**/*.d.ts",
                 "../../.neko_probe/typescript/@manual/**/*.d.ts",
                 "../../.neko_probe/typescript/@side-only/server/**/*.d.ts",

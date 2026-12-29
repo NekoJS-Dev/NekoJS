@@ -483,12 +483,14 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void decoratorWithArgumentsIsRejected() {
-        // The parser rejects @deco(...) call-form decorators (args would be silently dropped otherwise).
-        assertThrows(IllegalArgumentException.class, () -> py("@deco(1)\ndef f():\n    pass"));
+    void decoratorFactoryWrapsAtDefinitionTime() throws Exception {
+        assertEquals(9, evalInt("""
+                def increment(n): return lambda fn: lambda: fn() + n
+                @increment(5)
+                def f(): return 4
+                f()
+                """));
     }
-
-    // ---- generators / yield ----
 
     @Test
     void generatorYieldsCollectedByList() throws Exception {
@@ -1376,9 +1378,7 @@ class PythonToJsCompilerTest {
         assertTrue(js.contains("__nekoIn(\"abc\", [\"abc\"])"), "链式第二段 in 必须也经 __nekoIn: " + js);
         assertTrue(evalBool("'a' in 'abc' in ['abc']"));   // Both segments are true
         assertFalse(evalBool("'z' in 'abc' in ['abc']"));  // The first segment is false, so the chain short-circuits to False
-// Dict form: x in d1 in d2 becomes (x in d1) && (d1 in d2), and both segments use the dict key
-// check in __nekoIn
-        assertFalse(evalBool("'a' in {'a': 1} in {'a': 1}"));
+        assertTrue(evalBool("def check():\n    try: return 'a' in {'a': 1} in {'a': 1}\n    except TypeError: return True\ncheck()"));
     }
 
     @Test
@@ -1634,12 +1634,17 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void multipleBaseClassesAreRejected() {
-        // v1 supports single inheritance only; extra bases must be a positioned compile error
-        // (previously silently dropped, losing parent B).
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> py("class A:\n    pass\nclass B:\n    pass\nclass C(A, B):\n    pass"));
-        assertTrue(ex.getMessage().contains("multiple base"), "must mention multiple base: " + ex.getMessage());
+    void multipleInheritanceUsesC3ForCooperativeSuper() throws Exception {
+        assertEquals("CBA", evalString("""
+                class A:
+                    def label(self): return "A"
+                class B(A):
+                    def label(self): return "B" + super().label()
+                class C(A):
+                    def label(self): return "C" + super().label()
+                class D(C, B): pass
+                D().label()
+                """));
     }
 
     @Test
@@ -1718,9 +1723,9 @@ class PythonToJsCompilerTest {
     void emitterErrorIncludesPythonSourceLine() {
         // Emitter-side errors (not parser errors) must carry the offending Python source line so
         // mod authors can locate the failing statement.
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> py("x = [1]\nx[:] = []"));
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> py("x = [1]\nlen(x, invalid=True)"));
         assertTrue(ex.getMessage().contains("python source line 2"), ex.getMessage());
-        ex = assertThrows(IllegalArgumentException.class, () -> py("def f():\n    import os"));
+        ex = assertThrows(IllegalArgumentException.class, () -> py("def f():\n    super().test()"));
         assertTrue(ex.getMessage().contains("python source line 2"), ex.getMessage());
     }
 
@@ -1945,14 +1950,14 @@ class PythonToJsCompilerTest {
                 x = 1
                 if x == 2:
                     y = 1
-                elif x @ 2:
+                elif sorted(x, x):
                     y = 2
                 """;
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> py(src));
         assertTrue(ex.getMessage().contains("python source line 4"),
                 "elif condition error must report the elif line: " + ex.getMessage());
         // Errors in the body keep their own line numbers.
-        ex = assertThrows(IllegalArgumentException.class, () -> py("x = 1\nif x:\n    pass\nelif x:\n    x[:] = []\n"));
+        ex = assertThrows(IllegalArgumentException.class, () -> py("x = 1\nif x:\n    pass\nelif x:\n    sorted(x, x)\n"));
         assertTrue(ex.getMessage().contains("python source line 5"),
                 "elif body error must report the body line: " + ex.getMessage());
     }

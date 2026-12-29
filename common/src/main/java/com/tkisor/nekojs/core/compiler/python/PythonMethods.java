@@ -9,11 +9,15 @@ import java.util.Map;
 /// Each Python method fallback has an independent dependency list. The receiver
 /// is read once and method lookup finishes before any arguments are evaluated.
 enum PythonMethods {
+    FORMAT(0, Integer.MAX_VALUE, "__nekoStrFormat", Helper.STR_FORMAT),
     UPPER(0, 0, "s => s.toUpperCase()"),
     LOWER(0, 0, "s => s.toLowerCase()"),
-    STRIP(0, 0, "s => s.replace(/^[\\p{White_Space}\\x1c-\\x1f]+|[\\p{White_Space}\\x1c-\\x1f]+$/gu, '')"),
-    LSTRIP(0, 0, "s => s.replace(/^[\\p{White_Space}\\x1c-\\x1f]+/u, '')"),
-    RSTRIP(0, 0, "s => s.replace(/[\\p{White_Space}\\x1c-\\x1f]+$/u, '')"),
+    STRIP(0, 1, "(s, chars) => __nekoStrip(s, chars, true, true)", Helper.UNICODE),
+    LSTRIP(0, 1, "(s, chars) => __nekoStrip(s, chars, true, false)", Helper.UNICODE),
+    RSTRIP(0, 1, "(s, chars) => __nekoStrip(s, chars, false, true)", Helper.UNICODE),
+    REMOVEPREFIX(1, 1, "(s, prefix) => __nekoRemoveAffix(s, prefix, false)", Helper.UNICODE),
+    REMOVESUFFIX(1, 1, "(s, suffix) => __nekoRemoveAffix(s, suffix, true)", Helper.UNICODE),
+    CASEFOLD(0, 0, "s => Array.from(s, c => c === 'ı' ? c : c === 'ẞ' ? 'ss' : c.toUpperCase().toLowerCase()).join('')"),
     FIND(1, 1, "(s, x) => __nekoFind(s, x, false)", Helper.FIND),
     RFIND(1, 1, "(s, x) => __nekoFind(s, x, true)", Helper.FIND),
     INDEX(1, 1, """

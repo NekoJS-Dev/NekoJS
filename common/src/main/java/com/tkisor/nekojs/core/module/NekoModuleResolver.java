@@ -7,21 +7,28 @@ import com.tkisor.nekojs.core.plugin.ScriptModulesPoint;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Resolves module ids to files. The constructor takes the explicit file system root and the
- * {@link ScriptFilePolicy}. Resolution runs entry resolve, then file module resolve, then
- * extension candidates, then the index fallback.
- */
+/// Resolves script and data modules without caching file identities. Registered modules
+/// take precedence over project aliases, which in turn precede bare package lookup.
 public final class NekoModuleResolver {
     private final Path gameDir;
     private final Path root;
     private final Path nodeModules;
+    private final Path projectRoot;
     private final ScriptFilePolicy filePolicy;
     private final ScriptModuleCatalog modules;
+    private final MetadataReader metadata;
+
+    @FunctionalInterface
+    interface MetadataReader {
+        /// Missing files return null so adding a new manifest can invalidate an earlier resolution.
+        String read(Path path) throws IOException;
+    }
 
     public NekoModuleResolver(Path gameDir, Path root, Path nodeModules, ScriptFilePolicy filePolicy) {
         this(gameDir, root, nodeModules, filePolicy, ScriptModulesPoint.bundled());
@@ -29,31 +36,40 @@ public final class NekoModuleResolver {
 
     public NekoModuleResolver(Path gameDir, Path root, Path nodeModules, ScriptFilePolicy filePolicy,
                               ScriptModuleCatalog modules) {
+        this(gameDir, root, nodeModules, filePolicy, modules, root, path -> Files.isRegularFile(path)
+                ? Files.readString(path) : null);
+    }
+
+    private NekoModuleResolver(Path gameDir, Path root, Path nodeModules, ScriptFilePolicy filePolicy,
+                               ScriptModuleCatalog modules, Path projectRoot, MetadataReader metadata) {
         this.modules = modules;
         this.gameDir = gameDir;
         this.root = root;
         this.nodeModules = nodeModules;
+        this.projectRoot = projectRoot;
         this.filePolicy = filePolicy;
+        this.metadata = metadata;
     }
 
-    NekoModuleResolver withModules(ScriptModuleCatalog catalog) {
-        return modules == catalog ? this : new NekoModuleResolver(gameDir, root, nodeModules, filePolicy, catalog);
+    NekoModuleResolver forHost(NekoModulePipelineCache cache, MetadataReader reader) {
+        return new NekoModuleResolver(gameDir, root, nodeModules, filePolicy,
+                cache.moduleCatalog(), cache.projectRoot(root), reader);
     }
 
     public NekoResolvedModule resolveEntry(String entryPath) throws IOException {
-        return resolveFileModule(parseLoaderPath(entryPath));
+        return resolveFileModule(parseLoaderPath(entryPath), resolutionRoots(null), null);
     }
 
     public NekoResolvedModule resolve(String parentPath, String specifier) throws IOException {
-        return resolve(parentPath, specifier, false);
+        return resolve(parentPath, specifier, "import");
     }
 
     /// Strict require semantics. Missing bare packages fail before calling the special resolver.
     public NekoResolvedModule resolveForRequire(String parentPath, String specifier) throws IOException {
-        return resolve(parentPath, specifier, true);
+        return resolve(parentPath, specifier, "require");
     }
 
-    private NekoResolvedModule resolve(String parentPath, String specifier, boolean strict) throws IOException {
+    private NekoResolvedModule resolve(String parentPath, String specifier, String condition) throws IOException {
         if (specifier == null || specifier.isBlank()) {
             throw new IOException("Module specifier must not be blank");
         }
@@ -64,91 +80,137 @@ public final class NekoModuleResolver {
             Path baseDirectory = Files.isDirectory(parent) ? parent : parent.getParent();
             if (baseDirectory == null) baseDirectory = root;
             boolean relative = specifier.startsWith("./") || specifier.startsWith("../");
-            return resolveFileModule(baseDirectory.resolve(specifier).normalize(), null, relative ? parent : null);
+            return resolveFileModule(baseDirectory.resolve(specifier).normalize(), resolutionRoots(null),
+                    relative ? parent : null);
         }
         if (specifier.contains(":")) throw new IOException("MODULE_NOT_FOUND: " + specifier);
-        if (!strict) return resolveBareModule(specifier);
+        if (!PackageManifest.safeSegments(specifier)) {
+            throw new IOException("[NEKO-1039] Invalid node_modules path: " + specifier);
+        }
+        var inputs = new ArrayList<String>();
         try {
-            return resolveBareModuleStrict(specifier);
-        } catch (IOException failure) {
-            throw new IOException("MODULE_NOT_FOUND: " + failure.getMessage(), failure);
+            var target = resolveAlias(parentPath, specifier, inputs);
+            if (target == null) target = resolvePackage(specifier, condition, inputs);
+            return target.withResolutionInputs(inputs);
+        } catch (MissingModule missing) {
+            if (condition.equals("import")) return NekoResolvedModule.special(specifier, NekoModuleKind.SPECIAL);
+            throw new IOException("MODULE_NOT_FOUND: " + missing.getMessage(), missing);
+        } catch (InvalidPathException badPath) {
+            throw new IOException("[NEKO-1039] Invalid module path for " + specifier, badPath);
         }
     }
 
-    private NekoResolvedModule resolveBareModule(String specifier) throws IOException {
-        Path nodeModules = this.nodeModules.toAbsolutePath().normalize();
-        Path requested = nodeModules.resolve(specifier).normalize();
-        try {
-            return resolveFileModule(requested, nodeModules);
-        } catch (IOException exception) {
-            if (isMissingModule(exception)) {
-                return NekoResolvedModule.special(specifier, NekoModuleKind.SPECIAL);
+    private NekoResolvedModule resolveAlias(String parentPath, String specifier, List<String> inputs) throws IOException {
+        if (parentPath == null || parentPath.isBlank()) return null;
+        Path importer = pathFromLoaderPath(parentPath);
+        ResolutionRoots roots = resolutionRoots(projectRoot);
+        if (!importer.startsWith(roots.containment()) || importer.startsWith(canonicalSplicedForm(nodeModules))
+                || ScriptFilePolicy.isDependencyPath(roots.containment().relativize(importer))) {
+            return null;
+        }
+        Path directory = Files.isDirectory(importer) ? importer : importer.getParent();
+        while (directory != null && directory.startsWith(roots.containment())) {
+            for (String name : List.of("tsconfig.json", "jsconfig.json")) {
+                Path project = verifyModulePath(directory.resolve(name), roots);
+                String text = readMetadata(project, inputs);
+                if (text == null) continue;
+                for (Path candidate : ProjectPaths.candidates(project, text, specifier)) {
+                    try {
+                        return resolveFileModule(candidate, roots, importer);
+                    } catch (MissingModule ignored) {
+                        // A substitution can have fallback targets before ordinary package lookup.
+                    }
+                }
+                return null;
             }
-            throw exception;
+            directory = directory.getParent();
+        }
+        return null;
+    }
+
+    private NekoResolvedModule resolvePackage(String specifier, String condition, List<String> inputs) throws IOException {
+        int slash = specifier.indexOf('/');
+        if (specifier.startsWith("@") && slash >= 0) slash = specifier.indexOf('/', slash + 1);
+        String name = slash < 0 ? specifier : specifier.substring(0, slash);
+        String request = slash < 0 ? "." : "." + specifier.substring(slash);
+        ResolutionRoots roots = resolutionRoots(nodeModules);
+        Path directory = verifyModulePath(nodeModules.resolve(name), roots);
+        Path requested = nodeModules.resolve(specifier);
+        if (!Files.isDirectory(directory)) return resolveFileModule(requested, roots, null);
+
+        var confined = new ResolutionRoots(roots.gameDir(), directory);
+        Path manifest = verifyModulePath(directory.resolve("package.json"), confined);
+        String text = readMetadata(manifest, inputs);
+        var descriptor = text == null ? null : PackageManifest.parse(name, text);
+        if (descriptor != null && descriptor.hasExports()) {
+            String target = descriptor.exported(request, condition);
+            Path path = verifyModulePath(directory.resolve(target), confined);
+            if (!Files.isRegularFile(path)) {
+                throw new IOException("[NEKO-1039] Missing exported file for " + specifier + ": " + target);
+            }
+            return moduleRecord(path, confined);
+        }
+        if (!request.equals(".")) return resolveFileModule(requested, confined, null);
+        String main = descriptor == null ? null : descriptor.main();
+        if (main != null) {
+            try {
+                return resolveFileModule(directory.resolve(main), confined, null);
+            } catch (MissingModule ignored) {
+                // Legacy main fields can fall back to the package's index file.
+            }
+        }
+        return resolveFileModule(requested, roots, null);
+    }
+
+    private String readMetadata(Path path, List<String> inputs) throws IOException {
+        inputs.add(loaderPath(path));
+        return metadata.read(path);
+    }
+
+    private static final class MissingModule extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        MissingModule(String message) {
+            super(message);
         }
     }
 
-    private NekoResolvedModule resolveBareModuleStrict(String specifier) throws IOException {
-        Path nodeModules = this.nodeModules.toAbsolutePath().normalize();
-        return resolveFileModule(nodeModules.resolve(specifier).normalize(), nodeModules);
-    }
-
-    private boolean isMissingModule(IOException exception) {
-        String message = exception.getMessage();
-        return message != null && (message.startsWith("Module file does not exist:")
-                || message.startsWith("Cannot resolve module:"));
-    }
-
-    private NekoResolvedModule resolveFileModule(Path requested) throws IOException {
-        return resolveFileModule(requested, null);
-    }
-
-    private NekoResolvedModule resolveFileModule(Path requested, Path containmentRoot) throws IOException {
-        return resolveFileModule(requested, containmentRoot, null);
-    }
-
-    private NekoResolvedModule resolveFileModule(Path requested, Path containmentRoot, Path importer) throws IOException {
-        ResolutionRoots roots = resolutionRoots(containmentRoot);
+    private NekoResolvedModule resolveFileModule(Path requested, ResolutionRoots roots, Path importer) throws IOException {
         Path verified = verifyModulePath(requested, roots);
-        if (Files.isRegularFile(verified)) {
-            if (!isLoadableModule(verified)) {
-                throw new IOException("Unsupported module file type: " + loaderPath(verified));
+        if (Files.isRegularFile(verified)) return moduleRecord(verified, roots);
+        if (!hasExtension(verified)) {
+            for (String extension : extensionsForCandidates()) {
+                Path candidate = verifyModulePath(verified.resolveSibling(verified.getFileName() + extension), roots);
+                if (Files.isRegularFile(candidate)) return moduleRecord(candidate, roots);
             }
-            return moduleRecord(verified, roots);
-        }
-        if (hasExtension(verified)) {
+        } else if (!Files.isDirectory(verified)) {
             for (Path alternative : filePolicy.sourceCandidates(importer, verified)) {
                 Path candidate = verifyModulePath(alternative, roots);
                 if (Files.isRegularFile(candidate) && filePolicy.isSupportedScriptFile(candidate)) {
                     return moduleRecord(candidate, roots);
                 }
             }
-            throw new IOException("Module file does not exist: " + loaderPath(verified));
+            throw new MissingModule("Module file does not exist: " + loaderPath(verified));
         }
 
-        for (String extension : extensionsForCandidates()) {
-            Path candidate = verifyModulePath(verified.resolveSibling(verified.getFileName() + extension), roots);
-            if (Files.isRegularFile(candidate)) {
-                return moduleRecord(candidate, roots);
-            }
-        }
         if (Files.isDirectory(verified)) {
             for (String extension : extensionsForCandidates()) {
                 Path candidate = verifyModulePath(verified.resolve("index" + extension), roots);
-                if (Files.isRegularFile(candidate)) {
-                    return moduleRecord(candidate, roots);
-                }
+                if (Files.isRegularFile(candidate)) return moduleRecord(candidate, roots);
             }
         }
-        throw new IOException("Cannot resolve module: " + loaderPath(verified));
+        throw new MissingModule("Cannot resolve module: " + loaderPath(verified));
     }
 
     private NekoResolvedModule moduleRecord(Path path, ResolutionRoots roots) throws IOException {
         // Resolve and check the final file again after candidate inspection; no file identity is cached.
         Path canonical = path.toRealPath();
         verifyResolvedPath(canonical, roots);
+        if (!isLoadableModule(canonical)) {
+            throw new IOException("Unsupported module file type: " + loaderPath(canonical));
+        }
         NekoModuleKind kind = isJson(canonical) ? NekoModuleKind.JSON : NekoModuleKind.SCRIPT;
-        return new NekoResolvedModule(canonical, loaderPath(canonical), loaderPath(canonical.getParent()), null, kind);
+        return new NekoResolvedModule(canonical, loaderPath(canonical), loaderPath(canonical.getParent()), null, kind, List.of());
     }
 
     private List<String> extensionsForCandidates() {
@@ -166,8 +228,12 @@ public final class NekoModuleResolver {
     }
 
     private void verifyResolvedPath(Path canonical, ResolutionRoots roots) throws IOException {
+        if (!canonical.startsWith(roots.gameDir())) {
+            throw new IOException("Symlink escape detected: " + canonical);
+        }
         if (roots.containment() != null && !canonical.startsWith(roots.containment())) {
-            throw new IOException("Bare module path escapes node_modules: " + loaderPath(canonical));
+            throw new IOException("[NEKO-1039] Module path escapes " + roots.containment().getFileName()
+                    + ": " + loaderPath(canonical));
         }
     }
 

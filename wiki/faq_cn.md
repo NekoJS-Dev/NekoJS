@@ -174,7 +174,8 @@ from nekojs import *
 
 1. 包要放在 `nekojs/node_modules/<包名>/`。
 2. 只支持**纯 JavaScript** 的包。包含 C/C++ 编译代码的包（原生模块）无法使用。
-3. `require('./xxx')` 是相对于当前文件的路径；`require('xxx')` 才会去 `node_modules` 里找。
+3. `require('./xxx')` 相对于当前文件。`require('xxx')` 先检查已注册模块和项目别名，再查找 `node_modules`。
+4. 如果包里声明了 `exports`，请确认请求的子路径直接指向文件，或有符合 `require`、`node`、`default` 条件的入口。详见[模块系统](module-system_cn)。
 
 NekoJS 不是完整的 Node.js，能用的内置模块见 [Node.js 兼容](nodejs-compatibility_cn)。
 

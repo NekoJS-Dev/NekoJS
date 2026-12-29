@@ -1,4 +1,8 @@
 ;(function () {
+  // A resource and its consumer may belong to different modules or languages.
+  for (const name of ['dispose', 'asyncDispose']) {
+    if (Symbol[name] === undefined) Object.defineProperty(Symbol, name, {value: Symbol.for('Symbol.' + name)})
+  }
   const runtime = globalThis.__nekoNodeRuntime
   const modules = globalThis.__nekoScriptModules
   const apiModules = Object.create(null)

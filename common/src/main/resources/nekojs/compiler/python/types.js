@@ -12,7 +12,7 @@ function __nekoInstance(value, classes, floating) {
   if (__nekoIsTuple(classes)) return classes.some(type => __nekoInstance(value, type, floating))
   if (typeof classes !== "function") throw new TypeError("isinstance() requires a type or tuple of types")
   switch (classes[__nekoTypeName]) {
-    case "int": return typeof value === "boolean" || Number.isInteger(value) && floating !== true
+    case "int": return typeof value === "bigint" || typeof value === "boolean" || Number.isInteger(value) && floating !== true
     case "float": return typeof value === "number" && (floating === true || !Number.isInteger(value))
     case "bool": return typeof value === "boolean"
     case "str": return typeof value === "string"
@@ -23,6 +23,8 @@ function __nekoInstance(value, classes, floating) {
     case "frozenset": return value instanceof Set && Object.isFrozen(value)
     case "range": return __nekoIsRange(value)
   }
+  const order = __nekoPrototype(value)?.[__nekoOwner]?.[Symbol.for("nekojs.python.mro.v1")]
+  if (order?.includes(classes)) return true
   return classes.prototype instanceof Error ? __nekoExcIs(value, classes) : value instanceof classes
 }
 
@@ -44,4 +46,13 @@ function __nekoMatchArgs(type, count, explicit) {
     seen.add(key)
   }
   return names
+}
+
+function __nekoTypeOf(value, floating) {
+  if (value == null) return __nekoType("NoneType", () => null)
+  for (const [name, type] of __nekoBuiltinTypes) {
+    if (name === "NoneType" || name === "int" && typeof value === "boolean") continue
+    if (__nekoInstance(value, type, floating)) return type
+  }
+  return value[__nekoOwner] ?? value.constructor
 }

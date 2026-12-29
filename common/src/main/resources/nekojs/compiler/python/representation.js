@@ -21,6 +21,8 @@ function __nekoEscape(ch) {
 function __nekoRepr(value, hint, seen = new Set()) {
   if (typeof value === "string") return __nekoQuoted(value)
   if (value == null) return "None"
+  if (value === Symbol.for("nekojs.python.ellipsis")) return "Ellipsis"
+  if (value === Symbol.for("nekojs.python.NotImplemented")) return "NotImplemented"
   if (typeof value === "boolean") return value ? "True" : "False"
   if (typeof value === "number") {
     if (Object.is(value, -0)) return "-0.0"

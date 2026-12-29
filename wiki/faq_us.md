@@ -174,7 +174,8 @@ Type warnings allow the script to run. NekoJS checks a subset of local conflicts
 
 1. The package must be in `nekojs/node_modules/<package name>/`.
 2. Only **pure JavaScript** packages work. Packages with compiled C/C++ code (native modules) cannot be used.
-3. `require('./xxx')` is relative to the current file; only `require('xxx')` looks in `node_modules`.
+3. `require('./xxx')` is relative to the current file. `require('xxx')` checks registered modules and project aliases before `node_modules`.
+4. If the package defines `exports`, check that the requested subpath has a matching `require`, `node` or `default` condition or a direct file target. See [Module system](module-system_us).
 
 NekoJS is not a full Node.js. See [Node.js compatibility](nodejs-compatibility_us) for the built-in modules you can use.
 

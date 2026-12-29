@@ -1033,4 +1033,184 @@ class CompilerHostTest {
             assertEquals("true|$.next.next.value[0]", gen.load("chain.ts").getMember("result").asString());
         }
     }
+
+    @Test void executesTypedModuleExtensionsAndIgnoresDeclarations() throws Exception {
+        var policy = new com.tkisor.nekojs.core.ScriptFilePolicy(registry);
+        for (String ext : List.of(".ts", ".mts", ".cts")) {
+            assertFalse(policy.isSupportedScriptFile(Path.of("api.d" + ext)));
+            assertFalse(policy.isSupportedScriptFile(Path.of("API.D" + ext.toUpperCase(java.util.Locale.ROOT))));
+        }
+        write("value.mts", "export const answer: number = 40");
+        write("add.cts", "const n: number = 2; module.exports = {n}");
+        write("entry.mts", """
+                import { answer } from './value.mjs'
+                import other from './add.cjs'
+                export const result: number = answer + other.n
+                """);
+        try (var gen = new Generation()) {
+            assertEquals(42, gen.load("entry.mts").getMember("result").asInt());
+            assertEquals(2, gen.load("add.cts").getMember("n").asInt());
+        }
+    }
+
+    @Test void developmentJsxSharesProductionFragmentAndPreservesKeysAndChildren() throws Exception {
+        write("dev.mjs", """
+                import { jsxDEV, Fragment } from 'nekojs/jsx-dev-runtime'
+                import { Fragment as original } from 'nekojs/jsx-runtime'
+                const child = jsxDEV('label', { text:'ready' }, 'k', false, {fileName:'x',lineNumber:1,columnNumber:2}, this)
+                const node = jsxDEV(Fragment, { children: [child, child] }, undefined, true)
+                export const result = node.type === original && node.children.length === 2 &&
+                    child.key === 'k' && child.props.text === 'ready' && !('source' in child.props)
+                """);
+        try (var gen = new Generation()) {
+            assertTrue(gen.load("dev.mjs").getMember("result").asBoolean());
+        }
+    }
+
+    @Test void schemaUtilitiesTuplesAndUnionsValidateTheirEntireInputs() throws Exception {
+        write("plans.ts", """
+                import { Schema } from 'nekojs:types'
+                type Pair<T> = Record<'a' | 'b', T>
+                type Options = { id: number, mode?: string, extra: boolean }
+                type Project<T> = { [K in keyof T]?: T[K] }
+                const cases = [
+                  [Schema.of<Pair<number>>(), {a:2,b:3}, {a:2}],
+                  [Schema.of<Partial<Pair<number>>>(), {a:2}, {a:false}],
+                  [Schema.of<Readonly<Required<Pick<Options, 'id'|'mode'>>>>(), {id:1,mode:'x'}, {id:1}],
+                  [Schema.of<Omit<Options, 'extra'>>(), {id:1}, {id:'x'}],
+                  [Schema.of<Project<Options>>(), {}, {extra:'x'}],
+                  [Schema.of<Record<string,number>>(), {x:1, y:2}, {x:1, y:false}],
+                  [Schema.of<{[key:string]:string}>(), {x:'ok'}, {x:42}],
+                  [Schema.of<[number, string?]>(), [1], [1, 2]],
+                  [Schema.of<[id:number, label?:string, ...flags:boolean[]]>(), [2,'x',false,true], [1,'a',2]],
+                  [Schema.of<number | string | null>(), 'yes', true],
+                  [Schema.of<`ore:${'iron'|'copper'}:${1|2}`>(), 'ore:iron:2', 'ore:tin:2'],
+                  [Schema.of<Record<`id${1|2}`, string>>(), {id1:'a',id2:'b'}, {id1:'a'}],
+                  [Schema.of<number | string | null>(), null, {}],
+                  [Schema.of<{x:number} | {y:string}>(), {y:'ok'}, {x:false,y:5}],
+                  [Schema.of<{tag:'a',n:number} | {tag:'a',s:string}>(), {tag:'a',s:'test'}, {tag:'a'}],
+                  [Schema.of<number[] | {x:number}>(), [1,2], [1,'bad']]
+                ]
+                export const result = cases.map(([s, good, bad], i) =>
+                  s.safeParse(good).ok && !s.safeParse(bad).ok ? '' : '#' + i).join('')
+                """);
+        try (var gen = new Generation()) {
+            assertEquals("", gen.load("plans.ts").getMember("result").asString());
+        }
+    }
+
+    @Test void recursiveUntaggedSchemasRejectAccessorsCyclesAndInvalidPlans() throws Exception {
+        write("dynamic.ts", """
+                import { Schema } from 'nekojs:types'
+                type Tree = number | { children: Tree[] }
+                const schema = Schema.of<Tree>()
+                const item = { children: [1, {children:[]}] }
+                const copy = schema.parse(item)
+                const cycle = {children:[]}
+                cycle.children.push(cycle)
+                let reads = 0
+                const getter = {get children(){ reads++; return [] }}
+                const nested = Schema.of<Record<string,number | string>>()
+                const isInvalid = nodes => {
+                  try { Schema.fromDescriptor({version:1,root:0,nodes}); return false }
+                  catch (error) { return error.message.includes('NEKO-1035') }
+                }
+                export const ok = copy !== item && copy.children[1] !== item.children[1] &&
+                  !schema.safeParse(getter).ok && reads === 0 && schema.safeParse(cycle).issues[0].kind === 'cycle' &&
+                  !nested.safeParse({['__proto__']:false}).ok && !nested.safeParse(new Date()).ok &&
+                  isInvalid([{kind:'union',branches:[0]}]) && isInvalid([{kind:'union',branches:[]}]) &&
+                  isInvalid([{kind:'tuple',items:[],required:1}]) && isInvalid([{kind:'tuple',items:[],rest:1}]) &&
+                  isInvalid([{kind:'object',fields:[],index:1}])
+                """);
+        try (var gen = new Generation()) {
+            assertTrue(gen.load("dynamic.ts").getMember("ok").asBoolean());
+        }
+    }
+
+    @Test void pythonModulesUseRegisteredFrontendsAndShareValuesAcrossLanguages() throws Exception {
+        write("stdlib.py", """
+                from typing import List, TYPE_CHECKING, cast
+                from itertools import count, islice, accumulate, chain, repeat, pairwise
+                from statistics import mean, median, mode
+                import math
+                import json
+                data: List[int] = list(islice(count(1, 2), 4))
+                samples = list(accumulate(data))
+                total = sum(chain(data, repeat(2, 2)))
+                pairs = list(pairwise(data))
+                root = math.isqrt(10**40)
+                exact = math.factorial(20) == 2432902008176640000
+                check = math.gcd(12, 30) == 6 and math.lcm(12, 30) == 60
+                encoded = json.dumps({"values": data, "valid": True})
+                decoded = json.loads(encoded)
+                wide = json.loads(json.dumps(9007199254740993))
+                assert wide == 9007199254740993
+                assert json.loads('{"__proto__":7}')["__proto__"] == 7
+                checked = cast(int, decoded["values"][2])
+                average = mean(samples)
+                middle = median(data)
+                frequent = mode([4, 8, 4, 8])
+                error = False
+                try:
+                    math.sqrt(-1)
+                except ValueError:
+                    error = True
+                result = [samples, total, pairs, exact, check, checked, average, middle, frequent, error, TYPE_CHECKING]
+                """);
+        write("consume.mts", """
+                import { result, root, encoded } from './stdlib.py'
+                import { isqrt } from 'python:math'
+                export const summary = JSON.stringify(result)
+                export const integer = root === 10n ** 20n && isqrt(81) === 9
+                export const text = encoded
+                """);
+        try (var gen = new Generation()) {
+            var module = gen.load("consume.mts");
+            assertEquals("[[1,4,9,16],20,[[1,3],[3,5],[5,7]],true,true,5,7.5,4,4,true,false]",
+                    module.getMember("summary").asString());
+            assertTrue(module.getMember("integer").asBoolean());
+            assertEquals("{\"values\": [1, 3, 5, 7], \"valid\": true}", module.getMember("text").asString());
+        }
+    }
+
+    @Test void registeredPythonNamespaceSupportsPluginsAndExplicitRelativeImports() throws Exception {
+        var extension = ScriptModule.builder("python:units/length")
+                .source("length.ts", "export const scale: number = 6")
+                .frontend("nekojs:typescript").build();
+        write("local.py", "factor = 7");
+        write("custom.py", """
+                from units.length import scale
+                from .local import factor
+                answer = scale * factor
+                """);
+        try (var owner = withModules(extension); var gen = new Generation(owner, config)) {
+            assertEquals(42, gen.load("custom.py").getMember("answer").asInt());
+        }
+    }
+
+    @Test void pythonCoroutinesCanAwaitTheGenerationTimerQueueAndGatherResults() throws Exception {
+        write("tasks.py", """
+                import asyncio
+                async def task(value):
+                    return await asyncio.sleep(0.001, value)
+                async def run():
+                    results = await asyncio.gather(task(1), task(41))
+                    return sum(results)
+                """);
+        var entry = write("combined.mts", """
+                import {run} from './tasks.py'
+                export const result: number = await run()
+                """);
+        try (var gen = new Generation()) {
+            var pending = gen.host.loadEntryAsync(entry.toString());
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (!pending.isDone() && System.nanoTime() < deadline) {
+                gen.runtime.flushReadyTimers();
+                gen.context.eval("js", "0");
+                Thread.sleep(1L);
+            }
+            var value = (Value) pending.get(1, TimeUnit.SECONDS);
+            assertEquals(42, value.getMember("result").asInt());
+        }
+    }
 }

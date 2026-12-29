@@ -35,7 +35,7 @@ class ScriptCompilerRegistryFrontendTest {
         new PythonTranspilerPlugin().registerScriptCompilers(registry);
         registry.freeze();
 
-        assertEquals(List.of(".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".py"),
+        assertEquals(List.of(".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", ".py"),
                 registry.supportedExtensionsInOrder());
         var defaults = SandboxConfig.defaultConfig().languagePipelines();
         assertEquals(defaults.keySet(), registry.supportedExtensions());

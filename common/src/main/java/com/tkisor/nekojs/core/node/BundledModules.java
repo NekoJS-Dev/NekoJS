@@ -39,6 +39,7 @@ public final class BundledModules {
                 node("module", LOADER),
                 node("os", "node:process"),
                 module("nekojs/jsx-runtime", "jsx-runtime").build(),
+                module("nekojs/jsx-dev-runtime", "jsx-dev-runtime").requires("nekojs/jsx-runtime").build(),
                 module("nekojs", "jsx").requires("nekojs/jsx-runtime").build(),
                 module("nekojs/jsx-workspace", "jsx-workspace").requires("nekojs/jsx-runtime").build(),
                 module("nekojs:types", "types").build());

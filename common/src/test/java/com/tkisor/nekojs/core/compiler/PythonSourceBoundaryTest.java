@@ -74,12 +74,12 @@ class PythonSourceBoundaryTest {
     }
 
     @Test
-    void trailingTokensAndUnsupportedFieldsReportTheAuthoredColumn() {
+    void trailingTokensAndMalformedFieldsReportTheAuthoredColumn() {
         errorAt("s = f'{a b}'", 1, 10);
         errorAt("s = f'{v!x}'", 1, 10);
         errorAt("s = f'oops }'", 1, 12);
-        errorAt("s = f'{v=}'", 1, 9);
-        errorAt("s = f'{v:{width}}'", 1, 10);
+        errorAt("s = f'{v==}'", 1, 11);
+        errorAt("s = f'{v:{?}}'", 1, 11);
         errorAt("s = f'{   ?}'", 1, 11);
         errorAt("s = f'''{?}'''", 1, 10);
     }

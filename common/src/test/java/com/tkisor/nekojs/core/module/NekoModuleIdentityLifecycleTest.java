@@ -111,6 +111,91 @@ class NekoModuleIdentityLifecycleTest {
     }
 
     @Test
+    void packageRoutesSelectDistinctTargetsAndReloadOnlyTheirImporters() throws Exception {
+        Path dir = paths.serverScripts().resolve("src");
+        Path pkg = Files.createDirectories(paths.nodeModules().resolve("tool.kit"));
+        String esm = "server_scripts/src/entry.mjs";
+        String cjs = "server_scripts/src/require.cjs";
+        Files.writeString(dir.resolve("entry.mjs"), "import value from 'tool.kit'; export const answer = value.answer;");
+        Files.writeString(dir.resolve("require.cjs"), "module.exports = require('tool.kit');");
+        Files.writeString(pkg.resolve("index.js"), "module.exports = {answer: 9};");
+        Path old = Files.writeString(pkg.resolve("import.mjs"), "export default {answer: 42};");
+        Files.writeString(pkg.resolve("require.cjs"), "module.exports = {answer: 43};");
+        Path manifest = Files.writeString(pkg.resolve("package.json"), """
+                {"exports": {".": {"import": "./import.mjs", "require": "./require.cjs"}}}
+                """);
+        assertEquals(42, asValue(host.loadEntry(esm)).getMember("answer").asInt());
+        assertEquals(43, asValue(host.loadEntry(cjs)).getMember("answer").asInt());
+        assertEquals(Set.of(esm, cjs), Set.copyOf(host.affectedEntries(manifest.toString())));
+        assertEquals(List.of(esm), host.affectedEntries(old.toString()));
+
+        Files.writeString(manifest, """
+                {"exports": {".": {"import": "./require.cjs", "require": "./index.js"}}}
+                """);
+        Files.delete(old);
+        assertEquals(43, asValue(host.loadEntry(esm)).getMember("answer").asInt());
+        assertEquals(9, asValue(host.loadEntry(cjs)).getMember("answer").asInt());
+
+        Files.delete(manifest);
+        assertEquals(Set.of(esm, cjs), Set.copyOf(host.affectedEntries(manifest.toString())));
+        assertEquals(9, asValue(host.loadEntry(esm)).getMember("answer").asInt());
+        Files.writeString(manifest, "{\"main\":\"./require.cjs\"}");
+        assertEquals(43, asValue(host.loadEntry(esm)).getMember("answer").asInt());
+        assertEquals(43, asValue(host.loadEntry(cjs)).getMember("answer").asInt());
+    }
+
+    @Test
+    void projectPathsParticipateInStaticDynamicAndCommonJsReloads() throws Exception {
+        Path dir = paths.serverScripts().resolve("src");
+        Path first = Files.writeString(dir.resolve("first.cjs"), "module.exports = {answer: 21};");
+        Files.writeString(dir.resolve("other.cjs"), "module.exports = {answer: 42};");
+        String esm = "server_scripts/src/path.ts";
+        String cjs = "server_scripts/src/path.cjs";
+        String dynamic = "server_scripts/src/dynamic.mjs";
+        Files.writeString(dir.resolve("path.ts"), "import data from '@lib'; export const answer = data.answer;");
+        Files.writeString(dir.resolve("path.cjs"), "module.exports = require('@lib');");
+        Files.writeString(dir.resolve("dynamic.mjs"), "export const answer = (await import('@lib')).default.answer;");
+        Path config = Files.writeString(paths.serverScripts().resolve("tsconfig.json"), """
+                {"compilerOptions": {"paths": {"@lib": ["./src/first.cjs"]}}}
+                """);
+        assertEquals(21, asValue(host.loadEntry(esm)).getMember("answer").asInt());
+        assertEquals(21, asValue(host.loadEntry(cjs)).getMember("answer").asInt());
+        assertEquals(21, asValue(host.loadEntryAsync(dynamic).get(10, TimeUnit.SECONDS)).getMember("answer").asInt());
+        assertEquals(Set.of(esm, cjs, dynamic), Set.copyOf(host.affectedEntries(config.toString())));
+        Files.writeString(config, """
+                {"compilerOptions": {"paths": {"@lib": ["./src/other.cjs"]}}}
+                """);
+        assertEquals(42, asValue(host.loadEntry(cjs)).getMember("answer").asInt());
+        assertEquals(42, asValue(host.loadEntry(esm)).getMember("answer").asInt());
+        assertEquals(42, asValue(host.loadEntryAsync(dynamic).get(10, TimeUnit.SECONDS)).getMember("answer").asInt());
+        assertTrue(host.affectedEntries(first.toString()).isEmpty());
+    }
+
+    @Test
+    void metadataCannotBypassPackTrust() throws Exception {
+        Path pkg = Files.createDirectories(paths.nodeModules().resolve("private"));
+        Files.writeString(pkg.resolve("package.json"), "{\"exports\":\"./secret.js\"}");
+        Files.writeString(pkg.resolve("secret.js"), "module.exports = 9;");
+        Files.writeString(paths.root().resolve("tsconfig.json"), """
+                {"compilerOptions":{"paths":{"private":["./other.js"]}}}
+                """);
+        try (var session = cache.openSession()) {
+            session.restrictToPackRoot(paths.serverScripts());
+            var resolver = new NekoModuleResolver(paths.gameDir(), paths.root(), paths.nodeModules(),
+                    new ScriptFilePolicy(compilers), session.moduleCatalog());
+            var restricted = new NekoScriptModuleLoaderHost(context, resolver, session);
+            try {
+                IOException error = assertThrows(IOException.class,
+                        () -> restricted.resolveToString("server_scripts/src/pack.cjs", "private"));
+                assertTrue(error.getMessage().contains("NEKO-1017"), error::getMessage);
+                assertTrue(error.getMessage().contains("package.json"), error::getMessage);
+            } finally {
+                restricted.close();
+            }
+        }
+    }
+
+    @Test
     void autoDetectionTreatsReservedMemberNamesAsProperties() throws IOException {
         Path dir = paths.serverScripts().resolve("src");
         Files.writeString(dir.resolve("properties.js"), """

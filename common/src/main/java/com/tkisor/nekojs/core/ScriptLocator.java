@@ -119,7 +119,7 @@ public final class ScriptLocator {
 
         try (Stream<Path> stream = Files.walk(dir)) {
             stream.filter(Files::isRegularFile)
-                    .filter(p -> !p.toString().contains("node_modules"))
+                    .filter(p -> !ScriptFilePolicy.isDependencyPath(dir.relativize(p)))
                     .filter(filePolicy::isSupportedScriptFile)
                     .sorted()
                     .forEach(files::add);

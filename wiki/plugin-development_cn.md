@@ -144,7 +144,7 @@ def add(a: int, b: int) -> int:
     return a + b
 ```
 
-JavaScript 和 TypeScript 用 `import { add } from "example:math"`，Python 用 `from nekojs.modules.example.math import add`。Probe 从源码注解提取参数和返回类型，分别生成 `.d.ts` 和 `.pyi`。别名和主名称共享同一份导出。每个模块都能指定独立的前端，即使扩展名相同也可以选择不同插件。
+JavaScript 和 TypeScript 用 `import { add } from "example:math"`，Python 用 `from nekojs.modules.example.math import add`。Probe 从源码注解提取参数和返回类型，分别生成 `.d.ts` 和 `.pyi`。别名和主名称共享同一份导出。每个模块都能指定独立的前端，即使扩展名相同也可以选择不同插件。 插件也可以将模块或别名注册为 `python:units/length`，Python 脚本就能用 `from units.length import scale`。显式相对导入仍然读取本地文件。Probe 将此模块的类型发布到 `nekojs.modules.python.units.length`。
 
 默认格式是 ES 模块，引擎会按静态导入排序。CommonJS 模块使用 `.format(ScriptModule.Format.COMMON_JS)`，并通过 `.requires("example:math")` 声明初始化时要用的依赖。注册模块在上下文创建时同步安装，不能有循环依赖或顶层 `await`。
 

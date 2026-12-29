@@ -3,6 +3,7 @@ package com.tkisor.nekojs.core.plugin;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.plugin.NekoExtensionPoint;
 import com.tkisor.nekojs.api.plugin.ScriptModuleRegistrar;
+import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.module.ScriptModuleCatalog;
 
 import java.util.function.Function;
@@ -42,6 +43,7 @@ public final class ScriptModulesPoint {
         private static ScriptModuleCatalog collect() {
             var builder = new ScriptModuleCatalog.Builder(ScriptCompilersPoint.bundled());
             new NekoCommonBuiltinPlugin().registerScriptModules(builder.scopedTo("nekojs"));
+            new PythonTranspilerPlugin().registerScriptModules(builder.scopedTo("nekojs"));
             return builder.freeze();
         }
     }

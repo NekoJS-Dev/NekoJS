@@ -26,3 +26,7 @@ function __nekoDict(...args) {
   const result = __nekoEmptyDict()
   return args.length ? __nekoUpdate(result, args[0]) : result
 }
+
+function __nekoFrozenDict(...args) {
+  return Object.freeze(__nekoDict(...args))
+}

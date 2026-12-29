@@ -156,7 +156,7 @@ You can use pure-JavaScript npm packages by putting them in `nekojs/node_modules
 
 In short:
 
-- The `main` and `exports` fields of `package.json` are not read. If a package's entry is not `index.js`, use the full path.
+- Package lookup checks `exports` and then `main` when `exports` is absent. An `exports` map limits imports to published paths and can select different files for `import` and `require`.
 - Packages with native code (such as `sharp` or `better-sqlite3`) do not work.
 - A package that needs Node APIs beyond the list above will not run.
 

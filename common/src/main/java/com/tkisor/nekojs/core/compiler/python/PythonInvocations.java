@@ -35,6 +35,7 @@ record PythonInvocations(PythonExpressions expressions, PythonModuleBindings bin
             if (named) {
                 Set<String> allowed = switch (name.id()) {
                     case "sorted" -> Set.of("key", "reverse");
+                    case "zip" -> Set.of("strict");
                     case "min", "max" -> Set.of("key", "default");
                     case "print" -> Set.of("sep", "end");
                     default -> Set.of();
@@ -61,7 +62,7 @@ record PythonInvocations(PythonExpressions expressions, PythonModuleBindings bin
     }
 
     private JsCode carrier(List<PythonNode> arguments) {
-        runtime.need(Helper.CALLS);
+        runtime.need(Helper.KEYWORDS);
         var parts = new ArrayList<JsCode>();
         parts.add(js("new __nekoKeywords()"));
         for (var argument : arguments) {
@@ -115,7 +116,11 @@ record PythonInvocations(PythonExpressions expressions, PythonModuleBindings bin
                         Boolean.toString(name.equals("max")), ", ", options(kw), ")");
             }
             case "range" -> { return helper(Operation.RANGE, args); }
-            case "zip" -> { return helper(Operation.ZIP, args); }
+            case "zip" -> {
+                if (kw.isEmpty()) return helper(Operation.ZIP, args);
+                runtime.need(Helper.ZIP);
+                return js("__nekoZipRows([", expressions.arguments(args), "], ", expressions.lower(kw.get("strict")), ")");
+            }
             case "int" -> {
                 if (size > 2) throw error("Python int() expects at most two arguments");
                 return size == 0 ? js("0") : helper(Operation.INT, args);
@@ -145,7 +150,7 @@ record PythonInvocations(PythonExpressions expressions, PythonModuleBindings bin
                 return helper(Operation.SUM, args);
             }
             case "map", "filter" -> {
-                if (size != 2) throw error("Python " + name + "() expects two arguments");
+                if (size < 2 || size > 2 && name.equals("filter")) throw error("Invalid arity for Python " + name + "()");
                 return helper(name.equals("map") ? Operation.MAP : Operation.FILTER, args);
             }
             case "getattr", "hasattr", "setattr", "delattr" -> {
@@ -160,7 +165,7 @@ record PythonInvocations(PythonExpressions expressions, PythonModuleBindings bin
             }
             case "isinstance", "divmod", "format", "pow" -> {
                 boolean spread = args.stream().anyMatch(Starred.class::isInstance);
-                if (!spread && size != 2) throw error("Python " + name + "() expects two arguments");
+                if (!spread && size != 2 && !(name.equals("pow") && size == 3)) throw error("Python " + name + "() expects two arguments");
                 return switch (name) {
                     case "isinstance" -> {
                         runtime.need(Helper.TYPES);
@@ -179,21 +184,22 @@ record PythonInvocations(PythonExpressions expressions, PythonModuleBindings bin
     private JsCode unary(String name, PythonNode arg) {
         switch (name) {
             case "len" -> { return js(op(Operation.LEN), "(", expressions.lower(arg), ")"); }
-            case "abs" -> { return js("Math.abs(", expressions.lower(arg), ")"); }
+            case "abs" -> { return js(op(Operation.ABS), "(", expressions.lower(arg), ")"); }
+            case "hash" -> { return js(op(Operation.HASH), "(", expressions.lower(arg), ")"); }
             case "str" -> { return expressions.display(op(Operation.PY_STR), arg); }
             case "float" -> { return js(op(Operation.FLOAT), "(", expressions.lower(arg), ")"); }
             case "bool" -> { return js(op(Operation.TRUTHY), "(", expressions.lower(arg), ")"); }
             case "any", "all" -> {
                 return js(op(Operation.QUANTIFY), "(", expressions.lower(arg), ", ", Boolean.toString(name.equals("any")), ")");
             }
-            case "ord" -> { return js("(", expressions.lower(arg), ").codePointAt(0)"); }
-            case "chr" -> { return js("String.fromCodePoint(", expressions.lower(arg), ")"); }
+            case "ord" -> { return js(op(Operation.ORD), "(", expressions.lower(arg), ")"); }
+            case "chr" -> { return js(op(Operation.CHR), "(", expressions.lower(arg), ")"); }
             case "callable" -> { return js("(typeof ", expressions.lower(arg), " === \"function\")"); }
-            case "type" -> { return js("(", expressions.lower(arg), ").constructor"); }
+            case "type" -> { return expressions.display(expressions.typeOf(), arg); }
             case "hex", "oct", "bin" -> {
                 String prefix = name.equals("hex") ? "0x" : name.equals("oct") ? "0o" : "0b";
                 String base = name.equals("hex") ? "16" : name.equals("oct") ? "8" : "2";
-                return js("((n) => (n < 0 ? \"-", prefix, "\" : \"", prefix, "\") + Math.abs(Math.trunc(n)).toString(",
+                return js("((n) => (n < 0 ? \"-", prefix, "\" : \"", prefix, "\") + ", op(Operation.ABS), "(n).toString(",
                         base, "))(", expressions.lower(arg), ")");
             }
             case "repr" -> { return expressions.display(op(Operation.REPR), arg); }

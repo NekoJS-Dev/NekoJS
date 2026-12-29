@@ -9,7 +9,7 @@ NekoJS 本体内置了 Python 支持。把 `.py` 文件放进脚本目录，它�
 
 不需要安装 Python，也不需要 `pip install` 任何东西。NekoJS 会先把 Python 代码转成 JavaScript，再交给 Graal 执行。普通 Binding（例如 `Item`）仍可直接使用。Java 插件和原生事件组通过模块提供，下文的配方示例使用本地 JavaScript 桥接文件。
 
-要注意，这不是完整的 Python。它只支持一部分语法和内置函数，也没有 Python 标准库。本页会讲清楚哪些能用、哪些不能用。
+NekoJS 支持 Python 的部分语法、内置函数与常用库。脚本由 GraalJS 执行，不能直接安装 pip 包或使用 CPython 原生扩展。
 
 <a id="wiki-section-2"></a>
 ## 第一个 Python 脚本
@@ -96,7 +96,7 @@ ServerEvents.recipes(add_recipes)
 <a id="wiki-section-6"></a>
 ### 函数
 
-默认参数、`*args`、`**kwargs` 都支持：
+默认参数、`*args`、`**kwargs` 都支持。`def f(a, /, *, b)` 要用 `f(1, b=2)` 调用。
 
 ```python
 def greet(name, prefix='Hello'):
@@ -121,7 +121,7 @@ print(describe('gem', color='red')) # gem (red)
 <a id="wiki-section-7"></a>
 ### 类
 
-支持 `__init__`、单继承、`super()`、`@staticmethod`、`@classmethod`、`@property` 和 `__str__`：
+支持 `__init__`、继承、`super()`、`@staticmethod`、`@classmethod`、`@property` 和 `__str__`：
 
 ```python
 class Counter:
@@ -150,8 +150,8 @@ print(c, c.doubled)   # Counter(8) 16
 
 定义类时要注意以下几点。
 
-- 只支持一个父类。
-- `@property` 只读，不能写 setter。
+- 多个 Python 父类按 C3 顺序查找方法。用 `super()` 调用下一个实现。
+- 给 `@property` 定义的属性添加同名方法并标记 `@value.setter`，即可为 `value` 赋值。
 - 在类体里写 `x = 5` 会创建共享的类属性。用 `C.x` 或 `self.x` 读取。给 `self.x` 赋值只会修改当前实例。
 - 在 `@classmethod` 里可以用 `cls(...)` 创建实例。通过子类调用时，返回的是子类实例。
 
@@ -171,7 +171,7 @@ print(f'{0.25:.0%}')       # 25%
 print('%s has %d items' % ('box', 3))
 ```
 
-`format(x, '.2f')` 和 `%` 格式化也能用。`'{}'.format(x)` 这种 `str.format` 方法**不支持**，请改用 f-string。
+也支持 `format(x, '.2f')`、`%` 格式化、`'{:03d}'.format(12)`、`f'{x=}'` 和动态宽度 `f'{x:{width}}'`。
 
 <a id="wiki-section-9"></a>
 ### 推导式和生成器
@@ -189,7 +189,7 @@ print(list(squares(4)))                    # [0, 1, 4, 9]
 print(sum(x for x in squares(4) if x > 1)) # 13
 ```
 
-列表、字典、集合推导式，多层 `for`，`yield`、`yield from` 和生成器表达式都支持。
+列表、字典、集合推导式，多层 `for`，`yield`、`yield from` 和生成器表达式都支持。函数生成器支持 `send`、`throw` 和 `close`。`[*row for row in rows]` 把多行展开成一个列表。
 
 <a id="wiki-section-10"></a>
 ### 异常
@@ -226,7 +226,7 @@ def describe(point):
             return 'something else'
 ```
 
-支持字面量、`_`、捕获、`|`、带 `*rest` 的序列模式、嵌套字典模式和 `if` 守卫。类模式可以写成 `case Point(x=0):`。如果类定义了 `__match_args__ = ('x', 'y')`，还可以写 `case Point(0, y):`。内置类型支持 `case int(n):` 等写法。守卫求值前已绑定捕获的名字。
+支持字面量、`_`、捕获、`|`、带 `*rest` 的序列模式、嵌套字典模式和 `if` 守卫。类模式可以写成 `case Point(x=0):`。如果类定义了 `__match_args__ = ('x', 'y')`，还可以写 `case Point(0, y):`。内置类型支持 `case int(n):` 等写法。守卫求值前已绑定捕获的名字。还可以用 `case [a, b] as pair:` 保留完整对象，或用 `case Keys.ID:` 比较已定义的常量。
 
 <a id="wiki-section-12"></a>
 ### with 和装饰器
@@ -255,7 +255,7 @@ def base(x):
 print(base(20))   # 42
 ```
 
-`with` 要求对象实现 `__enter__` 和 `__exit__`。成功进入的上下文按相反顺序退出。正常退出时 `__exit__` 接收三个 `None`，异常退出时接收异常类型、异常对象和 `None`。返回真值可以抑制异常。装饰器支持 `@double`、`@pkg.helper` 这样的名字，不支持 `@deco(1)`。
+`with` 要求对象实现 `__enter__` 和 `__exit__`。成功进入的上下文按相反顺序退出。正常退出时 `__exit__` 接收三个 `None`，异常退出时接收异常类型、异常对象和 `None`。返回真值可以抑制异常。装饰器可写成 `@double`、`@pkg.helper` 或 `@deco(1)`。
 
 <a id="wiki-section-13"></a>
 ## 在文件之间导入
@@ -278,10 +278,10 @@ kit = make_kit('starter', ['minecraft:bread'])
 规则：
 
 - 本地模块的路径相对当前文件。`foo` 就是同目录的 `foo.py`（或 `foo.js`），`lib.kits` 就是 `lib/kits.py`。
-- `import` 只能写在模块顶层。写在其他语句之后的导入会在执行到该行时加载模块。`from counter import value` 绑定导入时的值。要读取模块后续赋给 `value` 的新值，请用 `import counter` 和 `counter.value`。
-- 不支持 `from .foo import x` 这种以点开头的写法，也不支持 `from foo import *`（`from nekojs import *` 除外）。
+- `import` 可以写在模块顶层和函数内。写在其他语句之后的导入会在执行到该行时加载模块。`from counter import value` 绑定导入时的值。要读取模块后续赋给 `value` 的新值，请用 `import counter` 和 `counter.value`。
+- `from .foo import x` 从当前目录加载。`from ..foo import x` 从上一级目录加载，仍受脚本目录边界限制。除 `from nekojs import *` 外，请列出具体名字。
 - 可以直接导入本地 Python 文件中定义的类，写 `from models import Point` 后调用 `Point(3)`。
-- 没有 Python 标准库。`import math`、`from typing import List` 会被当成导入同目录的文件而报错。数学函数可以直接用 JavaScript 的 `Math`，比如 `Math.floor(x)`。
+- 可直接导入 `math`、`json`、`typing`、`statistics`、`itertools` 和 `asyncio` 的常用功能。内置名称优先，同名本地文件可用相对导入。执行 `/nekojs probe python` 可查看 `nekojs.modules.python` 下对应的模块声明。
 
 **加载插件注册的模块**　`nekojs.modules` 下的导入会在运行时加载模块。比如，`node:path` 可以这样使用。
 
@@ -302,17 +302,17 @@ print(join("data", "recipes"))
 |---|---|---|
 | `if` / `elif` / `else`、`for`、`while`、`for ... else` | 能 | |
 | `def`、默认参数、`*args`、`**kwargs`、`lambda` | 能 | 默认值在执行定义时求值一次 |
-| `class`、`super()`、`@staticmethod` / `@classmethod` / `@property` | 能 | 只支持一个父类 |
+| `class`、`super()`、`@staticmethod` / `@classmethod` / `@property` | 能 | 支持多个 Python 父类 |
 | 推导式、生成器、`yield` / `yield from` | 能 | |
-| f-string、`%` 格式化、`format()` | 能 | `str.format` 方法不能用 |
+| f-string、`%` 格式化、`format()` | 能 | 也支持常用的 `str.format` 字段 |
 | `try` / `except` / `else` / `finally`、`raise` | 能 | `raise ... from ...` 的原因保存在 `e.cause` 中 |
 | `match` / `case` | 部分 | 见上文 |
-| `with`、装饰器 | 能 | 装饰器不能带参数 |
-| 切片 `xs[1:3]`、`xs[::-1]`、`xs[-1]` | 能 | |
+| `with`、装饰器 | 能 | 支持带括号的上下文管理器和带参数的装饰器 |
+| 切片 `xs[1:3]`、`xs[::-1]`、`xs[-1]` | 能 | 可给列表切片赋值，也可以用 `del xs[1::2]` 删除 |
 | `a, b = b, a`、`a = b = 0`、`+=` 等 | 能 | 每层解包可以有一个星号目标，如 `a, *rest = xs` |
 | 海象运算符 `:=` | 能 | 可以直接引入新变量 |
-| `assert`、`del x`、`del d[k]`、`del obj.attr` | 能 | 不支持删除切片或导入的绑定 |
-| 类型注解 `x: int = 5`、`-> str` | 能 | 会被忽略，不做检查 |
+| `assert`、`del x`、`del d[k]`、`del obj.attr` | 能 | 不能删除导入的绑定 |
+| 类型注解 `x: int = 5`、`-> str` | 能 | 供 Probe 提取，不做运行时类型检查 |
 | `import` / `from ... import ...` | 能 | 支持脚本目录中的文件和已注册的模块 |
 
 <a id="wiki-section-15"></a>
@@ -320,7 +320,7 @@ print(join("data", "recipes"))
 
 这些内置函数可以用：
 
-`range`、`len`、`print`、`abs`、`min`、`max`、`sum`、`round`、`divmod`、`pow`、`str`、`int`、`float`、`bool`、`list`、`dict`、`set`、`tuple`、`frozenset`、`sorted`、`reversed`、`enumerate`、`zip`、`map`、`filter`、`any`、`all`、`ord`、`chr`、`hex`、`oct`、`bin`、`repr`、`format`、`isinstance`、`type`、`callable`、`getattr`、`hasattr`、`setattr`、`delattr`、`iter`、`next`。
+`range`、`len`、`print`、`abs`、`min`、`max`、`sum`、`round`、`divmod`、`pow`、`str`、`int`、`float`、`bool`、`list`、`dict`、`set`、`tuple`、`frozenset`、`sorted`、`reversed`、`enumerate`、`zip`、`map`、`filter`、`any`、`all`、`ord`、`chr`、`hex`、`oct`、`bin`、`repr`、`format`、`isinstance`、`type`、`callable`、`getattr`、`hasattr`、`setattr`、`delattr`、`iter`、`next`、`hash`、`frozendict`、`sentinel`。
 
 不在这个列表里的（比如 `input`、`open`、`eval`、`id`）都不能用。
 
@@ -328,12 +328,12 @@ print(join("data", "recipes"))
 
 | 类型 | 支持的方法 |
 |---|---|
-| 字符串 | `upper` `lower` `strip` `lstrip` `rstrip` `find` `rfind` `index` `count` `replace` `split` `join` `startswith` `endswith` `ljust` `rjust` `zfill` |
+| 字符串 | `upper` `lower` `strip` `lstrip` `rstrip` `find` `rfind` `index` `count` `replace` `split` `join` `startswith` `endswith` `ljust` `rjust` `zfill` `casefold` `removeprefix` `removesuffix` `format` |
 | 列表 | `append` `extend` `insert` `remove` `pop` `sort` `reverse` `copy` |
 | 字典 | `get` `keys` `values` `items` `update` `pop` `copy` |
 | 集合 | `add` `discard` `remove` `pop` `copy` `update` |
 
-`strip()` 这类方法只支持不带参数的写法。其他没列出的方法会原样调用，对象本身有这个方法就能用。
+`strip('-_')` 会从两端移除指定字符。`casefold()` 支持常用大小写映射，少数字符与 CPython 存在差异。
 
 `d.get(key(), fallback())` 先调用 `key()`，再调用 `fallback()`，各一次。即使键存在，也会调用 `fallback()`。如果只想在缺少键时计算默认值，先把键存到 `k`，再写 `d[k] if k in d else fallback()`。
 
@@ -343,7 +343,7 @@ print(join("data", "recipes"))
 
 列表和普通字典的 `==` 会递归比较内容，`is` 判断对象身份。字符串的长度、索引和切片按 Unicode 码点计算。`i = -1` 时，`'🍊x'[i]` 得到 `'x'`。`round(2.5)` 得到 `2`，正好在中间时向偶数舍入。
 
-`range` 按需生成数值，切片仍是 `range`。`map`、`filter`、`enumerate` 和 `zip` 返回迭代器。`any` 和 `all` 短路后仍可继续读取同一迭代器。耗尽时，`next(it)` 抛出 `StopIteration`，`next(it, None)` 返回 `None`。
+`range` 按需生成数值，切片仍是 `range`。`map`、`filter`、`enumerate` 和 `zip` 返回迭代器。`any` 和 `all` 短路后仍可继续读取同一迭代器。耗尽时，`next(it)` 抛出 `StopIteration`，`next(it, None)` 返回 `None`。`map` 可接收多个可迭代对象。`zip(..., strict=True)` 遇到长度不一致时抛出 `ValueError`。
 
 <a id="wiki-section-16"></a>
 ## 和标准 Python 不一样的地方
@@ -354,30 +354,28 @@ print(join("data", "recipes"))
 |---|---|---|
 | 字典键 | Python 字典区分数字键和字符串键。JavaScript 对象和 JSON 无法完整保留这种区别 | 传给其他语言或写入 JSON 时优先使用字符串键 |
 | 列表和元组 | 传到 JavaScript 时，两者都是数组。元组对应的数组被冻结 | 用 `isinstance(x, tuple)` 判断元组。需要修改时用 `list(x)` 复制 |
-| 集合成员和字典键 | 容器通常按引用判断。`True` 与 `1`、`False` 与 `0` 分别相等 | 优先使用字符串或数字 |
-| `int` 和 `float` | 两者都使用 JavaScript 数值。跨函数或模块时，`2.0` 可能会被识别为整数 | 需要固定的小数位时用 `f'{value:.1f}'` |
-| 大整数 | 整数字面量和 `int` 转换的绝对值上限为 `2^53 - 1`。一般算术仍采用 JavaScript 数值 | 避免依赖任意精度运算 |
-| 函数里给外层变量赋值 | 会新建一个局部变量；也没有 `global` / `nonlocal` | 把要修改的数据放进字典或列表里改 |
+| 集合成员和字典键 | 等值元组可互换。列表、字典和可变集合不可用作键 | 自定义类需同时实现一致的 `__eq__` 和 `__hash__` |
+| `int` 和 `float` | 小整数和浮点数共享 JavaScript 数值表示。跨函数或模块时，`2.0` 可能会被识别为整数 | 需要固定的小数位时用 `f'{value:.1f}'` |
+| 大整数 | 超过 `2^53 - 1` 的整数运算会使用 JavaScript `BigInt`。字面量长度、幂和位移存在上限 | 写入 JSON 或调用仅接收普通数字的接口前，先确认范围或转换成字符串 |
+| 函数里给外层变量赋值 | 默认新建局部变量 | 用 `global` 修改模块变量，用 `nonlocal` 修改外层函数变量 |
 | `print(..., end='')` | `end` 被忽略，每次都换行 | 先拼好字符串再打印 |
 
-`True` / `False` / `None` 照常使用。空列表、空字典、空字符串在 `if` 里都按假处理，和 Python 一样。
+`True` / `False` / `None` 照常使用。空列表、空字典、空字符串在 `if` 里都按假处理，和 Python 一样。自定义对象优先使用 `__bool__` 判断真假，其次使用 `__len__`。`async def` 会立即开始执行，`await` 可等待 Promise。支持 `async for` 和 `async with`。
 
 <a id="wiki-section-17"></a>
 ## 不支持的写法
 
 | 写法 | 替代办法 |
 |---|---|
-| `async` / `await` | 没有替代，改用事件回调 |
-| `global` / `nonlocal` | 把状态放进字典或列表 |
+| `asyncio.TaskGroup` | 使用 Promise 协调异步操作 |
+| 元类 | 用类装饰器 |
 | `from X import *`（`nekojs` 除外） | 写出要导入的名字 |
 | `import nekojs`、`from nekojs import X as Y` | 用 `from nekojs import *` 或不带别名的 `from nekojs import X` |
-| 带参数的装饰器 `@deco(...)` | 写一个返回装饰器的函数，再用 `@名字` 引用 |
-| 多个父类 | 改成单继承或组合 |
-| 仅限位置参数 `def f(a, /, b)`、仅限关键字参数 `def f(a, *, b)` | 用普通参数，或改用 `**kwargs` |
-| `str.format` | f-string |
-| 矩阵乘 `@` | 自己写函数 |
-| `b'...'` 字节串、复数、`...` | 不支持 |
-| Python 标准库（`math`、`json`、`re` 等） | 用 JavaScript 自带的 `Math`、`JSON` 或 NekoJS 绑定 |
+| `except*` | 分别捕获普通异常 |
+| t-string | 直接格式化时使用 f-string |
+| 对内置列表使用矩阵乘 `@` | 为自己的类型实现 `__matmul__` |
+| `b'...'` 字节串、复数 | 在 JavaScript 模块中处理 |
+| 未提供的库和接口 | `math` 有 `sqrt`、`gcd`、`isqrt` 等函数，`json` 支持单参数 `loads` 和 `dumps`，`typing` 支持常用注解名和 `cast`。`statistics` 提供均值、中位数和众数，`itertools` 提供 `chain`、`islice` 等迭代工具。`asyncio.sleep` 使用脚本计时器，`asyncio.gather` 按传入顺序返回结果。其他功能可用插件模块补充 |
 
 <a id="wiki-section-18"></a>
 ## 脚本属性

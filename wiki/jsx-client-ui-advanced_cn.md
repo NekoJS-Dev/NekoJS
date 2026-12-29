@@ -7,7 +7,7 @@
 
 本页承接 [JSX 客户端 UI](jsx-client-ui_cn)，介绍 NekoJS 内置的高阶交互组件（开关、滑块、选择列表、页签、表单校验、模态弹窗）、多窗口桌面工作区（Workspace），以及面向 Java 插件开发者的界面嵌入接口。
 
-> 以下所有示例均为客户端脚本（放在 `nekojs/client_scripts/` 下，仅支持 NeoForge 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0）。先按入门页设置 `jsxAutomaticRuntime = true` 并重启游戏。每次只启用一个会自动打开界面的示例，保存后执行 `/nekojs reload client`。
+> 以下示例适用于当前支持的 NeoForge 和 Fabric 客户端，保存在 `nekojs/client_scripts/`。若按入门页切换到 `jsxAutomaticRuntime = true`，请先重启游戏。每次只启用一个会自动打开界面的示例，保存后执行 `/nekojs reload client`。
 
 <a id="wiki-section-2"></a>
 ## 1. 常用受控组件（Toggle / Slider / Select）

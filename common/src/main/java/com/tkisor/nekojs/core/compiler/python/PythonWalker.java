@@ -17,11 +17,13 @@ final class PythonWalker {
         switch (node) {
             case PythonNode.Module m -> visitAll(m.body(), visitor);
             case PythonNode.FunctionDef f -> {
+                visitAll(f.decorators(), visitor);
                 visitParams(f.params(), visitor);
                 visitAll(f.body(), visitor);
             }
             case PythonNode.ClassDef c -> {
-                visit(c.base(), visitor);
+                visitAll(c.bases(), visitor);
+                visitAll(c.decorators(), visitor);
                 visitAll(c.body(), visitor);
             }
             case PythonNode.If i -> {
@@ -44,6 +46,8 @@ final class PythonWalker {
             case PythonNode.Break ignored -> { }
             case PythonNode.Continue ignored -> { }
             case PythonNode.Pass ignored -> { }
+            case PythonNode.TypeAlias ignored -> { }
+            case PythonNode.ScopeDirective ignored -> { }
             case PythonNode.Import ignored -> { }
             case PythonNode.ImportFrom ignored -> { }
             case PythonNode.IntLit ignored -> { }
@@ -72,7 +76,10 @@ final class PythonWalker {
             }
             case PythonNode.Del d -> visitAll(d.targets(), visitor);
             case PythonNode.FString f -> visitAll(f.parts(), visitor);
-            case PythonNode.Formatted f -> visit(f.expr(), visitor);
+            case PythonNode.Formatted f -> {
+                visit(f.expr(), visitor);
+                visit(f.spec(), visitor);
+            }
             case PythonNode.Attribute a -> visit(a.obj(), visitor);
             case PythonNode.Index ix -> {
                 visit(ix.obj(), visitor);
@@ -190,6 +197,7 @@ final class PythonWalker {
         if (pattern == null) return;
         switch (pattern) {
             case PythonNode.LiteralPat lp -> visit(lp.value(), visitor);
+            case PythonNode.AsPat as -> visitPatternNodes(as.inner(), visitor);
             case PythonNode.CapturePat ignored -> { }
             case PythonNode.OrPat op -> {
                 for (PythonNode.Pattern alt : op.alts()) visitPatternNodes(alt, visitor);

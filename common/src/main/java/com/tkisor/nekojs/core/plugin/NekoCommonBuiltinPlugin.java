@@ -82,15 +82,15 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoin
                 new LinkedHashSet<>(List.of(".js", ".mjs", ".cjs")),
                 EcmaDialect.JAVASCRIPT,
                 semantics(FrontendSemantics.JAVASCRIPT_SOURCE));
-        registerDialect(registrar, "typescript", ".ts", EcmaDialect.TYPESCRIPT);
-        registerDialect(registrar, "jsx", ".jsx", EcmaDialect.JSX);
-        registerDialect(registrar, "tsx", ".tsx", EcmaDialect.TSX);
+        registerDialect(registrar, "typescript", EcmaDialect.TYPESCRIPT, ".ts", ".mts", ".cts");
+        registerDialect(registrar, "jsx", EcmaDialect.JSX, ".jsx");
+        registerDialect(registrar, "tsx", EcmaDialect.TSX, ".tsx");
     }
 
-    private static void registerDialect(ScriptCompilerRegistrar registrar, String language, String extension,
-                                        EcmaDialect dialect) {
+    private static void registerDialect(ScriptCompilerRegistrar registrar, String language, EcmaDialect dialect,
+                                        String... extensions) {
         String id = "nekojs:" + language;
-        registrar.registerFrontend(id, "4", language, Set.of(extension), dialect,
+        registrar.registerFrontend(id, "5", language, new LinkedHashSet<>(List.of(extensions)), dialect,
                 semantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, id)));
     }
 

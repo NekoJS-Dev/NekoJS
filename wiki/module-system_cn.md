@@ -52,7 +52,7 @@ ServerEvents.recipes(event => {
 
 - 相对路径（`./`、`../`）从**当前文件所在的目录**算起。
 - 写完整的文件名，带上扩展名，例如 `./lib/constants.js`。
-- 扫描入口时，`lib/` 里的**受支持源文件**也会被加载，`.d.ts` 声明文件和名为 `node_modules` 的目录会被跳过。辅助文件里只放导出的函数和常量，不要在顶层注册事件或执行只该做一次的操作。
+- 扫描入口时，`lib/` 里的**受支持源文件**也会被加载，`.d.ts`、`.d.mts`、`.d.cts`、`.pyi` 声明文件和名为 `node_modules` 的目录会被跳过。辅助文件里只放导出的函数和常量，不要在顶层注册事件或执行只该做一次的操作。
 
 还支持默认导出、`import * as ns`、循环依赖、`import.meta`、顶层 `await` 和动态 `import()`。JSON 文件也能直接导入：
 
@@ -87,8 +87,8 @@ console.info(calculateDamage(4, 1.5)) // 6
 
 | 扩展名 | 按什么方式运行 |
 |---|---|
-| `.mjs` | ES 模块 |
-| `.cjs` | CommonJS |
+| `.mjs` / `.mts` | ES 模块 |
+| `.cjs` / `.cts` | CommonJS |
 | `.js` | 自动判断：文件里有 `import` / `export` 就按 ES 模块，否则按 CommonJS |
 | `.ts` / `.jsx` / `.tsx` | 先编译成 JavaScript，再和 `.js` 一样自动判断 |
 
@@ -96,7 +96,15 @@ console.info(calculateDamage(4, 1.5)) // 6
 
 `nekojs/config/engine.toml` 里的 `enableEsmAuthoring` 默认是 `true`。改成 `false` 后，所有文件都按 CommonJS 运行，`import` / `export` 会直接报错，不会被自动转换。一般不需要改它。
 
-TypeScript 和 JSX 见 [TypeScript 与 JSX](typescript-and-jsx_cn)。
+在 TypeScript 中，相对导入可以写编译后的 JavaScript 文件名。实际文件优先。如果文件不存在，`.js` 会依次尝试 `.ts` 和 `.tsx`，`.mjs` 会尝试 `.mts`，`.cjs` 会尝试 `.cts`。详见 [TypeScript 与 JSX](typescript-and-jsx_cn)。
+
+要使用 `@lib/math` 这样的项目别名，可以把下面的映射写入脚本目录的 `tsconfig.json`，或合并到已有的 `jsconfig.json` 中。在这个例子里，如果存在 `./lib/math.ts`，就可以用 `@lib/math` 加载它。
+
+```json
+{ "compilerOptions": { "paths": { "@lib/*": ["./lib/*"] } } }
+```
+
+NekoJS 依次查找已注册的模块、最近的项目配置和软件包。同一目录内优先读取 `tsconfig.json`，其次是 `jsconfig.json`。路径相对于项目配置文件或显式指定的 `baseUrl`。精确匹配优先于通配符。替换后的路径必须位于脚本工作区内。运行时读取项目文件自身的映射，并跳过声明文件。
 
 <a id="wiki-section-5"></a>
 ## 使用 npm 包
@@ -114,16 +122,23 @@ const greet = require('greeting')
 console.info(greet('NekoJS')) // Hello, NekoJS!
 ```
 
-NekoJS 按这个顺序查找 `greeting`：
+如果包里有 `package.json`，NekoJS 先检查 `exports`。下面的配置让 `import` 和 `require` 分别加载不同的文件，同时公开 `greeting/format`。
 
-1. 文件 `node_modules/greeting` 本身；
-2. 加上扩展名，例如 `node_modules/greeting.js`；
-3. 目录里的 `index` 文件，例如 `node_modules/greeting/index.js`。
+```json
+{
+  "exports": {
+    ".": { "import": "./dist/index.mjs", "require": "./dist/index.cjs" },
+    "./format": "./dist/format.js"
+  }
+}
+```
+
+在 `exports` 中请写出包目录内完整的文件名。子路径可以带通配符。条件按声明顺序检查，也支持 `node` 和 `default`。请把 `default` 放在最后。如果没有 `exports`，NekoJS 会检查 `main` 指定的包入口。普通查找依次尝试指定文件、补上已注册的扩展名或 JSON 后缀、目录里的 `index` 文件。支持 `@author/tool.kit` 这样的作用域和带点包名。
 
 <a id="wiki-section-6"></a>
 ### npm 包的限制
 
-- **不读 `package.json` 里的 `main` 和 `exports`。** 包的入口不是 `index.js` 时，写出完整路径，例如 `require('some-lib/dist/some-lib.js')`。
+- 包声明了 `exports` 时，请使用它公开的子路径。遇到 `NEKO-1039` 时，请核对包入口和当前导入方式对应的条件。
 - **不支持带原生代码的包**，例如 `sharp`、`better-sqlite3`、`canvas`。
 - NekoJS 只提供一部分 Node.js 核心模块，见 [Node.js 兼容](nodejs-compatibility_cn)。用到其他 Node API 的包跑不起来。
 - 包里的代码和你的脚本受同样的限制，只能访问游戏目录里的文件。
@@ -243,7 +258,7 @@ if (config.enableExtras) {
 <a id="wiki-section-12"></a>
 ## 接下来
 
-- [TypeScript 与 JSX](typescript-and-jsx_cn)：用 `.ts`、`.jsx`、`.tsx` 写脚本。
+- [TypeScript 与 JSX](typescript-and-jsx_cn) 介绍 `.ts`、`.mts`、`.cts`、`.jsx` 和 `.tsx` 的用法。
 - [Node.js 兼容](nodejs-compatibility_cn)：能用的 Node 模块，例如 `fs`、`path`、`buffer`。
 - [全局绑定](global-bindings_cn)：可以直接使用的工具。
 

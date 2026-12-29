@@ -29,6 +29,7 @@ final class PythonParser {
     }
 
     /// Per-function generator flag (top of stack = innermost function). Set when a yield is parsed.
+    private boolean async;
     private final Deque<boolean[]> fnGen = new ArrayDeque<>();
 
     private final PythonOrigins origins;
@@ -41,6 +42,7 @@ final class PythonParser {
     PythonNode interpolation(String text, PythonOrigins positions) {
         var nested = new PythonParser(PythonLexer.tokenizeInterpolation(text), positions);
         nested.depth = depth;
+        nested.async = async;
         if (!fnGen.isEmpty()) nested.fnGen.push(fnGen.peek());
         return nested.parseInterpolation();
     }
@@ -69,8 +71,8 @@ final class PythonParser {
             while (!at(PythonToken.Type.EOF) && !at(PythonToken.Type.DEDENT)) {
                 PythonToken start = peek();
                 if (atOp("@")) {
-                    List<String> decorators = parseDecorators();
-                    if (!peek().isKw("def") && !peek().isKw("class")) {
+                    List<PythonNode> decorators = parseDecorators();
+                    if (!peek().isKw("def") && !peek().isKw("class") && !peek().isKw("async")) {
                         throw error("decorator must precede 'def' or 'class' but found '" + peek().text() + "'");
                     }
                     out.add(mark(parseCompound(decorators), start));
@@ -85,70 +87,72 @@ final class PythonParser {
         } finally { depth--; }
     }
 
-    /// Parses one or more `@dotted.name` decorator lines, each terminated by NEWLINE.
-    private List<String> parseDecorators() {
-        List<String> ds = new ArrayList<>();
-        while (atOp("@")) {
-            advance();
-            StringBuilder name = new StringBuilder(expectName());
-            while (matchOp(".")) name.append('.').append(expectName());
-            if (atOp("(")) {
-                throw error("decorator arguments are not supported in v1 (use a bare @name or @module.name)");
-            }
+    private List<PythonNode> parseDecorators() {
+        List<PythonNode> decorators = new ArrayList<>();
+        while (matchOp("@")) {
+            decorators.add(parseTest());
             expect(PythonToken.Type.NEWLINE, "NEWLINE after decorator");
             skipNewlines();
-            ds.add(name.toString());
         }
-        return ds;
+        return decorators;
     }
 
-    private PythonNode parseCompound(List<String> decorators) {
+    private PythonNode parseCompound(List<PythonNode> decorators) {
         String kw = peek().text();
         return switch (kw) {
-            case "def" -> parseFunctionDef(decorators);
+            case "async" -> {
+                advance();
+                if (peek().isKw("def")) yield parseFunctionDef(decorators, true);
+                if (!async || !decorators.isEmpty()) throw error("async loop or context requires an async function");
+                if (peek().isKw("with")) yield parseWith(true);
+                if (peek().isKw("for")) yield parseFor(true);
+                throw error("expected def, with or for after async");
+            }
+            case "def" -> parseFunctionDef(decorators, false);
             case "class" -> parseClassDef(decorators);
             case "if" -> parseIf();
-            case "for" -> parseFor();
+            case "for" -> parseFor(false);
             case "while" -> parseWhile();
             case "try" -> parseTry();
-            case "with" -> parseWith();
+            case "with" -> parseWith(false);
             case "match" -> parseMatch();
             default -> throw error("unexpected compound keyword '" + kw + "'");
         };
     }
 
-    private PythonNode parseFunctionDef(List<String> decorators) {
+    private PythonNode parseFunctionDef(List<PythonNode> decorators, boolean asynchronous) {
         expectKw("def");
         String name = expectName();
+        var types = parseTypeParameters();
         expectOp("(");
         List<Param> params = parseParams(")");
         expectOp(")");
         PythonNode returns = matchOp("->") ? annotation() : null;
         expectOp(":");
+        boolean outer = async;
+        async = asynchronous;
         fnGen.push(new boolean[]{false});
         List<PythonNode> body = parseSuite();
         boolean isGenerator = fnGen.pop()[0];
-        return new PythonNode.FunctionDef(name, params, body, decorators, isGenerator, returns);
+        async = outer;
+        return new PythonNode.FunctionDef(name, types, params, body, decorators, isGenerator, asynchronous, returns);
     }
 
-    private PythonNode parseClassDef(List<String> decorators) {
+    private PythonNode parseClassDef(List<PythonNode> decorators) {
         expectKw("class");
         String name = expectName();
-        PythonNode base = null;
+        var types = parseTypeParameters();
+        var bases = new ArrayList<PythonNode>();
         if (matchOp("(")) {
-            if (!atOp(")")) {
-                base = parseTest();
-                // Only single inheritance is supported. Allow a trailing comma, but reject additional arguments.
-                if (matchOp(",") && !atOp(")")) {
-                    throw error("multiple base classes (or class keyword args) are not supported"
-                            + " (v1: single inheritance only); found extra base '" + peek().text() + "'");
-                }
+            while (!atOp(")")) {
+                bases.add(parseTest());
+                if (!matchOp(",")) break;
             }
             expectOp(")");
         }
         expectOp(":");
         List<PythonNode> body = parseSuite();
-        return new PythonNode.ClassDef(name, base, body, decorators);
+        return new PythonNode.ClassDef(name, types, bases, body, decorators);
     }
 
     private PythonNode parseIf() {
@@ -173,7 +177,7 @@ final class PythonParser {
         } finally { depth--; }
     }
 
-    private PythonNode parseFor() {
+    private PythonNode parseFor(boolean asynchronous) {
         expectKw("for");
         PythonNode target = parseTargetList();
         expectKw("in");
@@ -182,7 +186,7 @@ final class PythonParser {
         List<PythonNode> body = parseSuite();
         List<PythonNode> elseBody = List.of();
         if (matchKw("else")) { expectOp(":"); elseBody = parseSuite(); }
-        return new PythonNode.For(target, iter, body, elseBody);
+        return new PythonNode.For(target, iter, body, elseBody, asynchronous);
     }
 
     private PythonNode parseWhile() {
@@ -195,8 +199,20 @@ final class PythonParser {
         return new PythonNode.While(cond, body, elseBody);
     }
 
-    private PythonNode parseWith() {
+    private boolean groupedWith() {
+        int level = 0;
+        for (int i = pos; i < tokens.size(); ++i) {
+            PythonToken token = tokens.get(i);
+            if (token.isOp("(")) level++;
+            if (token.isOp(")") && --level == 0) return tokens.get(i + 1).isOp(":");
+        }
+        return false;
+    }
+
+    private PythonNode parseWith(boolean asynchronous) {
         expectKw("with");
+        boolean grouped = atOp("(") && groupedWith();
+        if (grouped) advance();
         List<PythonNode.WithItem> items = new ArrayList<>();
         while (true) {
             // Each extra item is a nested cleanup scope, including in single-line suites.
@@ -207,12 +223,14 @@ final class PythonParser {
             PythonNode target = matchKw("as") ? parseUnary() : null;
             items.add(new PythonNode.WithItem(ctx, target));
             if (!matchOp(",")) break;
+            if (grouped && atOp(")")) break;
             if (atOp(":")) throw error("trailing comma requires parenthesized context managers");
         }
+        if (grouped) expectOp(")");
         expectOp(":");
         List<PythonNode> body = parseSuite();
         depth -= items.size() - 1;
-        return new PythonNode.With(items, body);
+        return new PythonNode.With(items, body, asynchronous);
     }
 
     private PythonNode parseMatch() {
@@ -225,7 +243,7 @@ final class PythonParser {
         skipNewlines();
         while (peek().isKw("case")) {
             PythonToken start = advance();
-            PythonNode.Pattern pattern = parsePattern();
+            PythonNode.Pattern pattern = parseCasePattern();
             PythonNode guard = matchKw("if") ? parseNamedExpression() : null;
             expectOp(":");
             List<PythonNode> body = parseSuite();
@@ -240,12 +258,35 @@ final class PythonParser {
         return new PythonNode.Match(subject, cases);
     }
 
+    private PythonNode.Pattern parseCasePattern() {
+        var elements = new ArrayList<PythonNode.Pattern>();
+        String starName = null;
+        int star = -1;
+        boolean sequence = false;
+        while (true) {
+            if (matchOp("*")) {
+                if (star >= 0) throw error("multiple starred targets in a sequence pattern");
+                star = elements.size();
+                starName = expectName();
+            } else {
+                elements.add(parsePattern());
+            }
+            if (!matchOp(",")) break;
+            sequence = true;
+            if (atOp(":") || peek().isKw("if")) break;
+        }
+        if (sequence) return new PythonNode.SequencePat(elements, starName, star);
+        if (star >= 0) throw error("starred pattern requires a sequence");
+        return elements.getFirst();
+    }
+
     private boolean irrefutable(PythonNode.Pattern pattern) {
-        return pattern instanceof PythonNode.CapturePat
+        return pattern instanceof PythonNode.AsPat as && irrefutable(as.inner())
+                || pattern instanceof PythonNode.CapturePat
                 || pattern instanceof PythonNode.OrPat or && or.alts().stream().anyMatch(this::irrefutable);
     }
 
-    /// pattern ::= closed ('|' closed)*
+    /// pattern ::= closed ('|' closed)* ['as' name]
     private PythonNode.Pattern parsePattern() {
         enter();
         try {
@@ -256,9 +297,12 @@ final class PythonParser {
                     if (irrefutable(alts.getLast())) throw error("unreachable pattern alternative");
                     alts.add(parsePatternAtom());
                 }
-                return new PythonNode.OrPat(alts);
+                first = new PythonNode.OrPat(alts);
             }
-            return first;
+            if (!matchKw("as")) return first;
+            var name = expectName();
+            if (name.equals("_")) throw error("an as pattern needs a capture name");
+            return new PythonNode.AsPat(first, name);
         } finally { depth--; }
     }
 
@@ -293,7 +337,12 @@ final class PythonParser {
             StringBuilder name = new StringBuilder(expectName());
             while (matchOp(".")) name.append('.').append(expectName());
             if (atOp("(")) return parseClassPatternRest(name.toString());
-            if (name.indexOf(".") >= 0) throw error("Dotted value patterns are unsupported");
+            if (name.indexOf(".") >= 0) {
+                String[] parts = name.toString().split("\\.");
+                PythonNode value = new PythonNode.Name(parts[0]);
+                for (int i = 1; i < parts.length; ++i) value = new PythonNode.Attribute(value, parts[i]);
+                return new PythonNode.LiteralPat(value);
+            }
             return new PythonNode.CapturePat(name.toString());   // bare name → capture (incl. "_" wildcard)
         }
         throw error("invalid pattern, found '" + t.text() + "'");
@@ -338,12 +387,9 @@ final class PythonParser {
                     if (restName.equals("_")) throw error("The rest capture needs a name");
                 }
                 else {
-                    PythonToken token = peek();
-                    if (!at(PythonToken.Type.STRING) && !at(PythonToken.Type.INT) && !at(PythonToken.Type.FLOAT)
-                            && !token.isKw("True") && !token.isKw("False") && !token.isKw("None") && !atOp("-")) {
-                        throw error("expected a literal mapping pattern key");
+                    if (!(parsePatternAtom() instanceof PythonNode.LiteralPat key)) {
+                        throw error("expected a literal or dotted mapping pattern key");
                     }
-                    var key = (PythonNode.LiteralPat) parsePatternAtom();
                     keys.add(key.value());
                     expectOp(":");
                     values.add(parsePattern());
@@ -384,21 +430,11 @@ final class PythonParser {
 
     private PythonNode literalTokenToNode(PythonToken t) {
         return switch (t.type()) {
-            case INT -> new PythonNode.IntLit(parseIntLiteral(t));
+            case INT -> new PythonNode.IntLit(new java.math.BigInteger(t.text()));
             case FLOAT -> new PythonNode.FloatLit(parseFloatLiteral(t));
             case STRING -> new PythonNode.StrLit(t.text());
             default -> throw error("not a literal token: " + t.text());
         };
-    }
-
-    /// Reports a located error when a numeric literal cannot be parsed (for example when it
-    ///  exceeds the long range), instead of a bare NumberFormatException.
-    private long parseIntLiteral(PythonToken t) {
-        try {
-            return Long.parseLong(t.text());
-        } catch (NumberFormatException e) {
-            throw error("invalid integer literal '" + t.text() + "' (out of range?)");
-        }
     }
 
     private double parseFloatLiteral(PythonToken t) {
@@ -429,7 +465,10 @@ final class PythonParser {
                     expectOp(")");
                     types = ts;
                 } else {
-                    types = List.of(parseTest());
+                    var names = new ArrayList<PythonNode>();
+                    do { names.add(parseTest()); } while (matchOp(","));
+                    if (names.size() > 1 && peek().isKw("as")) throw error("exception alias requires parentheses");
+                    types = names;
                 }
                 if (matchKw("as")) name = expectName();
             }
@@ -469,7 +508,38 @@ final class PythonParser {
         return out;
     }
 
+    private List<String> parseTypeParameters() {
+        if (!matchOp("[")) return List.of();
+        var names = new ArrayList<String>();
+        boolean defaults = false;
+        do {
+            String name = expectName();
+            if (names.contains(name)) throw error("duplicate type parameter '" + name + "'");
+            names.add(name);
+            if (matchOp(":")) annotation();
+            if (matchOp("=")) {
+                defaults = true;
+                annotation();
+            } else if (defaults) throw error("required type parameter follows default");
+        } while (matchOp(",") && !atOp("]"));
+        expectOp("]");
+        return names;
+    }
+
     private PythonNode parseSimple() {
+        if (peek().isKw("type") && tokens.get(pos + 1).is(PythonToken.Type.NAME)) {
+            advance();
+            String name = expectName();
+            var types = parseTypeParameters();
+            expectOp("=");
+            return new PythonNode.TypeAlias(name, types, annotation());
+        }
+        if (peek().isKw("global") || peek().isKw("nonlocal")) {
+            boolean global = advance().isKw("global");
+            var names = new ArrayList<String>();
+            do { names.add(expectName()); } while (matchOp(","));
+            return new PythonNode.ScopeDirective(global, names);
+        }
         if (peek().isKw("import")) { advance(); return parseImport(); }
         if (peek().isKw("from")) { advance(); return parseImportFrom(); }
         if (peek().isKw("return")) {
@@ -664,7 +734,10 @@ final class PythonParser {
                 return mark(new PythonNode.Unary(op, parseUnary()), start);
             }
             // Exponentiation associates right and permits a unary expression on the right.
+            boolean await = matchKw("await");
+            if (await && !async) throw error("await requires an async function");
             PythonNode value = parsePostfix();
+            if (await) value = mark(new PythonNode.Unary("await", value), start);
             if (!atOp("**")) return value;
             var op = advance();
             return mark(new PythonNode.Binary("**", value, parseUnary()), start, op);
@@ -695,6 +768,11 @@ final class PythonParser {
     }
 
     private PythonNode parseAtom() {
+        if (matchOp(".")) {
+            expectOp(".");
+            expectOp(".");
+            return new PythonNode.Name("Ellipsis");
+        }
         // yield-expression (yield is an atom in Python, only meaningful inside a generator function).
         if (peek().type() == PythonToken.Type.NAME && "yield".equals(peek().text())) {
             markGenerator();
@@ -707,7 +785,7 @@ final class PythonParser {
         }
         PythonToken t = peek();
         switch (t.type()) {
-            case INT -> { advance(); return new PythonNode.IntLit(parseIntLiteral(t)); }
+            case INT -> { advance(); return new PythonNode.IntLit(new java.math.BigInteger(t.text())); }
             case FLOAT -> { advance(); return new PythonNode.FloatLit(parseFloatLiteral(t)); }
             case STRING, FSTRING -> {
                 var parts = new ArrayList<PythonNode>();
@@ -749,7 +827,6 @@ final class PythonParser {
             PythonNode first = parseElement();
             if (peek().isKw("for")) {
                 // generator expression: (expr for ...)
-                if (first instanceof PythonNode.Starred) throw error("cannot unpack a comprehension element");
                 List<PythonNode.CompClause> clauses = parseCompClauses();
                 expectOp(")");
                 return new PythonNode.GenExp(first, clauses);
@@ -772,7 +849,6 @@ final class PythonParser {
             if (matchOp("]")) return new PythonNode.ListLit(List.of()); // []
             PythonNode first = parseElement();
             if (peek().isKw("for")) {
-                if (first instanceof PythonNode.Starred) throw error("cannot unpack a comprehension element");
                 return parseListCompRest(first);
             }
             List<PythonNode> elems = new ArrayList<>();
@@ -792,6 +868,11 @@ final class PythonParser {
                 advance();
                 keys.add(new PythonNode.Starred(parseTest(), true));
                 values.add(new PythonNode.NoneLit());
+                if (peek().isKw("for")) {
+                    var clauses = parseCompClauses();
+                    expectOp("}");
+                    return new PythonNode.DictComp(keys.getFirst(), values.getFirst(), clauses);
+                }
                 while (matchOp(",")) {
                     if (atOp("}")) break;
                     if (matchOp("**")) { keys.add(new PythonNode.Starred(parseTest(), true)); values.add(new PythonNode.NoneLit()); }
@@ -819,7 +900,6 @@ final class PythonParser {
                 return new PythonNode.DictLit(keys, values);
             }
             if (peek().isKw("for")) {
-                if (first instanceof PythonNode.Starred) throw error("cannot unpack a comprehension element");
                 List<PythonNode.CompClause> c = parseCompClauses();
                 expectOp("}");
                 return new PythonNode.SetComp(first, c);
@@ -973,7 +1053,9 @@ final class PythonParser {
     }
 
     private PythonNode parseImportFrom() {
-        String module = parseDottedName();
+        StringBuilder prefix = new StringBuilder();
+        while (matchOp(".")) prefix.append('.');
+        String module = prefix + (!prefix.isEmpty() && peek().isKw("import") ? "" : parseDottedName());
         expectKw("import");
         if (matchOp("*")) return new PythonNode.ImportFrom(module, List.of(), true);
         boolean grouped = matchOp("(");
@@ -1002,31 +1084,39 @@ final class PythonParser {
     private List<Param> parseParams(String terminator) {
         List<Param> params = new ArrayList<>();
         var names = new java.util.HashSet<String>();
-        boolean defaults = false;
-        boolean variadic = false;
-        boolean keywordDict = false;
+        boolean defaults = false, slash = false, keywords = false, bareStar = false, keywordDict = false;
         while (!atOp(terminator)) {
-            if (params.size() > 0) expectOp(",");
-            if (atOp(terminator)) break;
-            boolean star = false;
-            boolean kwDict = false;
-            if (matchOp("*")) star = true;
-            else if (matchOp("**")) kwDict = true;
             if (keywordDict) throw error("no parameters may follow **kwargs");
-            if (variadic && !kwDict) throw error("keyword-only parameters are not supported");
-            if (!names.add(peek().text())) throw error("duplicate parameter '" + peek().text() + "'");
-            String name = expectName();
-            PythonNode annotation = terminator.equals(")") && matchOp(":") ? annotation() : null;
-            PythonNode def = null;
-            if (matchOp("=")) {
-                if (star || kwDict) throw error("variadic parameters cannot have defaults");
-                defaults = true;
-                def = parseTest();
-            } else if (defaults && !star && !kwDict) throw error("required parameter follows default parameter");
-            variadic |= star;
-            keywordDict |= kwDict;
-            params.add(new Param(name, def, star, kwDict, annotation));
+            if (matchOp("/")) {
+                if (slash || keywords || params.isEmpty()) throw error("invalid positional-only separator");
+                slash = true;
+                params.replaceAll(Param::positional);
+            } else if (atOp("*") && tokens.get(pos + 1).isOp(",")) {
+                if (keywords) throw error("duplicate keyword-only separator");
+                advance();
+                bareStar = keywords = true;
+            } else {
+                boolean star = matchOp("*"), kwDict = !star && matchOp("**");
+                if (star && keywords) throw error("multiple variadic parameters");
+                if (!names.add(peek().text())) throw error("duplicate parameter '" + peek().text() + "'");
+                String name = expectName();
+                PythonNode annotation = terminator.equals(")") && matchOp(":") ? annotation() : null;
+                PythonNode def = null;
+                if (matchOp("=")) {
+                    if (star || kwDict) throw error("variadic parameters cannot have defaults");
+                    defaults = true;
+                    def = parseTest();
+                } else if (defaults && !keywords && !star && !kwDict) throw error("required parameter follows default parameter");
+                var kind = star ? PythonNode.ParameterKind.VARARGS : kwDict ? PythonNode.ParameterKind.KEYWORDS
+                        : keywords ? PythonNode.ParameterKind.KEYWORD : PythonNode.ParameterKind.ORDINARY;
+                params.add(new Param(name, def, kind, annotation));
+                keywords |= star;
+                keywordDict = kwDict;
+                if (!kwDict) bareStar = false;
+            }
+            if (!matchOp(",")) break;
         }
+        if (bareStar) throw error("keyword-only separator requires a named argument");
         return params;
     }
 
@@ -1068,7 +1158,7 @@ final class PythonParser {
     private boolean isCompoundKw() {
         PythonToken p = peek();
         if (p.isKw("def") || p.isKw("class") || p.isKw("if") || p.isKw("for")
-                || p.isKw("while") || p.isKw("try") || p.isKw("with")) return true;
+                || p.isKw("async") || p.isKw("while") || p.isKw("try") || p.isKw("with")) return true;
         // 'match' is a SOFT keyword: it is a match-statement only when the rest of the logical line
         // has the form '<subject> :' (a ':' at bracket-depth 0 before the NEWLINE), so that 'match'
         // used as an ordinary identifier ('match = 5', a bare 'match', 'match(x)' call) still works.

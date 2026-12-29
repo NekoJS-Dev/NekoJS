@@ -31,6 +31,14 @@ public final class NekoModuleDependencyGraph {
         parentsByDependency.computeIfAbsent(childId, ignored -> ConcurrentHashMap.newKeySet()).add(parentId);
     }
 
+    /// Package manifests and project paths affect the requesting module only. The
+    /// same target may also be reached directly without consulting these files.
+    void recordResolution(String parent, NekoResolvedModule child) {
+        if (child == null || child.special()) return;
+        recordDependency(parent, child.id());
+        for (String input : child.resolutionInputs()) recordDependency(parent, input);
+    }
+
     public void clearDependencies(String parentId) {
         detachDependencies(parentId);
     }

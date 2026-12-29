@@ -84,26 +84,46 @@ final class TypeParser {
         if (in.is("{")) return object();
         if (in.eat("[")) {
             var items = new ArrayList<TypeRef>();
-            boolean fixed = true;
+            int required = 0;
+            TypeRef rest = null;
+            boolean supported = true;
             while (!in.is("]")) {
-                if (in.eat("...")) fixed = false;
+                boolean variadic = in.eat("...");
+                boolean optional = false;
                 if (in.peek().name() && (in.next().is(":") || in.next().is("?"))) {
                     int mark = in.pos();
                     in.take();
-                    boolean optional = in.eat("?");
-                    if (in.eat(":")) fixed &= !optional;
+                    boolean marked = in.eat("?");
+                    if (in.eat(":")) optional = marked;
                     else in.reset(mark);
                 }
-                items.add(type());
-                if (in.eat("?")) fixed = false;
+                TypeRef item = type();
+                optional |= in.eat("?");
+                if (rest != null) supported = false;
+                if (variadic) {
+                    if (optional) supported = false;
+                    rest = item;
+                } else {
+                    if (!optional && required != items.size()) supported = false;
+                    if (!optional) required++;
+                    items.add(item);
+                }
                 if (!in.eat(",")) break;
             }
             in.require("]");
-            return fixed ? new Tuple(at, items) : new Opaque(at);
+            return supported ? new Tuple(at, items, required, rest) : new Opaque(at);
         }
         if (in.eat("`")) {
-            while (in.templateSegment()) { type(); in.require("}"); }
-            return new Opaque(at);
+            var parts = new ArrayList<TypeRef>();
+            while (true) {
+                int start = in.pos();
+                boolean interpolation = in.templateSegment();
+                String value = Literals.templatePart(in.text.substring(start, in.pos() - (interpolation ? 2 : 1)));
+                parts.add(value == null ? new Opaque(start) : new Literal(start, value));
+                if (!interpolation) return parts.size() == 1 ? parts.getFirst() : new Template(at, parts);
+                parts.add(type());
+                in.require("}");
+            }
         }
         if (in.is("abstract") && in.next().is("new")) in.take();
         boolean constructor = in.is("new") && (in.next().is("<") || in.next().is("(")) && in.eat("new");
@@ -188,13 +208,20 @@ final class TypeParser {
     List<String> parameters() { return parameters(null); }
 
     List<String> parameters(java.util.Map<String, TypeRef> defaults) {
+        return parameters(defaults, null);
+    }
+
+    List<String> parameters(java.util.Map<String, TypeRef> defaults, java.util.Map<String, TypeRef> constraints) {
         if (!in.eat("<")) return List.of();
         var params = new ArrayList<String>();
         do {
             while ((in.is("const") || in.is("in") || in.is("out")) && in.next().name()) in.take();
             String name = in.name().text();
             params.add(name);
-            if (in.eat("extends")) type();
+            if (in.eat("extends")) {
+                TypeRef constraint = type();
+                if (constraints != null) constraints.put(name, constraint);
+            }
             if (in.eat("=")) {
                 TypeRef argument = type();
                 if (defaults != null) defaults.put(name, argument);
@@ -248,8 +275,12 @@ final class TypeParser {
         List<Callable> calls = describe ? new ArrayList<>() : List.of();
         List<Callable> constructors = describe ? new ArrayList<>() : List.of();
         boolean closed = true;
+        TypeRef mapping = null;
+        int members = 0;
         while (!in.eat("}")) {
             if (in.eat(";") || in.eat(",")) continue;
+            members++;
+            boolean removeReadonly = in.is("-");
             if ((in.is("+") || in.is("-")) && in.next().is("readonly")) in.take();
             boolean readonly = in.is("readonly") && !in.next().is(":") && !in.next().is("?")
                     && !in.next().is("(") && in.eat("readonly");
@@ -260,11 +291,14 @@ final class TypeParser {
             int member = in.start();
             String name = null;
             boolean computed = in.is("[");
+            Index index = computed && members == 1 && !describe ? index() : null;
             boolean constructor = in.is("new") && (in.next().is("(") || in.next().is("<"));
-            if (computed) balanced("[", "]");
-            else if (in.peek().name() || in.peek().string() || in.peek().kind() == NUMBER) {
+            if (computed) {
+                if (index == null) balanced("[", "]");
+            } else if (in.peek().name() || in.peek().string() || in.peek().kind() == NUMBER) {
                 name = Literals.string(in.take());
             }
+            boolean required = in.is("-");
             if (in.is("+") || in.is("-")) in.take();
             boolean optional = in.eat("?");
             var generic = parameters();
@@ -279,7 +313,18 @@ final class TypeParser {
                     fields.add(new Field(member, name, method, optional, getter || readonly));
                 }
             } else if (in.eat(":")) {
+                int valueStart = in.start();
                 TypeRef t = type();
+                if (index != null) {
+                    if (index.source != null && identityAccess(index, valueStart)) {
+                        mapping = new Named(at, index.source, List.of());
+                        if (optional) mapping = new Named(at, required ? "#Required" : "#Partial", List.of(mapping));
+                    } else if (index.keys != null && (!index.mapped || independent(t, index.parameter))) {
+                        mapping = new Named(at, "#index", List.of(index.keys, t));
+                        if (optional && !required) mapping = new Named(at, "#Partial", List.of(mapping));
+                    }
+                    if (mapping != null && readonly && !removeReadonly) mapping = new Named(at, "#Readonly", List.of(mapping));
+                }
                 if (name == null) closed = false;
                 else fields.add(new Field(member, name, t, optional, readonly));
             } else if (name != null) closed = false;
@@ -288,8 +333,50 @@ final class TypeParser {
                 throw in.error("Expected a type member separator");
             }
         }
+        if (mapping != null && members == 1) return mapping;
         return closed || describe && (!fields.isEmpty() || !calls.isEmpty() || !constructors.isEmpty())
                 ? new Shape(at, fields, calls, constructors) : new Opaque(at);
+    }
+
+    private record Index(String parameter, TypeRef keys, String source, boolean mapped) {}
+
+    /// A single index signature or finite mapping has no extra fields to intersect.
+    /// Remapping, conditional keys and dependent values remain opaque.
+    private Index index() {
+        if (!in.next().name()) return null;
+        int mark = in.pos();
+        in.take();
+        String parameter = in.take().text();
+        boolean mapped = in.eat("in");
+        if (mapped && in.eat("keyof")) {
+            if (in.peek().name() && in.next().is("]")) {
+                String owner = in.take().text();
+                in.take();
+                return new Index(parameter, null, owner, true);
+            }
+        } else if (mapped || in.eat(":")) {
+            try {
+                TypeRef keys = type();
+                if (in.eat("]")) return new Index(parameter, keys, null, mapped);
+            } catch (NekoCompileException ignored) {
+                // A computed member may have a different expression grammar.
+            }
+        }
+        in.reset(mark);
+        return null;
+    }
+
+    private boolean identityAccess(Index index, int valueStart) {
+        int end = in.pos();
+        in.reset(valueStart);
+        boolean matches = in.eat(index.source) && in.eat("[") && in.eat(index.parameter) && in.eat("]") && in.pos() == end;
+        in.reset(end);
+        return matches;
+    }
+
+    private boolean independent(TypeRef value, String parameter) {
+        return value instanceof Literal || value instanceof Named n && n.arguments().isEmpty()
+                && !n.name().equals(parameter) && !n.name().startsWith(parameter + ".");
     }
 
     private void enter() {
@@ -316,6 +403,8 @@ final class TypeParser {
                 else if (in.is("[")) balanced("[", "]", references);
                 else if (in.eat("`")) {
                     while (in.templateSegment()) { type(); in.require("}"); }
+                } else if (in.is("@")) {
+                    throw in.error("Decorators are not supported in type declarations");
                 } else if (in.done() || in.is("}") || in.is("]") || in.is(")")) {
                     throw in.error("Expected '" + close + "'");
                 } else {

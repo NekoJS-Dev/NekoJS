@@ -212,7 +212,9 @@ class BuiltinModuleReuseTest {
              var cjs = owner(NekoTrustContext.local(), cjsOnly)) {
             var checked = prepare(classic, file);
             var unchecked = prepare(esm, file);
-            assertEquals(1, checked.compilerFindings().size());
+            assertEquals(2, checked.compilerFindings().size(), checked.compilerFindings()::toString);
+            assertTrue(checked.compilerFindings().stream().anyMatch(f -> f.message().contains("Unknown JSX property 'count'")));
+            assertTrue(checked.compilerFindings().stream().anyMatch(f -> f.message().contains("number")));
             assertTrue(unchecked.compilerFindings().isEmpty());
             assertTrue(checked.code().contains("__nekoJsxFactory"));
             assertTrue(unchecked.code().contains("nekojs/jsx-runtime"));

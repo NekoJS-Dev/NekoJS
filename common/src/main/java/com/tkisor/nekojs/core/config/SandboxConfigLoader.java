@@ -231,7 +231,7 @@ public final class SandboxConfigLoader {
         changed |= removeConfigEntry(config, "useNativeEsmLoader");
 
         changed |= setupConfigEntry(config, "enableEsmAuthoring", true,
-                " Enables ESM authoring support for .js/.mjs/.ts/.jsx/.tsx scripts. When enabled, NekoJS parses each module and transforms ESM syntax into the unified script runtime. Disable only if you need pure CommonJS require compatibility.");
+                " Enables ESM authoring support for .js/.mjs/.ts/.mts/.jsx/.tsx scripts. When enabled, NekoJS parses each module and transforms ESM syntax into the unified script runtime. Disable only if you need pure CommonJS require compatibility.");
 
         changed |= setupConfigEntry(config, "conciseScriptErrorLogs", true,
                 " Emits direct source-focused script errors by default. Set false to log full verbose diagnostics and stack traces for analysis.");

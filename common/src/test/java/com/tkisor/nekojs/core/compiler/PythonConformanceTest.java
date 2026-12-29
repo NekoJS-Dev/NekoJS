@@ -33,7 +33,9 @@ class PythonConformanceTest {
     void invalidBindingsAndIncompleteSuitesFailDuringCompilation() {
         for (String source : new String[]{
                 "try: pass", "try: pass\nelse: pass", "def run(class): pass",
-                "x := 0", "[x := x for x in xs]", "{*xs for xs in rows}",
+                "def bad():\n    print(x)\n    global x",
+                "def outer(x):\n    def bad():\n        print(x)\n        nonlocal x",
+                "x := 0", "[x := x for x in xs]", "{**d, *x for x in rows}",
                 "match value:\n    case _: pass\n    case 1: pass",
                 "match value:\n    case +1: pass", "match value:\n    case {1:a, True:b}: pass",
                 "def g(): return [yield x for x in xs]", "name$1 = 2",

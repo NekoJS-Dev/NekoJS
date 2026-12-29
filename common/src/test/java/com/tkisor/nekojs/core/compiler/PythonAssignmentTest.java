@@ -81,8 +81,8 @@ class PythonAssignmentTest {
     }
 
     @Test
-    void invalidTargetsAndSliceWritesFailAtTheAssignmentLine() {
-        for (String assignment : new String[] {"xs[1:] = [4]", "xs[::2] += data", "a, xs[:] = data", "call() = 1", "a, b += data"}) {
+    void invalidTargetsFailAtTheAssignmentLine() {
+        for (String assignment : new String[] {"call() = 1", "a, b += data", "a, 1 = data"}) {
             var error = assertThrows(IllegalArgumentException.class, () -> compile("xs = [1,2,3]\n" + assignment));
             assertTrue(error.getMessage().contains("assignment"), error.getMessage());
             assertTrue(error.getMessage().contains("line 2"), error.getMessage());

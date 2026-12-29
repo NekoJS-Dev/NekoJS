@@ -3,6 +3,7 @@ package com.tkisor.nekojs.core.pack;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.ScriptLocator;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.ScriptContainer;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -57,6 +58,25 @@ class ScriptLocatorPackTest {
         assertEquals(ScriptPackScope.GLOBAL, container.packScope);
         assertEquals("nekojs:server/packs/demo/main.js", container.id.toString());
         assertEquals(scripts.resolve("main.js"), container.path);
+    }
+
+    @Test
+    void typedEntriesSkipDeclarationsAndDependencyDirectoriesOnly() throws Exception {
+        Path scripts = packScripts(packsRoot, "typed");
+        for (String file : List.of("entry.cts", "entry.mts", "types.d.ts", "types.d.mts",
+                "types.d.cts", "UPPER.D.MTS", "node_modules_helper.mts", "lib/node_modules/pkg/index.cts")) {
+            Path target = scripts.resolve(file);
+            Files.createDirectories(target.getParent());
+            Files.writeString(target, "const value = 42");
+        }
+        var registry = new ScriptPackRegistry();
+        registry.refreshGlobalPacks(packsRoot);
+        var policy = new ScriptFilePolicy(ScriptCompilersPoint.createBundledRegistry());
+        var files = ScriptLocator.discover(ScriptType.SERVER, properties, policy, registry).stream()
+                .filter(container -> "typed".equals(container.packId))
+                .map(container -> container.path.getFileName().toString())
+                .sorted().toList();
+        assertEquals(List.of("entry.cts", "entry.mts", "node_modules_helper.mts"), files);
     }
 
     @Test

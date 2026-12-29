@@ -144,7 +144,7 @@ def add(a: int, b: int) -> int:
     return a + b
 ```
 
-Use `import { add } from "example:math"` in JavaScript and TypeScript, or `from nekojs.modules.example.math import add` in Python. Probe reads the parameter and return annotations to generate `.d.ts` and `.pyi` files. Aliases share the canonical exports. Two modules with the same extension can select different frontend plugins.
+Use `import { add } from "example:math"` in JavaScript and TypeScript, or `from nekojs.modules.example.math import add` in Python. Probe reads the parameter and return annotations to generate `.d.ts` and `.pyi` files. Aliases share the canonical exports. Two modules with the same extension can select different frontend plugins. A plugin can also register a module or alias such as `python:units/length` to enable `from units.length import scale`. Explicit relative imports still resolve to local files. Probe publishes its types under `nekojs.modules.python.units.length`.
 
 The default format is ES modules. The engine orders them by static imports. For CommonJS use `.format(ScriptModule.Format.COMMON_JS)` and declare initialization dependencies with `.requires("example:math")`. Registered modules install synchronously when a context opens. Dependency cycles and top-level `await` are unsupported.
 

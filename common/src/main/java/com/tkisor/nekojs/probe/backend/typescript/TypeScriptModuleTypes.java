@@ -84,7 +84,7 @@ final class TypeScriptModuleTypes {
             };
             case ModuleType.Named named -> named(named);
             case ModuleType.Array array -> "Array<" + render(array.element()) + ">";
-            case ModuleType.Tuple tuple -> "[" + join(tuple.items(), ", ") + "]";
+            case ModuleType.Tuple tuple -> tuple(tuple);
             case ModuleType.Union union -> union.members().isEmpty() ? "never" : "(" + join(union.members(), " | ") + ")";
             case ModuleType.Intersection group -> group.members().isEmpty() ? "unknown" : "(" + join(group.members(), " & ") + ")";
             case ModuleType.Literal literal -> literal(literal.value());
@@ -95,6 +95,15 @@ final class TypeScriptModuleTypes {
             case ModuleType.Constructor constructor -> constructor(constructor);
             default -> "unknown";
         };
+    }
+
+    private String tuple(ModuleType.Tuple tuple) {
+        var result = new StringJoiner(", ", "[", "]");
+        for (int i = 0; i < tuple.items().size(); i++) {
+            result.add(render(tuple.items().get(i)) + (i < tuple.required() ? "" : "?"));
+        }
+        if (tuple.rest() != null) result.add("..." + render(tuple.rest()));
+        return result.toString();
     }
 
     private String named(ModuleType.Named named) {

@@ -14,6 +14,7 @@ import com.tkisor.nekojs.platform.IModInfo;
 import com.tkisor.nekojs.platform.IPlatform;
 import com.tkisor.nekojs.platform.Platform;
 import com.tkisor.nekojs.probe.types.TypeAliasRegistry;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Field;
@@ -26,10 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /// Recipe declarations must use the host platform's package names and import each type once.
 class RecipeEventDeclarationGeneratorTest {
 
-    /**
-     * Stub platform: behaves like {@code TestPlatformInit.TestIPlatform}, but
-     * {@code recipeFieldKindPackage} switches on legacy12.
-     */
+    /// Switches schema package names without changing the platform of subsequent tests.
     private static final class StubPlatform implements IPlatform {
         private final boolean legacy12;
         StubPlatform(boolean legacy12) { this.legacy12 = legacy12; }
@@ -54,14 +52,19 @@ class RecipeEventDeclarationGeneratorTest {
         }
     }
 
-    private static void setPlatform(boolean legacy12) {
-        try {
-            Field f = Platform.class.getDeclaredField("INSTANCE");
-            f.setAccessible(true);
-            f.set(null, new StubPlatform(legacy12));
-        } catch (Exception e) {
-            throw new RuntimeException("Failed to set test platform", e);
-        }
+    private Field platformField;
+    private IPlatform previousPlatform;
+
+    private void setPlatform(boolean legacy12) throws ReflectiveOperationException {
+        platformField = Platform.class.getDeclaredField("INSTANCE");
+        platformField.setAccessible(true);
+        previousPlatform = (IPlatform) platformField.get(null);
+        platformField.set(null, new StubPlatform(legacy12));
+    }
+
+    @AfterEach
+    void restorePlatform() throws IllegalAccessException {
+        platformField.set(null, previousPlatform);
     }
 
     /// Combines platform-mapped schema fields with a handler that specifies its own package.
@@ -81,7 +84,7 @@ class RecipeEventDeclarationGeneratorTest {
     }
 
     @Test
-    void legacy12PlatformMapsSchemaKindsToItemPackages() {
+    void legacy12PlatformMapsSchemaKindsToItemPackages() throws ReflectiveOperationException {
         setPlatform(true);
         String out = new RecipeEventDeclarationGenerator(new TypeAliasRegistry())
                 .generate(List.of(mixedNamespace("testmod", "net.minecraft.item.ItemStack")), ScriptType.SERVER);
@@ -95,7 +98,7 @@ class RecipeEventDeclarationGeneratorTest {
     }
 
     @Test
-    void defaultPlatformUsesNeoForgePackagePaths() {
+    void defaultPlatformUsesNeoForgePackagePaths() throws ReflectiveOperationException {
         setPlatform(false);
         String out = new RecipeEventDeclarationGenerator(new TypeAliasRegistry())
                 .generate(List.of(mixedNamespace("testmod", "net.minecraft.world.item.ItemStack")), ScriptType.SERVER);

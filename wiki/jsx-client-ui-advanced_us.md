@@ -7,7 +7,7 @@
 
 This guide builds on [JSX client UI](jsx-client-ui_us). It covers switches, sliders, selection lists, tabs, form validation, modal dialogs, and multi-window workspaces. The final section explains how Java plugin authors can embed JSX in an existing screen.
 
-> Save these client scripts under `nekojs/client_scripts/` on NeoForge 26.1.2, 26.2.0, 26.3.0 or 26.4.0. Follow the introductory guide to set `jsxAutomaticRuntime = true` and restart the game. Enable only one example that opens a screen at a time. Save your changes and run `/nekojs reload client`.
+> Save these examples under `nekojs/client_scripts/` on any supported NeoForge or Fabric client. Restart the game if you switch to `jsxAutomaticRuntime = true` as shown in the introductory guide. Enable only one example that opens a screen at a time. Save your changes and run `/nekojs reload client`.
 
 <a id="wiki-section-2"></a>
 ## 1. Controlled components (Toggle, Slider and Select)

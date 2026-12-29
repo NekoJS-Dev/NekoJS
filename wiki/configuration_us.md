@@ -98,7 +98,7 @@ frontend = "exampleaddon:jsx"
 frontend = "nekojs:tsx"
 ```
 
-The defaults are `nekojs:javascript` for `.js`, `.mjs` and `.cjs`, `nekojs:typescript` for `.ts`, `nekojs:jsx` for `.jsx`, `nekojs:tsx` for `.tsx` and `nekojs:python` for `.py`. Installing a plugin leaves these selections in place. Other extensions without a configured ID use the last matching registration. A missing or incompatible ID stops script initialization with `NEKO-1030` and a list of available frontends. Correct the setting and restart.
+The defaults are `nekojs:javascript` for `.js`, `.mjs` and `.cjs`, `nekojs:typescript` for `.ts`, `.mts` and `.cts`, `nekojs:jsx` for `.jsx`, `nekojs:tsx` for `.tsx` and `nekojs:python` for `.py`. Each extension has its own setting. Use `.mts` for an ES module and `.cts` for CommonJS. Installing a plugin leaves these selections in place. Other extensions without a configured ID use the last matching registration. A missing or incompatible ID stops script initialization with `NEKO-1030` and a list of available frontends. Correct the setting and restart.
 
 These settings cover user scripts and MixinJS workspace declarations in development. Plugins can select a frontend for each script module at registration. The bundled Node modules and error dashboard keep their own selections when you change a user script compiler. Offline tools load only bundled plugins by default.
 

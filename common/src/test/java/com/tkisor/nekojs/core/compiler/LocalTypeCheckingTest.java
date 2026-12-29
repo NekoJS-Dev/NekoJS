@@ -79,8 +79,8 @@ class LocalTypeCheckingTest {
                 overloaded(true)
                 """;
         var findings = check(source, false);
-        assertEquals(1, findings.size(), findings.toString());
-        assertEquals(source.indexOf("\"bad\""), findings.getFirst().position().offset());
+        assertEquals(List.of(source.indexOf("\"bad\""), source.indexOf("null"), source.indexOf("overloaded(true)")),
+                findings.stream().map(f -> f.position().offset()).toList());
     }
 
     @Test void checksDirectAssignmentsReturnsArrayElementsAndLocalGenericFields() {
@@ -210,16 +210,19 @@ class LocalTypeCheckingTest {
         assertEquals(20, findings.getLast().position().line());
     }
 
-    @Test void untaggedAndAmbiguousUnionsNeverProduceAPermissiveSchema() {
+    @Test void everyAlternativeOfAnUntaggedUnionMustBeRepresentable() {
         for (String shape : List.of("{a:string} | {b:number}",
                 "{tag?:'a'} | {tag:'b'}", "{tag:'a'|'b'} | {tag:'b'|'c'}",
                 "{tag:-0} | {tag:0}", "{tag:string} | {tag:'other'}")) {
             String declaration = "import { Schema } from 'nekojs:types'\ntype Data = " + shape + "\n";
-            assertDoesNotThrow(() -> compile(declaration, false, true), shape);
-            var failure = assertThrows(NekoCompileException.class,
-                    () -> compile(declaration + "Schema.of<Data>()", false, false), shape);
+            var result = compile(declaration + "Schema.of<Data>()", false, false);
+            assertTrue(result.code().contains("\"kind\":\"union\""), shape);
+        }
+        for (String unsupported : List.of("string | unknown", "{a:string} | Date", "Record<symbol, number>",
+                "Pick<{x:number}, 'missing'>", "`ore:${string}`", "[number, ...unknown[]]")) {
+            String code = "import {Schema} from 'nekojs:types'\nSchema.of<" + unsupported + ">()";
+            var failure = assertThrows(NekoCompileException.class, () -> compile(code, false, false), unsupported);
             assertTrue(failure.getMessage().contains("NEKO-1035"), failure.getMessage());
-            assertEquals(2, failure.line());
         }
     }
 
@@ -280,8 +283,9 @@ class LocalTypeCheckingTest {
             assertEquals(3, findings.size(), findings.toString());
             assertTrue(findings.stream().allMatch(f -> f.message().contains("number")), findings.toString());
         }
+        assertTrue(check("declare const enum Tags { A = 'label' } const node = <Tags.A/>", true).isEmpty());
         var failure = assertThrows(NekoCompileException.class, () -> check(
-                "declare const enum Tags { A = 'label' } const node = <Tags.A/>", true));
+                "declare const enum Tags { A = 7 } const node = <Tags.A/>", true));
         assertTrue(failure.getMessage().contains("no runtime value"), failure.getMessage());
     }
 

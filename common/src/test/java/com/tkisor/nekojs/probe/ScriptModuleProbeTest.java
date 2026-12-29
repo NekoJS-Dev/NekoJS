@@ -45,6 +45,8 @@ class ScriptModuleProbeTest {
         assertFalse(ts.contains("error-dashboard"), ts);
         assertFalse(ts.contains("export declare "), ts);
         assertTrue(ts.contains("declare module 'nekojs/jsx-runtime' {"), ts);
+        assertTrue(ts.contains("declare module 'nekojs/jsx-dev-runtime' {"), ts);
+        assertTrue(ts.contains("export const jsxDEV:"), ts);
         assertTrue(ts.contains("export namespace JSX {"), ts);
         assertTrue(ts.contains("interface IntrinsicElements"), ts);
         assertTrue(ts.contains("type NekoUiUpdater<T> = (current: T) => T"), ts);

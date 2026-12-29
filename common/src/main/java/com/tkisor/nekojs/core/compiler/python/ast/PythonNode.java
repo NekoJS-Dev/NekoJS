@@ -10,19 +10,25 @@ public sealed interface PythonNode {
     record Module(List<PythonNode> body) implements PythonNode {}
 
     // ---- statements ----
-    record FunctionDef(String name, List<Param> params, List<PythonNode> body, List<String> decorators,
-                       boolean isGenerator, PythonNode returns)
-            implements PythonNode {}                                   // isGenerator → emit function*
-    record ClassDef(String name, PythonNode base, List<PythonNode> body, List<String> decorators)
-            implements PythonNode {}                                   // base == null → no extends
+    record FunctionDef(String name, List<String> typeParameters, List<Param> params, List<PythonNode> body, List<PythonNode> decorators,
+                       boolean isGenerator, boolean async, PythonNode returns)
+            implements PythonNode {
+        public boolean decorated(String decorator) {
+            return decorators.stream().anyMatch(d -> d instanceof Name n && n.id().equals(decorator));
+        }
+    }
+    record ClassDef(String name, List<String> typeParameters, List<PythonNode> bases, List<PythonNode> body, List<PythonNode> decorators)
+            implements PythonNode {}
     record If(PythonNode cond, List<PythonNode> thenBody, List<PythonNode> elseBody) implements PythonNode {}
-    record For(PythonNode target, PythonNode iter, List<PythonNode> body, List<PythonNode> elseBody)
+    record For(PythonNode target, PythonNode iter, List<PythonNode> body, List<PythonNode> elseBody, boolean async)
             implements PythonNode {}                                   // elseBody empty → no else (runs if no break)
     record While(PythonNode cond, List<PythonNode> body, List<PythonNode> elseBody)
             implements PythonNode {}                                   // elseBody empty → no else (runs if no break)
     record Return(PythonNode value) implements PythonNode {}          // value == null → bare return
     record Break() implements PythonNode {}
     record Continue() implements PythonNode {}
+    record TypeAlias(String name, List<String> typeParameters, PythonNode value) implements PythonNode {}
+    record ScopeDirective(boolean global, List<String> names) implements PythonNode {}
     record Pass() implements PythonNode {}
     record Assign(List<PythonNode> targets, PythonNode value, PythonNode annotation) implements PythonNode {}
     record AugAssign(PythonNode target, String op, PythonNode value) implements PythonNode {}
@@ -35,11 +41,11 @@ public sealed interface PythonNode {
     record ImportFrom(String module, List<Spec> specs, boolean star) implements PythonNode {}   // from m import ...
 
     // ---- expressions ----
-    record IntLit(long value) implements PythonNode {}
+    record IntLit(java.math.BigInteger value) implements PythonNode {}
     record FloatLit(double value) implements PythonNode {}
     record StrLit(String value) implements PythonNode {}
     record FString(List<PythonNode> parts) implements PythonNode {}   // part: StrLit (literal) | expression | Formatted
-    record Formatted(PythonNode expr, String spec, String conv) implements PythonNode {}  // f-string {expr[:spec][!conv]}
+    record Formatted(PythonNode expr, PythonNode spec, String conv) implements PythonNode {}  // f-string {expr[:spec][!conv]}
     record BoolLit(boolean value) implements PythonNode {}
     record NoneLit() implements PythonNode {}
     record Name(String id) implements PythonNode {}
@@ -73,11 +79,18 @@ public sealed interface PythonNode {
     record Try(List<PythonNode> body, List<ExceptClause> excepts, List<PythonNode> elseBody,
                List<PythonNode> finallyBody)
             implements PythonNode {}                                    // else/finally empty → absent
-    record With(List<WithItem> items, List<PythonNode> body) implements PythonNode {}   // 1+ context-manager items
+    record With(List<WithItem> items, List<PythonNode> body, boolean async) implements PythonNode {}   // 1+ context-manager items
     record Match(PythonNode subject, List<MatchCase> cases) implements PythonNode {}
 
     /// Function or lambda parameter: `starArg` denotes `*name` and `kwDict` denotes `**name`.
-    record Param(String name, PythonNode defaultValue, boolean starArg, boolean kwDict, PythonNode annotation) {}
+    enum ParameterKind { POSITIONAL, ORDINARY, VARARGS, KEYWORD, KEYWORDS }
+    record Param(String name, PythonNode defaultValue, ParameterKind kind, PythonNode annotation) {
+        public boolean starArg() { return kind == ParameterKind.VARARGS; }
+        public boolean kwDict() { return kind == ParameterKind.KEYWORDS; }
+        public boolean keywordOnly() { return kind == ParameterKind.KEYWORD; }
+        public boolean positionalOnly() { return kind == ParameterKind.POSITIONAL; }
+        public Param positional() { return new Param(name, defaultValue, ParameterKind.POSITIONAL, annotation); }
+    }
 
     /// The module or imported name, with a `null` alias when `as` is omitted.
     record Spec(String name, String alias) {}
@@ -97,9 +110,10 @@ public sealed interface PythonNode {
     record MatchCase(Pattern pattern, PythonNode guard, List<PythonNode> body) {}
 
     /// Pattern tested by a `case` clause.
-    sealed interface Pattern permits LiteralPat, CapturePat, OrPat, SequencePat, MappingPat, ClassPat {}
+    sealed interface Pattern permits LiteralPat, CapturePat, AsPat, OrPat, SequencePat, MappingPat, ClassPat {}
     record LiteralPat(PythonNode value) implements Pattern {}                                   // 1 / 'x' / True / None / -1
     record CapturePat(String name) implements Pattern {}                                        // bare name; "_" → wildcard (no bind)
+    record AsPat(Pattern inner, String name) implements Pattern {}
     record OrPat(List<Pattern> alts) implements Pattern {}                                      // a | b | c
     record SequencePat(List<Pattern> elements, String starName, int starIndex) implements Pattern {}  // [a, *r, b]; starName null → no star
     record MappingPat(List<PythonNode> keys, List<Pattern> values, String restName) implements Pattern {}

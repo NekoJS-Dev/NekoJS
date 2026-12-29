@@ -110,21 +110,20 @@ class LegacyCjsBridgeCharacterizationTest {
     }
 
     @Test
-    void nodeBuiltinsInstallWithoutPipeline() {
-        try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
-            NekoJSPaths paths = NekoJSPaths.get();
-            SandboxConfig config = SandboxConfig.defaultConfig();
-            ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
-            NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                    new NekoModulePipeline(compilers, config),
-                    new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
-                    NekoTrustContext.local());
-            NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
-                    new DefaultErrorTracker(paths, config), config, cache);
-
-            var path = context.eval("js",
-                    "globalThis.__nekoNodeResolve('node:path').posix.join('/a', 'b')");
-            assertEquals("/a/b", path.asString(), "node 内建直装路径必须可用");
+    void nodeBuiltinsInstallWithTheStandaloneCatalog() {
+        var paths = NekoJSPaths.get();
+        var config = SandboxConfig.defaultConfig();
+        var compilers = ScriptCompilersPoint.createBundledRegistry();
+        try (var cache = new NekoModulePipelineCache(new NekoModulePipeline(compilers, config),
+                     new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
+                     NekoTrustContext.local());
+             var context = Context.newBuilder("js").allowAllAccess(true)
+                     .allowIO(IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
+                             new SandboxPolicy(config, paths), paths, cache)).build()).build();
+             var runtime = NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
+                     new DefaultErrorTracker(paths, config), config, cache)) {
+            var path = context.eval("js", "globalThis.__nekoNodeResolve('node:path').posix.join('/a', 'b')");
+            assertEquals("/a/b", path.asString(), "Standalone modules should use the registered Node implementation");
         }
     }
 

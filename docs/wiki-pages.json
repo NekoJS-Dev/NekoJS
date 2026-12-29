@@ -75,8 +75,8 @@
       "us": "Configuration",
       "translationStatus": "draft",
       "humanReview": "pending",
-      "sourceDigest": "0daf1c369cbafd8ecb29c981b48bc04bdb1a98433eda0e7f74ca6a23b059276f",
-      "translationDigest": "dda983c3032f4f71308b5addc650a6782097d10f199bd6887e1f2395c4078cde"
+      "sourceDigest": "880fcd298a985344caec339c853d385ac6ff1e59b8ad825bb69faf2e368eb15e",
+      "translationDigest": "099c66f0c93651dfbcaa69d99d12cb8675a0ea3f1152a52471d64906d4ee2dc9"
     },
     {
       "id": "faq",
@@ -85,8 +85,8 @@
       "us": "FAQ",
       "legacy": "常见问题.md",
       "legacyDigest": "4227fde9d00259fa332da0d80d6c931a5c4066468b57a4cc4221c17ed5d3893a",
-      "sourceDigest": "8ddb08b3a6f7a6321fe448acf505792f8854a3f56b7a58d23d74d29ba10064e7",
-      "translationDigest": "1532a159f369456d75d8b4ffe48174a7c70c4ece33715bc5e3c4fb66fe364597",
+      "sourceDigest": "80d883081d9f4826a538b838e55c4f81bf81d5c5ecfbb2ff9ef864711561f9c2",
+      "translationDigest": "6ac85ff62cc7a12f1c03c95c7e5f2508ff9cf95bbd5d0078e47d6924f38482f0",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -153,8 +153,8 @@
       "us": "Python scripts",
       "legacy": "Python-脚本.md",
       "legacyDigest": "0486bddda0dfbeed2bb7efd4d21e5f0d70529ac9e615c1b0738531e2277f24e9",
-      "sourceDigest": "ed830d677892d23f167f350108711c7537cad9869429bda129305e724cee5576",
-      "translationDigest": "c7573de6e600b1e23781b3512c46923b82888ed26bb93e35aa8528397ef87732",
+      "sourceDigest": "b78bc6018203cc11d1213e79d1b87cd21d5bb4453898f2af460f39dcbebcf9cd",
+      "translationDigest": "18f9bc923e60014cc11453ba2bab8f343398184fddd5ba88d9e944bc95e8a87f",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -165,8 +165,8 @@
       "us": "Python feature support",
       "legacy": "Python-特性清单.md",
       "legacyDigest": "ece6afbbcde8d625fae6c6ab0af8f0a2c7162754d9eb58b6b1014029f0fecc50",
-      "sourceDigest": "37a96bf41f64a038ca9779a228f97904cce6c352b986fb88918626987198d575",
-      "translationDigest": "d7a8c2a976d7e44db58693a8c90c943bb1a7b58a620f1dbf7e5ffc7d9012eef1",
+      "sourceDigest": "31a0002d5641f93fb74b23e5eac726f34c855a336590968e0ac98550f3e402de",
+      "translationDigest": "27e6cc1dd9a8e5850022bca02aca42b463a8b9b186831f879fc8de3569c62c49",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -212,8 +212,8 @@
       "legacy": "en_us/Error-Reference.md",
       "sourceLocale": "us",
       "legacyDigest": "d655593a3910daa974f0cc8410ad608cb0fb8c8850922ee4fc61314b1ee57e3c",
-      "sourceDigest": "f3ea96b9fdb6b2c9745f596c869e8912b0b8291c426685451c381c51bdf1003c",
-      "translationDigest": "732bc60067aee9f2be6ae687fd72b188740348b100d1bc932ea5f2e3dee567a2",
+      "sourceDigest": "ca82c27e0e68dedf10cbaabf62c6560afd28cd8e75b66715f2c697b9c7d59b46",
+      "translationDigest": "7efcc82ade7b4fa12def7a93fe0fde3982aa66953d56778b01caaf7aae5e75ed",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -259,8 +259,8 @@
       "us": "Module system",
       "legacy": "模块系统.md",
       "legacyDigest": "73cefc50be0c9117fa9d11cbf225810eac2ea3bae2fe9bcdc8762b257647ced0",
-      "sourceDigest": "572cefd9a8cf53583c42647646561347e8b53311ce484225eb6ee381599493a3",
-      "translationDigest": "1f8081c73c8310f5cf3407477c9fdd166f397e35fd423cef197ecf6642654c81",
+      "sourceDigest": "241d76127dca2fd3091252836f72463fd192bf49298c0be590da741397a8d523",
+      "translationDigest": "856438e812ed90227fe4abd634f3c8aa6943734bfd0cceb3d83279cd937323cc",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -271,8 +271,8 @@
       "us": "TypeScript and JSX",
       "legacy": "TypeScript-与-JSX.md",
       "legacyDigest": "aa041878196d981ec2fe66dc6fceb92074042db75395b5435ea60718c9588903",
-      "sourceDigest": "e009650a633e1dae266f43e5c5d3899a6eb0fe790fd9842787b15a814fd69f63",
-      "translationDigest": "1db2539a8d3c8e0493d4afd3ecfa22a7b6713ab1d062f2439bef3e735ec4450b",
+      "sourceDigest": "be4f95185885f7c6041421b83babd2b4ed25a710ed0c98ade591736c5cc426ee",
+      "translationDigest": "232370e0d59deaecd64501755c4096ab4c64b54267c68b38003bf02072a18a0d",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -283,8 +283,8 @@
       "us": "JSX client UI",
       "legacy": "JSX-客户端UI.md",
       "legacyDigest": "00a93c7a13042dd12d92c4e0ac97365e43ee9e3ee7f854e7de57f80ec42a41d1",
-      "sourceDigest": "4fd00e4a9936ab16e319f4bcea67c2b8c705584a391f56f0764e055ad6659149",
-      "translationDigest": "819c6ffea1a49d4c88ca12e6b565a1bd6ad34a0c7e0a892a19b36cbe99fd3409",
+      "sourceDigest": "b8de9edeec2bc00596079c5ad0e154c770979aa69216847a57b72b96ad1513ae",
+      "translationDigest": "dcfb826a7e531a713c28104d294df4ed0271feff47b16bf6c13de508649959bf",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -315,8 +315,8 @@
       "us": "Node.js compatibility",
       "legacy": "Node-js-兼容.md",
       "legacyDigest": "3600cb30306ef3eba41286f0565a7f2cb43deafcbb122d082137967fa02f6574",
-      "sourceDigest": "58a0d160b49e58b0f9c867671269d5bea5f427f992710316ab5f684eba9d3689",
-      "translationDigest": "15127d94868e5e7ced1566d0b00e30b877e9c64eaf09b551490da4d201c23664",
+      "sourceDigest": "a59c4c4051a1fc61e56fd1490be7241ffc659538a0435c6f6c2f0eaeec6f79b5",
+      "translationDigest": "b1a5bb28e0cab853445d8d700de473a91090800b2e4445b55a57478a9d2e0288",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -327,8 +327,8 @@
       "us": "Plugin development",
       "legacy": "插件开发.md",
       "legacyDigest": "3b1e293cebb15b3e967150bc4897f4c866cf663a09cdcaef77b8bd20e0795fd7",
-      "sourceDigest": "436c9c53dd5a6359d579ba63c20ab80dae4f177b230d179129adfc8408003597",
-      "translationDigest": "14979578af51863ac1145a3f50dc0575b204e70633277b48ef6a6ba4020e712e",
+      "sourceDigest": "e83f4b64433177b3551dfaf236bf5ffe82166dcb4dd587afb4590bf30cc60ba0",
+      "translationDigest": "90326e23e02a39e2fe5b181f3befab5ab928964929fc5d5ffcf2e7f10e0084fd",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -411,8 +411,8 @@
       "us": "JSX advanced controls and workspace",
       "translationStatus": "draft",
       "humanReview": "pending",
-      "sourceDigest": "a505fa4e841b66f1a44a2f34f2a1f468ac8417bbf22eca7d73dc13efb9c94d44",
-      "translationDigest": "41e4ff4bb8ffa93cba55ac9e934d00e2d6485f8c50e22d28bfe9db1b0aa9679f"
+      "sourceDigest": "1d2bb3c1da871d3daaa80c2f1419540b5746e4b54ab03b1879416bf5f36c3a5c",
+      "translationDigest": "dcaa90749974acf065a1cdfcddcbee29c8845f8a40d088dc8c64a84f8a88c635"
     },
     {
       "id": "ai-support-protocol",

@@ -453,22 +453,21 @@ class TypeScriptFrontendTest {
     }
 
     @Test
-    void classDecoratorThrowsUnsupported() {
-        String src = "@Component\nclass Foo {}";
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> EcmaDialect.TYPESCRIPT.compile(Path.of("test.ts"), src, CompileOptions.DEFAULT).code());
-        assertTrue(ex.getMessage().toLowerCase().contains("decorator"),
-            "错误信息须提及 decorator: " + ex.getMessage());
-    }
-
-    @Test
-    void methodDecoratorThrowsUnsupported() {
-        // A decorator on a class member must fail with the same error
-        String src = "class Foo {\n  @Log\n  greet() {}\n}";
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-            () -> EcmaDialect.TYPESCRIPT.compile(Path.of("test.ts"), src, CompileOptions.DEFAULT).code());
-        assertTrue(ex.getMessage().toLowerCase().contains("decorator"),
-            "错误信息须提及 decorator: " + ex.getMessage());
+    void classAndMethodDecoratorsCanReplaceTheirTargets() {
+        String source = """
+                function enhance(C: any, context: ClassDecoratorContext) {
+                    return class extends C { get bonus() { return 4 } };
+                }
+                function twice(fn: Function) { return function() { return 2 * fn.call(this) } }
+                @enhance class Item {
+                    @twice total(): number { return this.bonus + 1 }
+                }
+                new Item().total()
+                """;
+        String code = EcmaDialect.TYPESCRIPT.compile(Path.of("test.ts"), source, CompileOptions.DEFAULT).code();
+        try (var eval = CompilerExecutionAssertions.eval(code)) {
+            assertEquals(10, eval.value().asInt());
+        }
     }
 
     // ---- B7 regression tests: enum numeric literal validation ----

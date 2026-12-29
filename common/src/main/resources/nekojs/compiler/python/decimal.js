@@ -19,6 +19,14 @@ function __nekoDecimal(value, places) {
 
 function __nekoRound(value, digits = 0) {
   digits = __nekoPyIndex(digits)
+  if (typeof value === "bigint") {
+    if (digits >= 0) return value
+    if (-digits > String(__nekoAbs(value)).length) return 0
+    const base = 10n ** BigInt(-digits)
+    const abs = __nekoAbs(value), q = abs / base, twice = abs % base * 2n
+    const up = twice > base || twice === base && q % 2n === 1n
+    return __nekoCompact((value < 0n ? -base : base) * (up ? q + 1n : q))
+  }
   const number = __nekoNumber(value)
   if (!Number.isFinite(number) || number === 0 || digits > 323) return number
   if (digits < -308) return number < 0 ? -0 : 0

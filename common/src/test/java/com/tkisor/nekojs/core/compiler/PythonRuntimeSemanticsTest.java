@@ -389,20 +389,18 @@ class PythonRuntimeSemanticsTest {
                 result.append(alias)
                 try: 2 // False
                 except ZeroDivisionError: result.append('zero')
-                try: 1 << 90
-                except OverflowError: result.append('overflow')
-                """, "[[2,3],[1],[1,4],[4,5,6],[2,1099511627776,1099511627780,-1099511627777,false],[1,2,1,2,1,2],\"zero\",\"overflow\"]");
+                result.append(str(1 << 90))
+                """, "[[2,3],[1],[1,4],[4,5,6],[2,1099511627776,1099511627780,-1099511627777,false],[1,2,1,2,1,2],\"zero\",\"1237940039285380274899124224\"]");
     }
 
-    @Test void integerConversionConsumesTheEntireLiteralAndRespectsTheSafeRange() throws Exception {
+    @Test void integerConversionConsumesTheEntireLiteralAndPreservesWideValues() throws Exception {
         python("""
                 result = [int(), int(-1.9), int(True), int('  -0xFF ', 0), int('1_001', 2)]
                 for text in ['bad','9abc','1.5','1__2','']:
                     try: result.append(int(text))
                     except ValueError: result.append('bad')
-                try: int('9007199254740992')
-                except OverflowError: result.append('limit')
-                """, "[0,-1,1,-255,9,\"bad\",\"bad\",\"bad\",\"bad\",\"bad\",\"limit\"]");
+                result.append(str(int('9007199254740993')))
+                """, "[0,-1,1,-255,9,\"bad\",\"bad\",\"bad\",\"bad\",\"bad\",\"9007199254740993\"]");
     }
 
     @Test void starredTargetsUnpackInStatementsLoopsAndComprehensions() throws Exception {

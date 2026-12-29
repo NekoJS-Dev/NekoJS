@@ -30,6 +30,7 @@ function __nekoMethod(receiver, key, fallback, min, max) {
     if (args.length < min || args.length > max) throw new TypeError("invalid arguments to " + key + "()")
     return fallback(receiver, ...args)
   }
+  if (key === "format") Object.defineProperty(bound, Symbol.for("nekojs.python.callable.v1"), {value:true})
   Object.defineProperty(bound, __nekoMethodInfo, {value:[fallback, receiver]})
   return bound
 }

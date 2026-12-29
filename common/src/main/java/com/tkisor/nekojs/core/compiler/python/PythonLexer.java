@@ -14,9 +14,6 @@ import java.util.Set;
 /// Tokenizes the Python subset, including indentation, logical lines and string prefixes.
 /// Check both conventional tab stops and single-column indentation for ambiguous mixtures.
 final class PythonLexer {
-
-    private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
-
     private final SourceText source;
     private final String src;
     private int tokenStart;
@@ -195,18 +192,12 @@ final class PythonLexer {
             add(PythonToken.Type.FLOAT, text, line, startCol);
             return;
         }
-        long value = 0;
-        for (int i = 0; i < text.length(); i++) {
-            int digit = Character.digit(text.charAt(i), radix);
-            if (value > (MAX_SAFE_INTEGER - digit) / radix) {
-                throw errorAt(line, startCol, "literal exceeds the JavaScript safe integer range");
-            }
-            value = value * radix + digit;
-        }
-        if (radix == 10 && text.startsWith("0") && value != 0) {
+        if (text.length() > 16384) throw errorAt(line, startCol, "integer literal is too long");
+        var value = new java.math.BigInteger(text, radix);
+        if (radix == 10 && text.startsWith("0") && value.signum() != 0) {
             throw errorAt(line, startCol, "leading zeros in decimal integer literal");
         }
-        add(PythonToken.Type.INT, Long.toString(value), line, startCol);
+        add(PythonToken.Type.INT, value.toString(), line, startCol);
     }
 
     private void scanDigits(int radix, int startCol) {
@@ -322,7 +313,19 @@ final class PythonLexer {
             case 'b' -> sb.append('\b');
             case 'f' -> sb.append('\f');
             case 'v' -> sb.append('\u000B');
-            case 'N' -> throw errorAt(line, slashCol, "named Unicode escapes are not supported");
+            case 'N' -> {
+                if (pos >= n || peek() != '{') throw errorAt(line, slashCol, "expected a Unicode name in braces");
+                advance();
+                int name = pos;
+                while (pos < n && peek() != '}' && peek() != '\n' && peek() != '\r') advance();
+                if (pos >= n || peek() != '}') throw errorAt(line, slashCol, "unterminated Unicode name");
+                try {
+                    sb.appendCodePoint(Character.codePointOf(slice(name)));
+                } catch (IllegalArgumentException unknown) {
+                    throw errorAt(line, slashCol, "unknown Unicode name");
+                }
+                advance();
+            }
             case 'x', 'u', 'U' -> {
                 int count = e == 'x' ? 2 : e == 'u' ? 4 : 8;
                 long value = 0;

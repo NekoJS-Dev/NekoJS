@@ -40,6 +40,7 @@ final class EcmaModuleTypes {
     final Map<String, ModuleApi.TypeImport> imports = new LinkedHashMap<>();
     private final Map<Scope.TypeBinding, Source> sources = new IdentityHashMap<>();
     private final ArrayDeque<Declaration> pending = new ArrayDeque<>();
+    private final LocalTypes localTypes = new LocalTypes();
     private final Set<String> added = new HashSet<>();
     private final Map<String, ModuleApi.Definition> definitions = new LinkedHashMap<>();
     private int projectionDepth;
@@ -104,7 +105,9 @@ final class EcmaModuleTypes {
             case TypeRef.Literal value -> literal(value.value());
             case TypeRef.Named named -> named(named, ctx);
             case TypeRef.Array array -> new ModuleType.Array(project(array.element(), ctx));
-            case TypeRef.Tuple tuple -> new ModuleType.Tuple(project(tuple.items(), ctx));
+            case TypeRef.Template template -> project(localTypes.resolve(new LocalTypes.Use(ctx.scope(), template)).type(), ctx);
+            case TypeRef.Tuple tuple -> new ModuleType.Tuple(project(tuple.items(), ctx), tuple.required(),
+                    tuple.rest() == null ? null : project(tuple.rest(), ctx));
             case TypeRef.Union union -> new ModuleType.Union(project(union.choices(), ctx));
             case TypeRef.Intersection and -> new ModuleType.Intersection(project(and.parts(), ctx));
             case TypeRef.Enumeration e -> new ModuleType.Union(e.values().stream().map(EcmaModuleTypes::literal).toList());
@@ -124,7 +127,11 @@ final class EcmaModuleTypes {
     }
 
     private ModuleType named(TypeRef.Named ref, Context ctx) {
-        String name = ref.name();
+        String name = switch (ref.name()) {
+            case "#index" -> "Record";
+            case "#Partial", "#Required", "#Readonly" -> ref.name().substring(1);
+            default -> ref.name();
+        };
         var args = project(ref.arguments(), ctx);
         if (ctx.self() != null && name.equals("this")) return ctx.self();
         if (ctx.variables().contains(name) || added.contains(name)) return new ModuleType.Named(name, args);

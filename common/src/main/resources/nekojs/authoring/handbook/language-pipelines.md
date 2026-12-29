@@ -5,7 +5,7 @@ Each extension has an independent frontend in `<gamedir>/nekojs/config/engine.to
 | Built-in frontend ID | Extensions |
 |---|---|
 | `nekojs:javascript` | `.js`, `.mjs`, `.cjs` |
-| `nekojs:typescript` | `.ts` |
+| `nekojs:typescript` | `.ts`, `.mts`, `.cts` |
 | `nekojs:jsx` | `.jsx` |
 | `nekojs:tsx` | `.tsx` |
 | `nekojs:python` | `.py` |
@@ -34,13 +34,15 @@ frontend = "nekojs:tsx"
 
 ## Compiler behavior
 
+- Use `.mts` for ES modules and `.cts` for CommonJS. Each extension has an independent frontend setting. The loader excludes `.d.ts`, `.d.mts`, `.d.cts` and `.pyi` declaration files. For relative TypeScript imports, existing JavaScript files win. A missing `.js` can resolve to `.ts` or `.tsx`, a missing `.mjs` to `.mts`, and a missing `.cjs` to `.cts`.
 - Built-in TS and TSX issue `NEKO-1034` for definite local type mismatches. Warnings do not change values, output or load order. In `engine.toml`, set `mode = "off"` under `[typeChecking]` to disable these warnings. The default is `"warn"`. Dynamic values, imported types and many overloads have no local checks.
 - For JSON data, use `import { Schema } from "nekojs:types"` and `const schema = Schema.of<Config>()` in the TS or TSX file that defines the data type. `schema.safeParse(value)` returns a result with an `ok` flag. `schema.parse(value)` throws on invalid data. Export the schema as a value for other scripts to use. Explicit validation stays active when warnings are off. Type assertions have no runtime effect.
 - In Automatic JSX, attributes, spreads and `key` run in source order before children. A non-undefined explicit key takes precedence over spread keys. Use ES module exports with the automatic runtime.
-- Python lists and tuples both use arrays. Ordinary dictionaries use string keys. List and dictionary equality compares contents, while `is` compares identity. Use positional arguments with JS, Java and imported functions. Local Python functions and methods with known signatures accept named arguments.
+- Python list and dictionary equality compares contents, while `is` compares identity. Use positional arguments with JS, Java and imported functions. Local Python functions and methods with known signatures accept named arguments.
 
 ## Imports from registered modules
 
+- Registered names take precedence over `compilerOptions.paths` in the nearest `tsconfig.json` or `jsconfig.json`. Other bare names resolve under `nekojs/node_modules`. A package's `exports` map selects public paths and can provide distinct `import` and `require` targets. Without that map, the package can use `main` or an index file.
 - A public module has a canonical import name and can have aliases. Use `import { join } from "node:path"` in JavaScript or TypeScript, or `from nekojs.modules.node.path import join` in Python. These imports refer to the same module in the current context.
 - Probe reads the declared exports before type erasure. Run `/nekojs probe` for TypeScript and `/nekojs probe python` for Python. A module can be written in either language. For a plugin module named `example:math` the Python path is `nekojs.modules.example.math`. Check the generated stubs for escaped names.
 

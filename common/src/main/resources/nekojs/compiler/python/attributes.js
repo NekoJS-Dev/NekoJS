@@ -1,7 +1,12 @@
 function __nekoAttr(value, key, ...defaults) {
   if (value != null && key in Object(value)) {
-    if (defaults.length === 0) return value[key]
     try { return value[key] } catch (error) {
+      if (!__nekoExcIs(error, AttributeError)) throw error
+    }
+  }
+  const missing = __nekoSpecial(value, "__getattr__")
+  if (missing) {
+    try { return missing(key) } catch (error) {
       if (!__nekoExcIs(error, AttributeError)) throw error
     }
   }

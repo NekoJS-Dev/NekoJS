@@ -6,6 +6,19 @@ class __nekoIterator {
 }
 
 const __nekoIter = function(values) {
+  const iter = __nekoSpecial(values, "__iter__")
+  if (iter) {
+    const value = iter()
+    const next = __nekoSpecial(value, "__next__")
+    if (next) return new __nekoIterator(() => __nekoStep(next, StopIteration))
+    if (typeof value?.next !== "function") throw new TypeError("__iter__() must return an iterator")
+    return value
+  }
+  const get = __nekoSpecial(values, "__getitem__")
+  if (get) {
+    let index = 0
+    return new __nekoIterator(() => __nekoStep(() => get(index++), IndexError))
+  }
   if (values instanceof Map) return values.keys()
   if (values instanceof __nekoIterator) return values
   if (typeof values?.[Symbol.iterator] === "function") {
@@ -14,6 +27,13 @@ const __nekoIter = function(values) {
   }
   if (__nekoRecord(values)) return new __nekoDictView(values, "keys")
   throw new TypeError("expected an iterable")
+}
+
+function __nekoStep(next, end) {
+  try { return {done:false, value:next()} } catch (error) {
+    if (__nekoExcIs(error, end) || __nekoExcIs(error, StopIteration)) return {done:true}
+    throw error
+  }
 }
 
 function __nekoReversed(value) {

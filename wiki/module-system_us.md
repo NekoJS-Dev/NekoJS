@@ -52,7 +52,7 @@ Keep these points in mind:
 
 - Relative paths (`./`, `../`) start from **the folder of the current file**.
 - Write the full file name, including the extension, for example `./lib/constants.js`.
-- Discovery picks up **supported source files** even in `lib/`. It skips `.d.ts` declarations and directories named `node_modules`. Keep helper files free of top-level event registrations and other one-time work.
+- Discovery picks up **supported source files** even in `lib/`. It skips `.d.ts`, `.d.mts`, `.d.cts` and `.pyi` declarations and directories named `node_modules`. Keep helper files free of top-level event registrations and other one-time work.
 
 Default exports, `import * as ns`, circular imports, `import.meta`, top-level `await` and dynamic `import()` also work. You can import JSON files too:
 
@@ -87,8 +87,8 @@ The two styles mix: `import` can load a `.cjs` file, and `require` can load an E
 
 | Extension | Runs as |
 |---|---|
-| `.mjs` | ES module |
-| `.cjs` | CommonJS |
+| `.mjs` / `.mts` | ES module |
+| `.cjs` / `.cts` | CommonJS |
 | `.js` | Detected: an ES module if the file uses `import` / `export`, otherwise CommonJS |
 | `.ts` / `.jsx` / `.tsx` | Compiled to JavaScript first, then detected like `.js` |
 
@@ -96,7 +96,15 @@ When in doubt, use `.js`. Writing `export` in a `.cjs` file is a syntax error.
 
 `enableEsmAuthoring` in `nekojs/config/engine.toml` defaults to `true`. If you set it to `false`, every file runs as CommonJS and `import` / `export` become errors; they are not converted for you. You normally do not need to change it.
 
-For TypeScript and JSX, see [TypeScript and JSX](typescript-and-jsx_us).
+In TypeScript, relative imports can use the emitted JavaScript name. A real file takes priority. If it is missing, `.js` can resolve to `.ts` or `.tsx`, `.mjs` to `.mts`, and `.cjs` to `.cts`. For TypeScript and JSX, see [TypeScript and JSX](typescript-and-jsx_us).
+
+For a project alias such as `@lib/math`, add this mapping to the script folder's `tsconfig.json` or merge it into the existing `jsconfig.json`. In this example, `@lib/math` loads `./lib/math.ts` when that source exists.
+
+```json
+{ "compilerOptions": { "paths": { "@lib/*": ["./lib/*"] } } }
+```
+
+NekoJS checks registered modules first, then the nearest project file, then packages. In a single folder, `tsconfig.json` takes precedence over `jsconfig.json`. Paths are relative to the project file or its explicit `baseUrl`. Exact keys win over wildcard keys. Each substitution must stay in the script workspace. The runtime reads the project's own mappings and skips declaration files.
 
 <a id="wiki-section-5"></a>
 ## Use npm packages
@@ -114,16 +122,23 @@ const greet = require('greeting')
 console.info(greet('NekoJS')) // Hello, NekoJS!
 ```
 
-NekoJS looks for `greeting` in this order:
+For a package with a `package.json`, NekoJS checks `exports` first. This map lets `import` and `require` load different files. It also exposes `greeting/format`.
 
-1. the file `node_modules/greeting` itself;
-2. that name plus an extension, such as `node_modules/greeting.js`;
-3. an `index` file in that folder, such as `node_modules/greeting/index.js`.
+```json
+{
+  "exports": {
+    ".": { "import": "./dist/index.mjs", "require": "./dist/index.cjs" },
+    "./format": "./dist/format.js"
+  }
+}
+```
+
+Use explicit file names under the package folder in `exports`. Subpaths can include a wildcard. Conditions are checked in declaration order, including `node` and `default`. Put `default` last. If the package omits `exports`, NekoJS checks `main` for the root entry. Ordinary lookup tries the requested file, a registered extension or JSON, then an `index` file in the directory. Scoped and dotted names such as `@author/tool.kit` work.
 
 <a id="wiki-section-6"></a>
 ### npm package limits
 
-- **The `main` and `exports` fields of `package.json` are not read.** If the entry is not `index.js`, give the full path, for example `require('some-lib/dist/some-lib.js')`.
+- With an `exports` map, use only the published subpaths. If you see `NEKO-1039`, check the package entry and the condition for your import style.
 - **Packages with native code do not work**, for example `sharp`, `better-sqlite3` or `canvas`.
 - NekoJS provides only some Node.js core modules; see [Node.js compatibility](nodejs-compatibility_us). A package that needs other Node APIs will not run.
 - Package code has the same limits as your scripts. It can only access files inside the game folder.
@@ -243,7 +258,7 @@ These limits stop common mistakes, but they **do not make an untrusted script sa
 <a id="wiki-section-12"></a>
 ## Next steps
 
-- [TypeScript and JSX](typescript-and-jsx_us): write scripts in `.ts`, `.jsx` and `.tsx`.
+- [TypeScript and JSX](typescript-and-jsx_us) covers `.ts`, `.mts`, `.cts`, `.jsx` and `.tsx` scripts.
 - [Node.js compatibility](nodejs-compatibility_us): the Node modules you can use, such as `fs`, `path` and `buffer`.
 - [Global bindings](global-bindings_us): tools you can use directly.
 

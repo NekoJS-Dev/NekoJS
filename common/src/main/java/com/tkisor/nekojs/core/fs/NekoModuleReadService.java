@@ -14,41 +14,15 @@ import java.util.Optional;
 public final class NekoModuleReadService {
     private NekoModuleReadService() {}
 
-    public static Path resolveReadableScript(Path originalPath, NekoVirtualModuleView virtualModules) {
-        return resolveReadableScript(originalPath, virtualModules, ScriptFilePolicy.legacyRuntime());
-    }
-
-    static Path resolveReadableScript(Path originalPath, NekoVirtualModuleView virtualModules, ScriptFilePolicy filePolicy) {
-        if (virtualModules.isVirtualModule(originalPath)) {
-            return originalPath;
+    static Path resolveReadableScript(Path path, NekoJSPaths paths, ScriptFilePolicy policy) throws IOException {
+        Path original = paths.verifyInsideGameDir(path);
+        if (Files.exists(original)) return original;
+        for (Path candidate : policy.sourceCandidates(original)) {
+            if (!Files.isRegularFile(candidate)) continue;
+            Path source = paths.verifyInsideGameDir(candidate).toRealPath();
+            if (policy.isSupportedScriptFile(source)) return source;
         }
-        if (Files.exists(originalPath)) {
-            return originalPath;
-        }
-
-        if (originalPath.getFileName() == null) {
-            return originalPath;
-        }
-        String fileName = originalPath.getFileName().toString();
-        if (!fileName.endsWith(".js")) {
-            return originalPath;
-        }
-        Path parent = originalPath.getParent();
-        if (parent == null) {
-            return originalPath;
-        }
-
-        String baseName = fileName.substring(0, fileName.length() - 3);
-        for (String extension : filePolicy.supportedExtensionsInOrder()) {
-            if (".js".equals(extension)) {
-                continue;
-            }
-            Path virtualPath = parent.resolve(baseName + extension);
-            if (Files.exists(virtualPath)) {
-                return virtualPath;
-            }
-        }
-        return originalPath;
+        return original;
     }
 
     /// Reads virtual sources directly and prepares supported files with the caller's runtime cache.

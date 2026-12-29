@@ -6,7 +6,9 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 
 import static com.tkisor.nekojs.core.types.TypeRef.*;
@@ -33,6 +35,9 @@ final class LocalTypes {
     record Property(Field declaration, Use type) {}
 
     private int remaining = 32_768;
+    private final Map<Use, TypeRef> templates = new HashMap<>();
+    private int templateDepth;
+    private int templateCharacters = 1 << 20;
     private final Map<Map<String, Use>, Map<String, Use>> environments = new HashMap<>();
     private final Map<TypeRef, Array> arrays = new IdentityHashMap<>();
 
@@ -40,6 +45,7 @@ final class LocalTypes {
 
     Use resolve(Use use) {
         for (int depth = 0; depth < 32 && spend(); depth++) {
+            if (use.type instanceof Template template) return use.child(template(use, template));
             if (!(use.type instanceof Named name)) return use;
             Use parameter = use.parameters.get(name.name());
             if (parameter != null) {
@@ -71,6 +77,65 @@ final class LocalTypes {
         return use.child(new Opaque(use.type.at()));
     }
 
+    /// Expand only a finite Cartesian product. Cache a sentinel first so a reference
+    /// back to its own template cannot recurse during type or schema queries.
+    private TypeRef template(Use use, Template template) {
+        var unknown = new Opaque(template.at());
+        TypeRef cached = templates.putIfAbsent(use, unknown);
+        if (cached != null) return cached;
+        if (templateDepth >= 24) return unknown;
+        templateDepth++;
+        try {
+            Set<String> prefixes = Set.of("");
+            for (TypeRef part : template.parts()) {
+                Set<String> choices = new LinkedHashSet<>();
+                if (!strings(resolve(use.child(part)), choices, 0)) return unknown;
+                var next = new LinkedHashSet<String>();
+                for (String prefix : prefixes) {
+                    for (String choice : choices) {
+                        if (!spend() || (templateCharacters -= prefix.length() + choice.length()) < 0) return unknown;
+                        next.add(prefix + choice);
+                        if (next.size() > 512) return unknown;
+                    }
+                }
+                prefixes = next;
+            }
+            var result = new Enumeration(template.at(), "template literal", List.copyOf(prefixes));
+            templates.put(use, result);
+            return result;
+        } finally {
+            templateDepth--;
+        }
+    }
+
+    private boolean strings(Use use, Set<String> values, int depth) {
+        if (depth > 32 || !spend()) return false;
+        switch (use.type) {
+            case Literal literal -> values.add(text(literal.value()));
+            case Enumeration enumeration -> {
+                for (Object item : enumeration.values()) {
+                    if (!spend()) return false;
+                    values.add(text(item));
+                }
+            }
+            case Union union -> {
+                for (TypeRef choice : union.choices()) {
+                    if (!strings(resolve(use.child(choice)), values, depth + 1)) return false;
+                }
+            }
+            case Named n when n.name().equals("boolean") && n.arguments().isEmpty() -> {
+                values.add("true");
+                values.add("false");
+            }
+            default -> { return false; }
+        }
+        return values.size() <= 512;
+    }
+
+    private static String text(Object value) {
+        return value instanceof Double n ? Literals.propertyNumber(n) : String.valueOf(value);
+    }
+
     private Map<String, Use> intern(Map<String, Use> bindings) {
         return bindings.isEmpty() ? Use.EMPTY : environments.computeIfAbsent(Map.copyOf(bindings), k -> k);
     }
@@ -96,12 +161,16 @@ final class LocalTypes {
                     pending.addAll(n.arguments());
                 }
                 case Array array -> pending.push(array.element());
-                case Tuple tuple -> pending.addAll(tuple.items());
+                case Tuple tuple -> {
+                    pending.addAll(tuple.items());
+                    if (tuple.rest() != null) pending.push(tuple.rest());
+                }
                 case Shape shape -> shape.fields().forEach(field -> pending.push(field.type()));
                 case Union union -> pending.addAll(union.choices());
                 case Intersection intersection -> pending.addAll(intersection.parts());
                 case Literal ignored -> {}
                 case Enumeration ignored -> {}
+                case Template template -> pending.addAll(template.parts());
                 case Callable ignored -> {}
                 case Opaque ignored -> {}
             }
@@ -109,29 +178,121 @@ final class LocalTypes {
         return new Use(outer.scope, argument, intern(captures));
     }
 
-    List<Property> fields(Use use) {
-        Map<String, Property> result = new LinkedHashMap<>();
-        return fields(use, result, 0) ? List.copyOf(result.values()) : null;
+    record Properties(List<Property> fields, Use index) {}
+
+    Properties properties(Use use) {
+        var members = new Members();
+        return collect(use, members, 0) ? new Properties(List.copyOf(members.fields.values()), members.index) : null;
     }
 
-    private boolean fields(Use use, Map<String, Property> result, int depth) {
+    List<Property> fields(Use use) {
+        var result = properties(use);
+        return result == null ? null : result.fields();
+    }
+
+    /// Preserve each field's lexical environment while projecting finite utility types.
+    /// A string index, if present, also constrains every explicitly declared property.
+    private final class Members {
+        final Map<String, Property> fields = new LinkedHashMap<>();
+        Use index;
+
+        boolean put(Property property) {
+            if (!spend()) return false;
+            String name = property.declaration().name();
+            var prior = fields.putIfAbsent(name, property);
+            if (prior == null) return true;
+            Property merged = intersect(prior, property);
+            if (merged == null) return false;
+            fields.put(name, merged);
+            return true;
+        }
+
+        boolean index(Use value) {
+            if (index != null && !index.equals(value)) return false;
+            index = value;
+            return true;
+        }
+    }
+
+    private boolean collect(Use use, Members result, int depth) {
         if (depth > 32 || !spend()) return false;
         if (use.type instanceof Shape shape) {
+            if (!shape.calls().isEmpty() || !shape.constructors().isEmpty()) return false;
             for (Field field : shape.fields()) {
-                if (!spend()) return false;
-                var property = new Property(field, use.child(field.type()));
-                var prior = result.putIfAbsent(field.name(), property);
-                if (prior == null) continue;
-                Property merged = intersect(prior, property);
-                if (merged == null) return false;
-                result.put(field.name(), merged);
+                if (!result.put(new Property(field, use.child(field.type())))) return false;
             }
             return true;
         }
-        if (!(use.type instanceof Intersection intersection)) return false;
-        for (TypeRef part : intersection.parts()) {
-            if (!fields(resolve(use.child(part)), result, depth + 1)) return false;
+        if (use.type instanceof Intersection intersection) {
+            for (TypeRef part : intersection.parts()) {
+                if (!collect(resolve(use.child(part)), result, depth + 1)) return false;
+            }
+            return true;
         }
+        if (!(use.type instanceof Named named)) return false;
+        var args = named.arguments();
+        String name = named.name();
+        if ((name.equals("Record") || name.equals("#index")) && args.size() == 2) {
+            Use key = resolve(use.child(args.getFirst()));
+            Use value = use.child(args.getLast());
+            if (key.type() instanceof Named n && n.name().equals("string") && n.arguments().isEmpty()) {
+                return result.index(value);
+            }
+            Set<String> keys = new LinkedHashSet<>();
+            if (!keys(key, keys, depth + 1)) return false;
+            for (String k : keys) {
+                if (!result.put(new Property(new Field(named.at(), k, value.type(), false, false), value))) return false;
+            }
+            return true;
+        }
+        if (name.startsWith("#")) name = name.substring(1);
+        boolean project = name.equals("Pick") || name.equals("Omit");
+        if (project ? args.size() != 2 : args.size() != 1 ||
+                !(name.equals("Partial") || name.equals("Required") || name.equals("Readonly"))) return false;
+        var source = new Members();
+        if (!collect(resolve(use.child(args.getFirst())), source, depth + 1)) return false;
+        Set<String> selected = new LinkedHashSet<>();
+        if (project) {
+            if (source.index != null || !keys(resolve(use.child(args.getLast())), selected, depth + 1)) return false;
+            if (name.equals("Pick") && !source.fields.keySet().containsAll(selected)) return false;
+        }
+        if (source.index != null && !result.index(source.index)) return false;
+        for (Property property : source.fields.values()) {
+            Field field = property.declaration();
+            if (project && name.equals("Pick") != selected.contains(field.name())) continue;
+            boolean optional = switch (name) {
+                case "Partial" -> true;
+                case "Required" -> false;
+                default -> field.optional();
+            };
+            var target = new Field(field.at(), field.name(), field.type(), optional,
+                    field.readonly() || name.equals("Readonly"), field.isStatic());
+            if (!result.put(new Property(target, property.type()))) return false;
+        }
+        return true;
+    }
+
+    private boolean keys(Use input, Set<String> keys, int depth) {
+        if (depth > 32 || !spend()) return false;
+        if (input.type instanceof Union union) {
+            for (TypeRef item : union.choices()) {
+                if (!keys(resolve(input.child(item)), keys, depth + 1)) return false;
+            }
+            return true;
+        }
+        if (input.type instanceof Enumeration enumeration) {
+            for (Object value : enumeration.values()) {
+                if (!spend() || !key(value, keys)) return false;
+            }
+            return true;
+        }
+        return input.type instanceof Literal literal && key(literal.value(), keys);
+    }
+
+    private static boolean key(Object value, Set<String> keys) {
+        if (value instanceof String text) keys.add(text);
+        else if (value instanceof Double number && Double.isFinite(number)) keys.add(Literals.propertyNumber(number));
+        else return false;
         return true;
     }
 

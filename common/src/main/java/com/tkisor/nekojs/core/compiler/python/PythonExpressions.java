@@ -59,7 +59,7 @@ final class PythonExpressions {
 
     static String literal(PythonNode value) {
         return switch (value) {
-            case IntLit l -> Long.toString(l.value());
+            case IntLit l -> l.value().toString() + (l.value().bitLength() > 53 ? "n" : "");
             case FloatLit l -> Double.toString(l.value());
             case StrLit l -> string(l.value());
             case BoolLit l -> Boolean.toString(l.value());
@@ -87,9 +87,15 @@ final class PythonExpressions {
                 }
                 yield js(op(Operation.ITEM), "(", obj, ", ", lower(ix.index()), ")");
             }
+            case Slice slice -> {
+                runtime.need(Helper.SLICE);
+                yield js("new __nekoSliceSpec(", optional(slice.lower()), ", ", optional(slice.upper()), ", ", optional(slice.step()), ")");
+            }
             case Call call -> calls.lower(call);
             case Unary u -> switch (u.op()) {
+                case "await" -> js("(await ", lower(u.operand()), ")");
                 case "not" -> js("(!", op(Operation.TRUTHY), "(", lower(u.operand()), "))");
+                case "+" -> js(op(Operation.POSITIVE), "(", lower(u.operand()), ")");
                 case "~" -> js(op(Operation.BITS), "(", lower(u.operand()), ", -1, \"^\")");
                 default -> js("(", u.op(), lower(u.operand()), ")");
             };
@@ -98,7 +104,7 @@ final class PythonExpressions {
             case Ternary t -> js("(", op(Operation.TRUTHY), "(", lower(t.cond()), ") ? ",
                     lower(t.ifTrue()), " : ", lower(t.ifFalse()), ")");
             case Walrus w -> js("(", function.namedLocal(w.name()), " = ", lower(w.value()), ")");
-            case GenExp g -> comprehension(g.clauses(), lower(g.element()));
+            case GenExp g -> comprehension(g.clauses(), g.element());
             case Starred s -> s.dictSpread() ? js("...", lower(s.value())) : js("...", op(Operation.ITER), "(", lower(s.value()), ")");
             case ListLit l -> js("[", arguments(l.elements()), "]");
             case TupleLit l -> {
@@ -111,19 +117,24 @@ final class PythonExpressions {
                 yield js("new __nekoSet([", arguments(l.elements()), "])");
             }
             case Lambda lambda -> function.lambda(lambda);
-            case ListComp c -> js("Array.from(", comprehension(c.clauses(), lower(c.element())), ")");
+            case ListComp c -> js("Array.from(", comprehension(c.clauses(), c.element()), ")");
             case Yield y -> y.from()
-                    ? js("((yield* ", op(Operation.ITER), "(", lower(y.value()), ")) ?? null)")
+                    ? js("((yield* ", op(Operation.DELEGATE), "(", lower(y.value()), ")) ?? null)")
                     : js("((yield ", optional(y.value()), ") ?? null)");
-            case DictComp c -> js(op(Operation.DICT), "(", comprehension(c.clauses(),
-                    js("[", lower(c.key()), ", ", lower(c.value()), "]")), ")");
+            case DictComp c -> {
+                runtime.need(Helper.DICT);
+                JsCode entries = c.key() instanceof Starred spread
+                        ? comprehension(c.clauses(), js("__nekoMappingEntries(", lower(spread.value()), ")"), true)
+                        : comprehension(c.clauses(), js("[", lower(c.key()), ", ", lower(c.value()), "]"), false);
+                yield js(op(Operation.DICT), "(", entries, ")");
+            }
             case SetComp c -> {
                 runtime.need(Helper.SET);
-                yield js("new __nekoSet(", comprehension(c.clauses(), lower(c.element())), ")");
+                yield js("new __nekoSet(", comprehension(c.clauses(), c.element()), ")");
             }
             case FString f -> template(f);
             case Formatted f -> js(op(Operation.FMT), "(", lower(f.expr()), ", ",
-                    f.spec() == null ? "null" : string(f.spec()), ", ",
+                    optional(f.spec()), ", ",
                     f.conv() == null ? "null" : string(f.conv()), ", ", displayHint(f.expr()), ")");
             default -> throw error("Unsupported Python expression " + node.getClass().getSimpleName());
         };
@@ -140,7 +151,7 @@ final class PythonExpressions {
     /// Keep large literals flat. Each spread is consumed immediately so the next
     /// expression can mutate its source without changing earlier entries.
     private JsCode dictionary(DictLit dict) {
-        runtime.need(Helper.RECORD);
+        runtime.need(Helper.DICTIONARY);
         if (dict.keys().isEmpty()) return js("__nekoEmptyDict()");
         var entries = new ArrayList<JsCode>(dict.keys().size());
         for (int i = 0; i < dict.keys().size(); i++) {
@@ -166,8 +177,9 @@ final class PythonExpressions {
                     and ? right : tmp, " : ", and ? tmp : right, ")");
         }
         JsCode right = lower(b.right());
+        boolean floating = floating(b);
         if (BITWISE_AND_DIFFERENCE.contains(operator)) {
-            return js(op(Operation.BITS), "(", left, ", ", right, ", ", string(operator), ")");
+            return js(op(Operation.BITS), "(", left, ", ", right, ", ", string(operator), floating ? ", false, true)" : ")");
         }
         Operation helper = switch (operator) {
             case "|" -> Operation.UNION;
@@ -177,11 +189,17 @@ final class PythonExpressions {
             case "*" -> Operation.MUL;
             case "**" -> Operation.POWER;
             case "+" -> Operation.ADD;
-            case "@" -> throw error("python matmul '@' is not supported");
+            case "@" -> Operation.MATMUL;
             default -> null;
         };
         if (helper == null) return js("(", left, " ", operator, " ", right, ")");
-        return js("(", op(helper), "(", left, ", ", right, "))");
+        String hint = !floating ? "" : switch (operator) {
+            case "+" , "//", "%" -> ", true";
+            case "*" -> ", false, true";
+            case "**" -> ", undefined, true";
+            default -> "";
+        };
+        return js("(", op(helper), "(", left, ", ", right, hint, "))");
     }
 
     /// For adjacent tests the shared operand is captured once, in the branch
@@ -221,6 +239,8 @@ final class PythonExpressions {
         });
     }
 
+    String typeOf() { return function.typeOf(); }
+
     String builtinType(String name) { return function.builtinType(name); }
 
     JsCode superMember(String key) { return js(function.superMember(key)); }
@@ -236,7 +256,14 @@ final class PythonExpressions {
 
     /// The outer iterator is acquired eagerly. Nested iterators are created
     /// inside their enclosing loop, after all preceding filters succeed.
-    private JsCode comprehension(List<CompClause> clauses, JsCode element) {
+    private JsCode comprehension(List<CompClause> clauses, PythonNode element) {
+        if (element instanceof Starred spread) {
+            return comprehension(clauses, js(op(Operation.ITER), "(", lower(spread.value()), ")"), true);
+        }
+        return comprehension(clauses, lower(element), false);
+    }
+
+    private JsCode comprehension(List<CompClause> clauses, JsCode element, boolean spread) {
         var outer = (ForComp) clauses.getFirst();
         var body = new ArrayList<JsCode>();
         body.add(js("((function* ($outer) {\n"));
@@ -253,7 +280,7 @@ final class PythonExpressions {
                 body.add(js(pad, "if (", op(Operation.TRUTHY), "(", lower(guard.cond()), ")) {\n"));
             }
         }
-        body.add(js("  ".repeat(depth), "yield ", element, ";\n"));
+        body.add(js("  ".repeat(depth), spread ? "yield* " : "yield ", element, ";\n"));
         while (--depth > 0) body.add(js("  ".repeat(depth), "}\n"));
         body.add(js("}).call(this, ", op(Operation.ITER), "(", lower(outer.iter()), ")[Symbol.iterator]()))"));
         return new JsCode.Sequence(body);

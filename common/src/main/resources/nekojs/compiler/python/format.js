@@ -43,7 +43,7 @@ function __nekoFmt(value, spec, conversion, hint) {
   const [, pad, alignment, sign, alternate, zero, size, separator, digits, kind] = fields
   const width = Number(size), precision = digits === undefined ? undefined : Number(digits)
   if (width > 1000000 || precision > 1000000) throw new ValueError("format field too large")
-  const numeric = typeof value === "number" || typeof value === "boolean"
+  const numeric = __nekoNumeric(value)
   const fill = pad ?? (zero ? "0" : " ")
   const align = alignment ?? (!numeric ? "<" : zero ? "=" : ">")
   let prefix = "", out
@@ -58,18 +58,19 @@ function __nekoFmt(value, spec, conversion, hint) {
     prefix = number < 0 || Object.is(number, -0) ? "-" : sign === "-" ? "" : sign
     let group = 3
     if (kind && "boxXd".includes(kind)) {
-      if (!Number.isSafeInteger(number) || precision !== undefined) throw new ValueError("invalid integer format")
+      if (!__nekoInteger(value) || precision !== undefined) throw new ValueError("invalid integer format")
       const base = kind === "b" ? 2 : kind === "o" ? 8 : kind === "d" ? 10 : 16
       if (alternate && base !== 10) prefix += "0" + kind
       if (base !== 10) {
         if (separator === ",") throw new ValueError("invalid grouping option")
         group = 4
       }
-      out = abs.toString(base)
+      out = __nekoAbs(value).toString(base)
     } else if (kind === "c") {
       if (!Number.isInteger(number) || number < 0 || number > 0x10ffff) throw new ValueError("invalid character")
       out = String.fromCodePoint(number)
     } else if (kind === "s" || precision > 1000) throw new ValueError("invalid numeric format specifier")
+    else if (!kind && typeof value === "bigint") out = String(__nekoAbs(value))
     else if (!Number.isFinite(abs)) out = Number.isNaN(abs) ? "nan" : "inf"
     else if (kind === "f" || kind === "F" || kind === "%") {
       const places = precision ?? 6

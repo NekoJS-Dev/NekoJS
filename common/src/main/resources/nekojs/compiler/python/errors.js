@@ -8,6 +8,8 @@ class AttributeError extends Exception {}
 class NameError extends Exception {}
 class UnboundLocalError extends NameError {}
 class AssertionError extends Exception {}
+class GeneratorExit extends Error {}
+class StopAsyncIteration extends Exception {}
 class StopIteration extends Exception {
   constructor(value = null) { super(value == null ? "" : String(value)); this.value = value }
 }
@@ -28,7 +30,7 @@ const __nekoErrorKind = Symbol.for("nekojs.python.exception.v1")
 for (const type of [Exception, ValueError, TypeError, AttributeError, NameError, UnboundLocalError,
     AssertionError, StopIteration, ImportError, OSError, EOFError, MemoryError, ArithmeticError,
     OverflowError, ZeroDivisionError, LookupError, KeyError, IndexError, RuntimeError,
-    NotImplementedError, RecursionError]) {
+    NotImplementedError, RecursionError, GeneratorExit, StopAsyncIteration]) {
   Object.defineProperty(type.prototype, "name", {value:type.name, configurable:true, writable:true})
   Object.defineProperty(type.prototype, __nekoErrorKind, {value:type.name})
 }
@@ -36,7 +38,7 @@ for (const type of [Exception, ValueError, TypeError, AttributeError, NameError,
 function __nekoExcIs(error, type) {
   if (error instanceof type) return true
   if (!(error instanceof Error)) return false
-  if (type === Exception) return true
+  if (type === Exception) return error[__nekoErrorKind] !== "GeneratorExit"
   if (type === NameError && error instanceof ReferenceError) return true
   if (type === TypeError && error.name === "TypeError") return true
   if (!Object.hasOwn(type.prototype, __nekoErrorKind)) return false

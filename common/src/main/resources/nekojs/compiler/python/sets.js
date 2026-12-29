@@ -1,20 +1,24 @@
-// Preserve the first representative of an equal boolean/integer pair.
 class __nekoSet extends Set {
-  key(value) {
-    if (typeof value === "function" && value[__nekoMethodInfo]) {
-      for (const item of this) if (__nekoEqual(value, item)) return item
-    }
-    if (typeof value === "boolean" && super.has(Number(value))) return Number(value)
-    if ((value === 0 || value === 1) && super.has(Boolean(value))) return Boolean(value)
-    return value
+  constructor(source = []) {
+    super()
+    this.members = new __nekoKeyTable()
+    for (const item of source) this.add(item)
   }
-  has(value) { return super.has(this.key(value)) }
+  has(value) { return this.members.has(value) }
   add(value) {
     if (Object.isFrozen(this)) throw new AttributeError("frozenset has no attribute 'add'")
-    return super.add(this.key(value))
+    if (this.members.has(value)) return this
+    this.members.set(value, value)
+    return super.add(value)
   }
   delete(value) {
     if (Object.isFrozen(this)) throw new AttributeError("frozenset has no attribute 'remove'")
-    return super.delete(this.key(value))
+    const key = this.members.get(value)
+    return this.members.delete(value) && super.delete(key)
+  }
+  clear() {
+    if (Object.isFrozen(this)) throw new AttributeError("frozenset has no attribute 'clear'")
+    this.members.clear()
+    super.clear()
   }
 }

@@ -19,7 +19,7 @@ import static com.tkisor.nekojs.core.compiler.js.JsCode.*;
 /// including its scopes, syntax tree and type context.
 final class JsxParser {
     private static final Pattern LINE_BREAK = Pattern.compile("\\r\\n?|\\n");
-    private static final Pattern ENTITY = Pattern.compile("&([A-Za-z][A-Za-z0-9]*|#[0-9]{1,8}|#[xX][a-fA-F0-9]{1,6});");
+    private static final Pattern ENTITY = Pattern.compile("&([A-Za-z][A-Za-z0-9]*+|#[0-9]++|#[xX][a-fA-F0-9]++);");
     private enum Helper { jsx, jsxs, Fragment, orderedElement }
     private record Item(int at, JsCode code, Value value, boolean spread) {}
     private record Attribute(int at, String name, Item item) {}
@@ -121,10 +121,10 @@ final class JsxParser {
             if (selfClosing) consume('/');
             consume('>');
             List<Item> children = selfClosing ? List.of() : children(at, tag);
-            if (p.checks != null && !fragment && !intrinsic && !tag.contains(".")) {
+            if (p.checks != null && !fragment) {
                 var entries = new ArrayList<Property>();
                 for (var attr : attrs) {
-                    if (!"key".equals(attr.name)) entries.add(new Property(attr.name, attr.item.value));
+                    if (intrinsic || !"key".equals(attr.name)) entries.add(new Property(attr.name, attr.item.value));
                 }
                 if (!children.isEmpty()) {
                     var first = children.getFirst();
@@ -133,7 +133,12 @@ final class JsxParser {
                             : new Elements(first.at, children.stream().map(Item::value).toList());
                     entries.add(new Property("children", body));
                 }
-                p.checks.call(new Reference(at, p.scope, tag), typeArguments, List.of(new Fields(at, entries)));
+                var props = new Fields(at, entries);
+                if (intrinsic) {
+                    if (pragmas.automatic() || pragmas.factory() == null) {
+                        p.checks.intrinsic(pragmas.runtime(), p.options.modules(), tag, props);
+                    }
+                } else p.checks.component(p.scope, tag, typeArguments, props);
             }
             JsCode type = fragment ? null : intrinsic ? new Text(quote(tag), at) : component(tag, at);
             return pragmas.automatic() ? automatic(at, type, attrs, children) : classic(at, type, attrs, children);
@@ -145,9 +150,14 @@ final class JsxParser {
         int dot = tag.indexOf('.');
         String base = dot < 0 ? tag : tag.substring(0, dot);
         p.names.reserve(base);
-        if (p.typed) p.declarations.reference(new Reference(at + 1, scope, base));
+        Reference ref = new Reference(at + 1, scope, base);
+        if (p.typed) p.declarations.reference(ref);
         String suffix = tag.substring(base.length());
-        return out -> out.anchored(scope.qualifiedName(base, at) + suffix, at);
+        JsCode original = out -> out.anchored(scope.qualifiedName(base, at) + suffix, at);
+        if (p.typed && dot >= 0 && tag.indexOf('.', dot + 1) < 0) {
+            return p.declarations.access(ref, suffix.substring(1), true, original);
+        }
+        return original;
     }
 
     private Item attributeValue() {
@@ -198,8 +208,12 @@ final class JsxParser {
                 if (child != null) items.add(child);
             } else if (current() == '<') items.add(new Item(at, parseElement(), new Unknown(at), false));
             else {
-                int end = at + 1;
-                while (end < in.text.length() && in.ch(end) != '<' && in.ch(end) != '{') end++;
+                int end = at;
+                while (end < in.text.length() && in.ch(end) != '<' && in.ch(end) != '{') {
+                    if (in.ch(end) == '>' || in.ch(end) == '}') throw in.source.error(end,
+                            "Unexpected '" + in.ch(end) + "' in JSX text. Escape it as an entity or expression");
+                    end++;
+                }
                 String value = normalize(in.text.substring(at, end));
                 if (!value.isEmpty()) items.add(new Item(at, new Text(quote(value), at), new Scalar(at, value), false));
                 in.reset(end);
@@ -337,13 +351,21 @@ final class JsxParser {
         while (matcher.find()) {
             out.append(raw, previous, matcher.start());
             String entity = matcher.group(1);
-            int value = entity.charAt(0) != '#' ? JsxEntities.codePoint(entity)
-                    : entity.charAt(1) == 'x' || entity.charAt(1) == 'X'
-                    ? Integer.parseInt(entity.substring(2), 16) : Integer.parseInt(entity.substring(1));
+            int value = entity.charAt(0) != '#' ? JsxEntities.codePoint(entity) : numericEntity(entity);
             if (Character.isValidCodePoint(value) && (value < 0xd800 || value > 0xdfff)) out.appendCodePoint(value);
             else out.append(matcher.group());
             previous = matcher.end();
         }
         return out.append(raw, previous, raw.length()).toString();
+    }
+
+    private static int numericEntity(String entity) {
+        int radix = entity.charAt(1) == 'x' || entity.charAt(1) == 'X' ? 16 : 10;
+        int value = 0;
+        for (int i = radix == 16 ? 2 : 1; i < entity.length(); i++) {
+            value = value * radix + Character.digit(entity.charAt(i), radix);
+            if (value > Character.MAX_CODE_POINT) return -1;
+        }
+        return value;
     }
 }

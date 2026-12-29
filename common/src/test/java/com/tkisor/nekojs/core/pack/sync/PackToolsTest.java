@@ -60,12 +60,12 @@ class PackToolsTest {
     @Test void bundledEntriesRoundTripWithoutTreatingDeclarationsAsScripts() throws Exception {
         Path pack = PackTools.create(temporary.resolve("source"), "polyglot", List.of(ScriptType.SERVER));
         Path scripts = pack.resolve("server_scripts");
-        for (String ext : List.of("ts", "jsx", "tsx", "py")) {
+        for (String ext : List.of("ts", "mts", "cts", "jsx", "tsx", "py")) {
             Files.writeString(scripts.resolve("main." + ext), "answer = 42");
         }
         Files.writeString(pack.resolve("manifest.json"), """
                 {"formatVersion":1,"id":"polyglot","version":"1.0.0",
-                 "entries":{"server":["main.js","main.ts","main.jsx","main.tsx","main.py"]}}
+                 "entries":{"server":["main.js","main.ts","main.mts","main.cts","main.jsx","main.tsx","main.py"]}}
                 """);
         var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
@@ -87,14 +87,19 @@ class PackToolsTest {
             var nativeOnly = new ScriptFilePolicy(ScriptCompilerRegistry.createRuntimeRegistry());
             assertTrue(LoadedModPackSource.discover(roots, temporary.resolve("cache"), nativeOnly).isEmpty());
         }
-        assertFalse(policy.isSupportedScriptFile(scripts.resolve("pack-api.d.ts")));
-        assertFalse(new ScriptFilePolicy(compilers, Set.of(".ts")).isSupportedScriptFile(scripts.resolve("UPPER.D.TS")));
-        Files.writeString(pack.resolve("manifest.json"), """
-                {"formatVersion":1,"id":"polyglot","version":"1.0.0","entries":{"server":["pack-api.d.ts"]}}
-                """);
-        IOException invalid = assertThrows(IOException.class, () -> PackTools.validate(pack, policy));
-        assertTrue(invalid.getMessage().contains("entries.server.pack-api.d.ts"));
-        assertThrows(IOException.class, () -> PackTools.validate(pack));
+        for (String extension : List.of(".ts", ".mts", ".cts")) {
+            String declaration = "pack-api.d" + extension;
+            var file = Files.writeString(scripts.resolve(declaration), "export declare const value: number");
+            assertFalse(policy.isSupportedScriptFile(file));
+            assertFalse(new ScriptFilePolicy(compilers, Set.of(extension)).isSupportedScriptFile(
+                    scripts.resolve(declaration.toUpperCase(java.util.Locale.ROOT))));
+            Files.writeString(pack.resolve("manifest.json"), """
+                    {"formatVersion":1,"id":"polyglot","version":"1.0.0","entries":{"server":["%s"]}}
+                    """.formatted(declaration));
+            IOException invalid = assertThrows(IOException.class, () -> PackTools.validate(pack, policy));
+            assertTrue(invalid.getMessage().contains("entries.server." + declaration));
+            assertThrows(IOException.class, () -> PackTools.validate(pack));
+        }
     }
 
     @Test void hostCompilerIsScopedToTheCallingHostAcrossExportAndAdmission() throws Exception {

@@ -235,7 +235,7 @@ final class PythonModuleTypes {
             };
             case ModuleType.Named named -> named(named);
             case ModuleType.Array array -> builtin("list") + "[" + render(array.element()) + "]";
-            case ModuleType.Tuple tuple -> builtin("tuple") + (tuple.items().isEmpty() ? "[()]" : arguments(tuple.items()));
+            case ModuleType.Tuple tuple -> tuple(tuple);
             case ModuleType.Union union -> union.members().isEmpty() ? typing + ".NoReturn"
                     : union.members().stream().map(this::render).distinct().collect(Collectors.joining(" | "));
             case ModuleType.Literal literal -> literal(literal.value());
@@ -247,6 +247,32 @@ final class PythonModuleTypes {
             case ModuleType.Constructor constructor -> builtin("type") + "[" + named(constructor.instance()) + "]";
             default -> typing + ".Any";
         };
+    }
+
+    private String tuple(ModuleType.Tuple tuple) {
+        if (tuple.required() == tuple.items().size() && tuple.rest() == null) {
+            return builtin("tuple") + (tuple.items().isEmpty() ? "[()]" : arguments(tuple.items()));
+        }
+        // Bound the number of generated alternatives for unusually long optional tails.
+        if (tuple.items().size() - tuple.required() > 16 || tuple.rest() != null
+                && !(tuple.rest() instanceof ModuleType.Array)) return builtin("tuple") + "[" + typing + ".Any, ...]";
+        var alternatives = new StringJoiner(" | ");
+        var items = new ArrayList<String>();
+        for (int i = 0; i <= tuple.items().size(); i++) {
+            if (i >= tuple.required()) {
+                if (i == tuple.items().size() && tuple.rest() instanceof ModuleType.Array array) {
+                    String tail = builtin("tuple") + "[" + render(array.element()) + ", ...]";
+                    if (items.isEmpty()) {
+                        alternatives.add(tail);
+                        break;
+                    }
+                    items.add("*" + tail);
+                }
+                alternatives.add(builtin("tuple") + "[" + (items.isEmpty() ? "()" : String.join(", ", items)) + "]");
+            }
+            if (i < tuple.items().size()) items.add(render(tuple.items().get(i)));
+        }
+        return alternatives.toString();
     }
 
     private String callable(ModuleType.Function function) {

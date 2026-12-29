@@ -62,14 +62,21 @@ public interface ModuleType {
         }
     }
 
-    record Tuple(List<ModuleType> items) implements ModuleType {
+    /// Fixed prefix, optional suffix and an optional spread type such as Array<T>.
+    record Tuple(List<ModuleType> items, int required, ModuleType rest) implements ModuleType {
         public Tuple {
             items = List.copyOf(items);
+            if (required < 0 || required > items.size()) throw new IllegalArgumentException("Invalid tuple arity");
+        }
+
+        public Tuple(List<ModuleType> items) {
+            this(items, items.size(), null);
         }
 
         @Override
         public void forEachChild(Consumer<? super ModuleType> sink) {
             items.forEach(sink);
+            if (rest != null) sink.accept(rest);
         }
     }
 

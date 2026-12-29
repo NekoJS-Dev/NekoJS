@@ -38,7 +38,8 @@ final class PythonModuleSignatures {
         return switch (type) {
             case ModuleType.Named named -> name.equals(named.name()) ? 1 : uses(named.arguments(), name);
             case ModuleType.Array array -> uses(array.element(), name);
-            case ModuleType.Tuple tuple -> uses(tuple.items(), name);
+            case ModuleType.Tuple tuple -> uses(tuple.items(), name)
+                    + (tuple.rest() == null ? 0 : uses(tuple.rest(), name));
             case ModuleType.Union union -> uses(union.members(), name);
             case ModuleType.Intersection intersection -> uses(intersection.members(), name);
             case ModuleType.Function fn -> signatures(fn.signatures(), name);

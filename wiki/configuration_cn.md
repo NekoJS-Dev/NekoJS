@@ -98,7 +98,7 @@ frontend = "exampleaddon:jsx"
 frontend = "nekojs:tsx"
 ```
 
-未指定前端时，`.js`、`.mjs`、`.cjs` 默认使用 `nekojs:javascript`，`.ts` 使用 `nekojs:typescript`，`.jsx` 使用 `nekojs:jsx`，`.tsx` 使用 `nekojs:tsx`，`.py` 使用 `nekojs:python`。安装插件不会改变这些选择。其他扩展名在没有指定 ID 时使用最后一个匹配的注册项。指定的前端缺失或不支持该扩展名时，启动会报告 `NEKO-1030` 和可用前端，修复后再重启。
+未指定前端时，`.js`、`.mjs`、`.cjs` 默认使用 `nekojs:javascript`，`.ts`、`.mts`、`.cts` 使用 `nekojs:typescript`，`.jsx` 使用 `nekojs:jsx`，`.tsx` 使用 `nekojs:tsx`，`.py` 使用 `nekojs:python`。每个扩展名都可以单独配置。ES 模块用 `.mts`，CommonJS 用 `.cts`。安装插件不会改变这些选择。其他扩展名在没有指定 ID 时使用最后一个匹配的注册项。指定的前端缺失或不支持该扩展名时，启动会报告 `NEKO-1030` 和可用前端，修复后再重启。
 
 这些选项用于用户脚本和开发环境的 MixinJS 工作区声明。插件在注册脚本模块时可以为每个模块指定前端。内置的 Node 模块和错误面板也各自指定了前端，切换用户脚本的编译器不会影响它们。离线工具默认只加载随包插件。
 

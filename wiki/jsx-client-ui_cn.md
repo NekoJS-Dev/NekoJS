@@ -7,12 +7,12 @@
 
 在 NekoJS 里，你可以直接用 JSX 写游戏内的交互界面：按钮、输入框、滑块、页签、弹窗，甚至多窗口桌面。你只需要声明界面长什么样、状态怎么变，排版、渲染、焦点切换和键鼠事件都由 NekoJS 自动处理。
 
-> **平台要求**：仅在 **NeoForge 26.1.2 / 26.2.0 / 26.3.0 / 26.4.0** 的客户端可用。脚本放在 `client_scripts/` 下，通过全局对象 `ClientUI` 创建界面。Fabric、NeoForge 1.21.1 及专用服务端没有 `ClientUI`（详见 [平台与兼容性](platform-compatibility_cn)）。
+> **适用平台**　当前支持的 NeoForge 和 Fabric 客户端均可使用 `ClientUI`。将界面脚本放在 `nekojs/client_scripts/` 下。专用服务端没有这个全局对象。版本列表见[平台与兼容性](platform-compatibility_cn)。
 
 <a id="wiki-section-2"></a>
 ## 1. 准备工作
 
-`ClientUI` 需要 automatic 模式。默认的 classic 模式可以编译 JSX，但它的片段 `<>...</>` 与界面运行时不兼容。先在 `nekojs/config/engine.toml` 中启用自动运行时。
+默认的 classic 模式和 automatic 模式都支持界面与片段 `<>...</>`。本教程使用 automatic 模式。在 `nekojs/config/engine.toml` 中开启以下选项。
 
 ```toml
 jsxAutomaticRuntime = true
@@ -431,7 +431,7 @@ ClientEvents.hud(painter => {
 })
 ```
 
-> **当前限制（暂不支持）**：Fabric 与 NeoForge 1.21.1 平台、真实容器槽位与背包物品同步、CSS、网格布局、动画、阴影、渐变、React Hooks（`useState` 等）、拖放、虚拟列表、多行文本框以及输入法候选框（IME）。
+> **当前限制**　尚未支持真实容器槽位与背包物品同步、CSS、网格布局、动画、阴影、渐变、React Hooks（`useState` 等）、拖放、虚拟列表、多行文本框和输入法候选框（IME）。
 
 继续阅读 [TypeScript 与 JSX](typescript-and-jsx_cn)、[客户端绘制与后处理](client-rendering_cn)、[事件参考](event-reference_cn) 与 [平台与兼容性](platform-compatibility_cn)。
 

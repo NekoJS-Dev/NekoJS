@@ -180,8 +180,8 @@ class NekoPythonPrepareTest {
 
     @Test
     void pythonLoweringErrorCarriesTheAuthoredStatementLine() throws Exception {
-        // Slice assignment reaches the lowering stage before it is rejected.
-        Path file = write("py/bad_emit.py", "value = 1\nother = [2]\nother[:] = [value]\n");
+        // The call is syntactically valid, but lowering rejects the extra argument.
+        Path file = write("py/bad_emit.py", "value = 1\nother = [2]\nsorted(other, value)\n");
 
         NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
                 assertThrows(Exception.class, () -> cache.prepare(file)),

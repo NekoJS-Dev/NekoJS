@@ -5,9 +5,9 @@ import com.tkisor.nekojs.core.compiler.js.JsCode;
 import com.tkisor.nekojs.core.types.TypeRef;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -21,9 +21,12 @@ final class Declarations {
     private final Syntax tree;
     private final List<Reference> exports = new ArrayList<>();
     private final List<Reference> references = new ArrayList<>();
-    private final Set<Scope.TypeBinding> ambientEnums = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<Scope.TypeBinding, EnumConstants> ambientEnums = new IdentityHashMap<>();
+    private final Map<Reference, ConstantRead> reads = new IdentityHashMap<>();
     private int qualifiedDepth;
     private boolean moduleDeclaration;
+    private boolean requireAlias;
+    private int exportAssignment = -1;
 
     Declarations(EcmaParser parser) {
         p = parser;
@@ -31,15 +34,50 @@ final class Declarations {
         tree = p.tree;
     }
 
-    boolean hasModuleDeclaration() { return moduleDeclaration; }
+    boolean hasModuleDeclaration() { return moduleDeclaration && !requireAlias; }
 
     boolean hasQualifiedBindings() { return qualifiedDepth != 0; }
 
     void reference(Reference ref) { references.add(ref); }
 
+    /// Resolve only after binding. A declaration may follow its use and a later local
+    /// declaration may shadow the enum for the entire enclosing scope.
+    private static final class ConstantRead {
+        final String key;
+        final boolean tag;
+        String replacement;
+
+        ConstantRead(String key, boolean tag) {
+            this.key = key;
+            this.tag = tag;
+        }
+    }
+
+    JsCode access(Reference ref, String key, boolean tag, JsCode original) {
+        var read = new ConstantRead(key, tag);
+        reads.put(ref, read);
+        return out -> {
+            if (read.replacement == null) original.print(out);
+            else out.anchored(read.replacement, ref.at());
+        };
+    }
+
+    void access(Reference ref, String key, int mark, int start) {
+        if (!p.typed || key.equals("of") && in.is("<")) return;
+        switch (in.peek().text()) {
+            case "=", "++", "--", "+=", "-=", "*=", "/=", "%=", "**=", "|=", "&=", "^=", "&&=", "||=",
+                    "??=", "<<=", ">>=", ">>>=" -> { return; }
+        }
+        var original = tree.region(mark, start, in.pos());
+        tree.replace(start, in.pos(), access(ref, key, false, original));
+    }
+
     /// A later value declaration can merge with an earlier type declaration.
     /// Never infer an export's runtime availability from another file.
     void validateBindings() {
+        if (exportAssignment >= 0 && p.scope.resolve("module") != null) {
+            throw in.source.error(exportAssignment, "An export assignment requires the CommonJS module binding");
+        }
         for (var ref : exports) {
             Scope scope = ref.scope();
             String name = ref.name();
@@ -48,10 +86,19 @@ final class Declarations {
             }
         }
         if (ambientEnums.isEmpty()) return;
+        int budget = 4 << 20;
         for (var ref : references) {
-            if (ambientEnums.contains(ref.scope().type(ref.name())) && ref.scope().resolve(ref.name()) == null) {
+            var constants = ambientEnums.get(ref.scope().type(ref.name()));
+            if (constants == null || ref.scope().resolve(ref.name()) != null) continue;
+            var read = reads.get(ref);
+            Object value = read == null ? null : constants.values.get(read.key);
+            if (value == null || read.tag && !(value instanceof String)) {
                 throw in.source.error(ref.at(), "Declared const enum '" + ref.name()
-                        + "' has no runtime value. Define it as a local enum or import a value");
+                        + "' has no runtime value. Select a statically known member or import a value");
+            }
+            read.replacement = value instanceof String s ? JsCode.quote(s) : "(" + Literals.numericText((double) value) + ")";
+            if ((budget -= read.replacement.length()) < 0) {
+                throw in.source.error(ref.at(), "Constant enum output limit exceeded");
             }
         }
     }
@@ -59,19 +106,46 @@ final class Declarations {
     boolean statement() {
         int start = in.start();
         int mark = tree.mark();
+        var annotations = p.decorators.read();
         boolean exported = in.eat("export");
         boolean nested = exported && p.scope.container != null;
         if (exported && !nested && !p.moduleScope()) {
             throw in.source.error(start, "An export declaration requires module or namespace scope");
         }
         boolean defaultExport = exported && in.eat("default");
+        if (exported && annotations == null) annotations = p.decorators.read();
+        if (annotations != null && !in.is("class") && !(in.is("abstract") && in.next().is("class"))) {
+            throw p.decorators.unsupported(annotations);
+        }
         boolean publish = exported && !nested;
+        if (publish && p.typed && !defaultExport && in.eat("=")) {
+            if (exportAssignment >= 0) throw in.source.error(start, "Duplicate export assignment");
+            exportAssignment = start;
+            var module = new Reference(start, p.scope, "module");
+            p.commonJs.add(module);
+            tree.replace(start, in.pos(), new JsCode.Text("module.exports =", start));
+            var value = p.expr.assignment();
+            if (p.api != null) p.api.assignment(p.scope, new Member(start, module, "exports", start, -1), value);
+            p.endStatement();
+            p.scope.runtime = true;
+            return true;
+        }
         if (publish) moduleDeclaration = true;
-        if (exported && in.is("=")) throw in.error("Use an ES module export instead of export =");
         if (nested) tree.erase(start, in.pos());
-        if (!exported && in.is("import") && !in.next().is("(") && !in.next().is(".")) {
-            if (!p.moduleScope()) throw in.error("A static import requires module scope");
-            in.take();
+        boolean afterUsing = p.scope.parent == null && p.scope.resources != null;
+        if (afterUsing && publish) {
+            if (defaultExport && !in.is("class") && !in.is("function") && !in.is("async")) {
+                tree.replace(start, in.pos(), p.scope.resources.defaultAssignment(start));
+            } else if (!in.is("let") && !in.is("const") && !in.is("var") && !in.is("type") && !in.is("interface")) {
+                throw in.source.error(start, "Move this export before the first top-level using declaration");
+            }
+        }
+        if (!defaultExport && in.is("import") && !in.next().is("(") && !in.next().is(".")) {
+            if (!p.moduleScope() && p.scope.container == null) throw in.error("A static import requires module scope");
+            int importStart = in.take().start();
+            if (p.typed && aliasImport(importStart, exported, nested)) return true;
+            if (afterUsing) throw in.source.error(start, "Move static imports before the first top-level using declaration");
+            if (exported || !p.moduleScope()) throw in.source.error(start, "Expected an import alias");
             moduleDeclaration = true;
             moduleItems(start, mark, true);
             return true;
@@ -117,11 +191,11 @@ final class Declarations {
             }
             if (in.is("const") && in.next().is("enum")) in.take();
             if (in.eat("enum")) {
-                enumeration(mark, start, exported);
+                enumeration(mark, start, exported, false);
                 return true;
             }
             if (in.is("abstract") && in.next().is("class")) p.flag("abstract");
-            if (in.is("using") && declarationNameFollows()) throw in.error("Resource declarations are unsupported");
+            if (in.is("using") && declarationNameFollows()) throw in.error("A using declaration cannot be exported");
         }
 
         Token name = null;
@@ -132,7 +206,7 @@ final class Declarations {
             if (p.api != null) p.api.value(p.scope, name, function.value(), start, function.overload(), publish, defaultExport);
             if (function.overload()) { erase(mark, start); return true; }
         } else if (in.is("class")) {
-            var cls = p.classValue(true, defaultExport);
+            var cls = p.classValue(true, publish, defaultExport, annotations, mark, start);
             name = cls.name();
             if (p.api != null) p.api.value(p.scope, name, cls.value(), start, false, publish, defaultExport);
         } else if (in.is("const") || in.is("let") || in.is("var")) {
@@ -164,6 +238,64 @@ final class Declarations {
         return name.name() && !name.newline() && !name.is("in") && !name.is("instanceof");
     }
 
+    void validateModuleMode(boolean esm) {
+        if (exportAssignment >= 0 && esm) throw in.source.error(exportAssignment,
+                "An export assignment cannot be combined with runtime ESM syntax");
+    }
+
+    private boolean aliasImport(int start, boolean exported, boolean nested) {
+        int mark = tree.mark();
+        int cursor = in.pos();
+        boolean typeOnly = in.is("type") && in.next().name() && in.eat("type");
+        if (!in.peek().name() || !in.next().is("=")) {
+            in.reset(cursor);
+            return false;
+        }
+        Token id = in.take();
+        in.take();
+        int prefixEnd = in.pos();
+        Token root = in.name();
+        boolean external = root.is("require") && in.eat("(");
+        String from = null;
+        Value target;
+        if (external) {
+            if (!p.moduleScope()) throw in.source.error(start, "External import aliases require module scope");
+            if (!in.peek().string()) throw in.error("Expected a module specifier");
+            from = Literals.string(in.take());
+            in.require(")");
+            target = new Unknown(root.start());
+        } else {
+            target = typeOnly ? new Unknown(root.start()) : p.reference(root, false);
+            while (in.eat(".")) {
+                Token key = in.name();
+                target = target instanceof Reference ref
+                        ? new Member(root.start(), ref, key.text(), key.start(), key.end()) : new Unknown(root.start());
+            }
+        }
+        p.endStatement();
+        opaqueType(id);
+        if (typeOnly) {
+            if (external) moduleDeclaration = true;
+            erase(mark, start);
+            return true;
+        }
+        requireAlias |= external;
+        var symbol = p.bind(id.text());
+        if (symbol.declared) throw in.source.error(id.start(), "Duplicate import binding " + id.text());
+        symbol.declared = true;
+        p.scope.runtime = true;
+        boolean publish = exported && !nested;
+        if (publish) p.moduleAt(start);
+        var rest = tree.region(mark, prefixEnd, in.pos());
+        tree.replace(start, in.pos(), JsCode.compose(start, "const ", id.text(), " =", rest));
+        if (nested) expose(id);
+        if (p.api != null) {
+            p.api.value(p.scope, id, target, start, false, publish, false);
+            if (external) p.api.imported(symbol, from, "default");
+        }
+        return true;
+    }
+
     private void erase(int mark, int start) {
         tree.discard(mark);
         if (p.scope.runtime && !in.done() && switch (in.peek().text()) {
@@ -177,12 +309,16 @@ final class Declarations {
         Token kind = in.take();
         var owner = kind.is("var") ? p.scope.varScope() : p.scope;
         if (nested) tree.erase(kind.start(), kind.end());
+        boolean hoist = publish && p.scope.resources != null;
+        if (hoist) tree.erase(start, kind.end());
         while (true) {
             int patternStart = in.start();
             int mark = tree.mark();
             boolean simple = in.peek().name();
+            if (hoist && !simple) throw in.error("Use a named export after a top-level using declaration");
             if (nested && !simple) tree.insert(patternStart, kind.text() + " ");
             var names = p.binding(owner);
+            if (hoist) p.scope.resources.export(names.getFirst().text());
             int patternEnd = in.pos();
             p.flag("!");
             TypeRef type = p.annotation();
@@ -190,8 +326,10 @@ final class Declarations {
             Value value = null;
             if (in.eat("=")) {
                 value = p.expr.assignment(loop);
-                if (simple && kind.is("const") && value instanceof FunctionValue function) {
-                    owner.bind(names.getFirst().text()).signature = function.signature();
+                if (p.checks != null && simple && kind.is("const")) {
+                    var symbol = owner.bind(names.getFirst().text());
+                    if (value instanceof FunctionValue function) symbol.signature = function.signature();
+                    if (value instanceof Fields fields && type == null) symbol.members = fields;
                 }
                 p.expect(type, value);
             } else if (kind.is("const") && !loop) throw in.error("Expected a const initializer");
@@ -267,12 +405,9 @@ final class Declarations {
     private void ambient(Set<String> references) {
         if (in.is("type") || in.is("interface")) { typeDeclaration(); return; }
         if (in.is("const") && in.next().is("enum")) {
+            int start = in.take().start();
             in.take();
-            in.take();
-            Token name = in.name();
-            opaqueType(name);
-            ambientEnums.add(p.scope.type(name.text()));
-            p.types.balanced("{", "}");
+            enumeration(tree.mark(), start, false, true);
             in.eat(";");
             return;
         }
@@ -330,7 +465,6 @@ final class Declarations {
             boolean list = true;
             if (importing && in.peek().name()) {
                 bindings.add(new ImportName("default", in.name()));
-                if (in.is("=")) throw in.error("Use an ES module import instead of import =");
                 list = in.eat(",");
             }
             if (list && in.eat("*")) {
@@ -432,7 +566,9 @@ final class Declarations {
             bodyEnd = in.pos();
         } else {
             bodyStart = in.require("{").end();
+            p.beginStatements();
             while (!in.is("}")) p.statement();
+            p.resources.finish(in.start());
             bodyEnd = in.take().start();
         }
         qualifiedDepth--;
@@ -455,13 +591,13 @@ final class Declarations {
 
     private record EnumMember(int at, String key, JsCode value, boolean string) {}
 
-    private void enumeration(int mark, int start, boolean exported) {
+    private void enumeration(int mark, int start, boolean exported, boolean ambient) {
         Token id = in.name();
         String name = id.text();
         p.names.reserve(name);
         Scope parent = p.scope;
-        parent.runtime = true;
-        var introduction = introduction(parent, name, exported);
+        if (!ambient) parent.runtime = true;
+        var introduction = ambient ? null : introduction(parent, name, exported);
         p.scope = new Scope(parent, true);
         Scope inner = p.scope;
         inner.container = name;
@@ -470,7 +606,7 @@ final class Declarations {
         in.require("{");
         var members = new ArrayList<EnumMember>();
         boolean attached = exported && parent.container != null;
-        var symbol = parent.bind(name);
+        var symbol = ambient ? new Scope.Symbol() : parent.bind(name);
         if (attached) symbol.enumeration = parent.namespace.enums.computeIfAbsent(name, EnumConstants::new);
         if (symbol.enumeration == null) symbol.enumeration = new EnumConstants(name);
         inner.enumConstants = symbol.enumeration;
@@ -480,10 +616,16 @@ final class Declarations {
         String priorKey = null;
         while (!in.eat("}")) {
             boolean computed = in.eat("[");
-            if (computed && !in.peek().string()) throw in.error("Expected a string literal enum key");
-            Token key = in.peek().string() ? in.take() : in.name();
+            Token key = in.peek();
+            String label;
+            if (computed && in.eat("`")) {
+                if (in.templateSegment()) throw in.source.error(key.start(), "Expected a static string literal enum key");
+                label = Literals.templatePart(in.text.substring(key.end(), in.pos() - 1));
+            } else {
+                if (computed && !key.string()) throw in.error("Expected a string literal enum key");
+                label = Literals.string(key.string() ? in.take() : in.name());
+            }
             if (computed) in.require("]");
-            String label = Literals.string(key);
             if (label == null) throw in.source.error(key.start(), "Invalid enum member name");
             String quoted = new com.google.gson.JsonPrimitive(label).toString();
             Object constant = null;
@@ -530,6 +672,10 @@ final class Declarations {
             parent.types.put(name + "." + label, member);
             if (attached) parent.namespace.types.put(name + "." + label, member);
         });
+        if (ambient) {
+            ambientEnums.put(binding, inner.enumConstants);
+            return;
+        }
         if (p.api != null) p.api.enumeration(parent, id, constants, start, exported && !attached);
         tree.replace(start, in.pos(), out -> {
             inner.parameter = inner.shadowed ? p.names.allocate(name) : name;

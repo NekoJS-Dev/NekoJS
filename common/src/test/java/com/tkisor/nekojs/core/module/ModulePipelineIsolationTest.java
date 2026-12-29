@@ -68,6 +68,9 @@ class ModulePipelineIsolationTest {
     execution delegation side and are asserted separately. */
     private static final List<String> RESOLUTION_FILES = List.of(
             "core/module/NekoModuleResolver.java",
+            "core/module/ModulePattern.java",
+            "core/module/PackageManifest.java",
+            "core/module/ProjectPaths.java",
             "core/module/NekoModuleDependencyGraph.java",
             "core/module/ModuleReloadCoordinator.java",
             "core/module/esm/NekoEsmLinker.java",
@@ -144,6 +147,7 @@ class ModulePipelineIsolationTest {
                 NekoScriptLanguage.class, NekoSourceMapBuilder.class, NekoPreparedModule.class,
                 NekoModulePipeline.class, NekoModulePipelineCache.class, NekoTrustApprovedSource.class,
                 NekoModuleError.class, NekoModuleResolver.class, NekoModuleDependencyGraph.class,
+                ModulePattern.class, PackageManifest.class, ProjectPaths.class,
                 ModuleReloadCoordinator.class, NekoEsmLinker.class, NekoNativeEsmSourceRewriter.class);
         List<String> violations = new ArrayList<>();
         for (Class<?> type : pureClasses) {

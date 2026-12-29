@@ -34,6 +34,26 @@ final class ExpressionParser {
     Value forInitializer() { return parse(1, true); }
     Value assignment(boolean noIn) { return parse(2, noIn); }
 
+    void decorator() {
+        if (in.eat("(")) {
+            expression();
+            in.require(")");
+        } else {
+            if (!in.peek().name()) throw in.error("Expected a decorator expression");
+            p.reference(in.take(), false);
+        }
+        while (true) {
+            if (in.eat(".")) in.name();
+            else if (in.is("<")) {
+                int start = in.start();
+                p.types.arguments();
+                tree.erase(start, in.pos());
+                arguments();
+            } else if (in.is("(")) arguments();
+            else break;
+        }
+    }
+
     private int precedence(String op) {
         return switch (op) {
             case "," -> 1;
@@ -81,6 +101,7 @@ final class ExpressionParser {
                         if (ref.name().equals("module") && key.is("exports") || ref.name().equals("exports")) {
                             p.commonJs.add(ref);
                         }
+                        p.declarations.access(ref, key.text(), operandMark, at);
                         left = new Member(at, ref, key.text(), key.start(), op.equals(".") ? key.end() : -1);
                     } else if (p.api != null && left instanceof Member member
                             && member.receiver().name().equals("module") && member.name().equals("exports")) {
@@ -96,6 +117,8 @@ final class ExpressionParser {
                     }
                     Value index = expression();
                     in.require("]");
+                    if (index instanceof Scalar literal && literal.value() instanceof String key
+                            && left instanceof Reference ref) p.declarations.access(ref, key, operandMark, at);
                     if (p.api != null && index instanceof Scalar literal && literal.value() instanceof String key
                             && left instanceof Reference ref) {
                         left = new Member(at, ref, key, literal.at(), -1);
@@ -110,7 +133,7 @@ final class ExpressionParser {
                     int mark = in.pos();
                     List<TypeRef> args = typeArguments();
                     if (args != null) {
-                        if (left instanceof Reference && in.is("(")) callTypes = args;
+                        if (in.is("(")) callTypes = args;
                         if (left instanceof Member m && m.name().equals("of") && m.directEnd() == mark && in.is("(")) {
                             if (in.next().is(")")) {
                                 int end = in.pos();
@@ -129,11 +152,9 @@ final class ExpressionParser {
                 if (in.is("(")) {
                     if (typed && left instanceof Member m && m.name().equals("of")) p.invalidSchemaCalls.add(m);
                     var args = arguments();
-                    if (left instanceof Reference ref) {
-                        if (ref.name().equals("super")) p.scope.functionScope().superCalls++;
-                        if (p.checks != null) p.checks.call(ref, callTypes, args);
-                    }
-                    left = p.api == null ? new Invocation(at, left) : p.api.invocation(at, left, args);
+                    if (left instanceof Reference ref && ref.name().equals("super")) p.scope.functionScope().superCalls++;
+                    if (p.checks != null) p.checks.call(left, callTypes, args.prefix(), args.spread());
+                    left = p.api == null ? new Invocation(at, left) : p.api.invocation(at, left, args.prefix());
                     continue;
                 }
                 if (in.eat("`")) {
@@ -180,8 +201,18 @@ final class ExpressionParser {
                     assignment(noIn);
                 } else {
                     Value right = parse(level == 2 || level == 14 ? level : level + 1, noIn);
-                    if (op.equals("=") && left instanceof Reference ref && p.checks != null) {
-                        p.checks.assign(ref, right);
+                    if (p.checks != null && level == 9) {
+                        TypeOf type = left instanceof TypeOf l ? l : right instanceof TypeOf r ? r : null;
+                        var other = left == type ? right : left;
+                        if (type != null && other instanceof Scalar s && s.value() instanceof String kind
+                                && LocalTypes.primitive(kind)) {
+                            left = new Guard(at, type.target(), kind, op.startsWith("="));
+                            continue;
+                        }
+                    }
+                    if (level == 2 && p.checks != null) {
+                        if (left instanceof Reference ref) p.checks.assign(ref, op.equals("=") ? right : null);
+                        if (left instanceof Member member) p.checks.assign(member.receiver(), null);
                     }
                     if (p.api != null && op.equals("=")) {
                         p.api.assignment(p.scope, left, right);
@@ -250,7 +281,7 @@ final class ExpressionParser {
                 if (in.eat(",")) { values.add(new Unknown(in.pos())); continue; }
                 boolean spread = in.eat("...");
                 Value item = assignment();
-                values.add(spread ? new Unknown(item.at()) : item);
+                values.add(spread ? new Spread(item.at()) : item);
                 if (!in.eat(",")) { in.require("]"); break; }
             }
             return new Elements(at, values);
@@ -263,14 +294,18 @@ final class ExpressionParser {
         } else if (op.equals("function")) {
             var function = p.function(false, false, false);
             if (p.api != null) return function.value();
-        } else if (op.equals("class")) {
-            var result = p.classValue(false, false);
+        } else if (op.equals("class") || typed && op.equals("@")) {
+            int mark = tree.mark();
+            var annotations = p.decorators.read();
+            if (!in.is("class")) throw p.decorators.unsupported(annotations);
+            var result = p.classValue(false, false, false, annotations, mark, at);
             if (result.value() != null) return result.value();
         } else if (op.equals("new") && in.next().is(".")) {
             in.take();
         } else if (PREFIX.contains(op)) {
             in.take();
             Value operand = parse(15);
+            if (p.checks != null && op.equals("typeof") && operand instanceof Reference ref) return new TypeOf(at, ref);
             if (op.equals("-") && operand instanceof Scalar scalar && scalar.value() instanceof Double n) {
                 return new Scalar(at, -n);
             }
@@ -310,8 +345,7 @@ final class ExpressionParser {
             boolean interpolation = in.templateSegment();
             if (constants != null) {
                 String text = in.text.substring(start, in.pos() - (interpolation ? 2 : 1));
-                String cooked = com.tkisor.nekojs.core.compiler.NekoSourceLexerBase.decodeString(
-                        "`" + text.replace("\r\n", "\n").replace('\r', '\n') + "`");
+                String cooked = Literals.templatePart(text);
                 value = constants.binary(at, "+", value, new Constant(at, cooked));
             }
             if (!interpolation) return value;
@@ -321,7 +355,9 @@ final class ExpressionParser {
         }
     }
 
-    private List<Value> arguments() {
+    private record Arguments(List<Value> prefix, boolean spread) {}
+
+    private Arguments arguments() {
         in.require("(");
         var args = new ArrayList<Value>();
         boolean spread = false;
@@ -331,7 +367,7 @@ final class ExpressionParser {
             if (!spread) args.add(value);
             if (!in.eat(",")) { in.require(")"); break; }
         }
-        return args;
+        return new Arguments(args, spread);
     }
 
     private Fields object(int at) {
@@ -349,7 +385,7 @@ final class ExpressionParser {
                 Value value;
                 if (in.eat(":")) value = assignment();
                 else if (in.is("(") || typed && in.is("<")) {
-                    var method = p.method(false, false, async || generator, in.start(), tree.mark());
+                    var method = p.method(false, false, async, generator, in.start(), tree.mark());
                     value = p.api == null ? new Unknown(at) : new Typed(key == null ? at : key.start(), p.scope,
                             getter ? method.signature().returns() : method.signature(), method.directReturn());
                 } else {

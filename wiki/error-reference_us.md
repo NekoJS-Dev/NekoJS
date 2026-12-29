@@ -72,6 +72,7 @@ Codes such as `CONTROL_DISABLED` and `INDEX_UNAVAILABLE` returned by the AI quer
 | `NEKO-1036` | schema validation failed | `parse` rejected the input. Fix the data at the paths in `error.issues` or use `safeParse` to handle failure |
 | `NEKO-1037` | invalid script module catalog | Check module names and aliases for collisions. Verify the frontend ID, file extension, dependencies and export declarations. |
 | `NEKO-1038` | script module installation failed | Use the module and source file named in the log to check compilation, imports and initialization. Registered modules must install synchronously. |
+| `NEKO-1039` | invalid module path or package entry | Check the project paths mapping and the requested package's `main` or `exports` target. Use a public subpath and the correct `import` or `require` condition. |
 
 <a id="wiki-section-5"></a>
 ## Log output limit

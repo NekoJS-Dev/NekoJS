@@ -19,9 +19,9 @@ Status values in the tables:
 <a id="wiki-section-2"></a>
 ## Summary
 
-- Works: dict merge `|`, the walrus operator `:=`, `match` / `case` (some patterns), and type annotations (including `int | str`, `list[int]` and `Self`; all are ignored).
-- Doesn't work: `async` / `await`, positional-only `/` and keyword-only `*` parameters, `except*`, the `type` statement and `[T]` generic syntax, and t-strings.
-- There is no Python standard library, so modules such as `typing`, `asyncio` and `tomllib` can't be imported. You can write `Self` or `List` in annotations, but don't write `from typing import ...`.
+- You can use parameter separators, dict merging, assignment expressions and common patterns. Probe reads annotations on exported functions.
+- Async functions use JavaScript promises. Exception groups with `except*`, metaclasses and t-strings remain unsupported.
+- Selected features of `math`, `json`, `typing`, `statistics`, `itertools` and `asyncio` are importable, including `from typing import List`. See [Python scripts](python-scripts_us) for supported functions.
 
 <a id="wiki-section-3"></a>
 ## Python 3.8
@@ -29,8 +29,8 @@ Status values in the tables:
 | Feature | Example | Status | Notes |
 |---|---|---|---|
 | Walrus operator | `if (n := len(xs)) > 3:` | Yes | This can introduce `n` |
-| Positional-only parameters | `def f(a, /, b):` | No | Parse error |
-| f-string `=` for debugging | `f'{x=}'` | No | Compilation fails. Write `f'x={x}'` instead |
+| Positional-only parameters | `def f(a, /, b):` | Yes | Supply parameters before `/` by position |
+| f-string `=` for debugging | `f'{x=}'` | Yes | Produces `x=3` when `x` is 3 |
 
 <a id="wiki-section-4"></a>
 ## Python 3.9
@@ -39,7 +39,7 @@ Status values in the tables:
 |---|---|---|---|
 | Dict merge operators | `a \| b`, `a \|= b` | Yes | The right side wins on duplicate keys. `\|=` updates the left dict in place |
 | Built-in generic annotations | `x: list[int] = []` | Works | The annotation is ignored |
-| `str.removeprefix` / `removesuffix` | `s.removeprefix('a')` | No | Runtime error. Use a slice instead |
+| `str.removeprefix` / `removesuffix` | `s.removeprefix('a')` | Yes | Removes one exact prefix or suffix |
 
 <a id="wiki-section-5"></a>
 ## Python 3.10
@@ -48,7 +48,7 @@ Status values in the tables:
 |---|---|---|---|
 | `match` / `case` | `match x:` | Partly | Supports literals, `_`, captures, `\|`, sequences, nested dicts and `if` guards. Class patterns accept keywords, a single value for built-ins and positional attributes declared in `__match_args__` |
 | Union type annotations | `def f(x: int \| str):` | Works | The annotation is ignored |
-| Parenthesized context managers | `with (a as x, b as y):` | No | Drop the parentheses: `with a as x, b as y:` |
+| Parenthesized context managers | `with (a as x, b as y):` | Yes | Managers exit in reverse order |
 
 <a id="wiki-section-6"></a>
 ## Python 3.11
@@ -58,25 +58,25 @@ Status values in the tables:
 | Exception groups | `except* ValueError:` | No | Parse error |
 | Exception notes | `e.add_note('...')` | No | |
 | `Self` annotation | `def copy(self) -> Self:` | Works | The annotation is ignored |
-| `asyncio.TaskGroup`, `tomllib` | | No | No standard library |
+| `asyncio.TaskGroup`, `tomllib` | | No | The bundled modules do not provide these APIs |
 
 <a id="wiki-section-7"></a>
 ## Python 3.12
 
 | Feature | Example | Status | Notes |
 |---|---|---|---|
-| `type` statement | `type Pair = tuple[int, int]` | No | Parse error |
-| Type parameter syntax | `def first[T](xs):` | No | Parse error. Remove `[T]` |
-| Relaxed f-strings | `f"{f"{x}"}"` | Partly | Same-quote nesting and comments inside fields work. Dynamic format widths and debug fields still fail |
-| `@override` | `@override` | No | Methods accept only `@staticmethod`, `@classmethod` and `@property` |
+| `type` statement | `type Pair = tuple[int, int]` | Partly | Probe extracts the alias. No runtime type object is created |
+| Type parameter syntax | `def first[T](xs):` | Partly | Type parameter declarations work without runtime checks |
+| Relaxed f-strings | `f"{f"{x}"}"` | Partly | Same-quote nesting and comments inside fields work. Dynamic widths and debug fields also work |
+| `@override` | `@override` | No | The bundled `typing` module does not define this decorator |
 
 <a id="wiki-section-8"></a>
 ## Python 3.13
 
 | Feature | Example | Status | Notes |
 |---|---|---|---|
-| Type parameter defaults | `class Box[T = int]:` | No | Type parameter syntax itself isn't supported |
-| `@deprecated` | `@deprecated('use g')` | No | Decorators can't take arguments |
+| Type parameter defaults | `class Box[T = int]:` | Partly | Parsed. Probe keeps the parameter name only |
+| `@deprecated` | `@deprecated('use g')` | Partly | User-defined decorator factories work. This function is not bundled |
 | New REPL, free-threaded builds | | N/A | |
 
 <a id="wiki-section-9"></a>
@@ -85,19 +85,19 @@ Status values in the tables:
 | Feature | Example | Status | Notes |
 |---|---|---|---|
 | Template strings (t-strings) | `t'hello {name}'` | No | Parse error |
-| Deferred evaluation of annotations | | N/A | NekoJS ignores annotations anyway |
+| Deferred annotation evaluation | | N/A | Annotations contribute to type information without evaluation at definition time |
 
 <a id="wiki-section-10"></a>
-## Older syntax that doesn't work
+## Other common features
 
-These aren't new features, but people often ask about them:
+These features affect function scope, asynchronous execution and class behavior.
 
-| Syntax | Status | Alternative |
+| Syntax | Status | Notes |
 |---|---|---|
-| `async` / `await`, `async for`, `async with` | No | Use event callbacks |
-| `global` / `nonlocal` | No | Keep state in a dict or list |
-| `str.format` | No | f-strings |
-| Multiple base classes | No | Single inheritance or composition |
+| `async` / `await`, `async for`, `async with` | Partly | Calling an async function starts execution immediately and returns a promise |
+| `global` / `nonlocal` | Yes | Declare inside a function before first use |
+| `str.format` | Partly | Supports common positional, named, attribute, index and width fields |
+| Multiple base classes | Partly | Python classes use C3 method resolution. Avoid replacing base methods after defining subclasses |
 
 For the full list of unsupported syntax and alternatives, see [Python scripts](python-scripts_us).
 

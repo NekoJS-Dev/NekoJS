@@ -24,53 +24,9 @@ final class PythonRuntime {
     static final Set<String> BUILTIN_EXCEPTIONS = Set.of(
             "Exception", "ValueError", "TypeError", "KeyError", "IndexError", "RuntimeError",
             "AttributeError", "NameError", "UnboundLocalError", "ZeroDivisionError", "ArithmeticError", "LookupError",
-            "AssertionError", "OverflowError", "NotImplementedError", "StopIteration", "ImportError",
+            "AssertionError", "OverflowError", "NotImplementedError", "StopIteration", "StopAsyncIteration", "GeneratorExit", "ImportError",
             "OSError", "EOFError", "MemoryError", "RecursionError");
 
-
-    private static final String TRUTHY_HELPER =
-            "const __nekoTruthy = function (__v) {"
-            + " if (Array.isArray(__v) || __nekoIsRange(__v)) return __v.length > 0;"
-            + " if (__v instanceof Map || __v instanceof Set) return __v.size > 0;"
-            + " if (__nekoRecord(__v)) return __nekoSize(__v) > 0;"
-            + " return Boolean(__v); };";
-
-
-    /// Sequence repetition is linear in the size of the result. In-place list
-    /// repetition retains the original array so aliases observe the change.
-    private static final String MUL_HELPER = """
-            function __nekoMul(a, b, update = false) {
-              const left = Array.isArray(a) || typeof a === "string";
-              if (!left && !Array.isArray(b) && typeof b !== "string") return __nekoNumber(a) * __nekoNumber(b);
-              const seq = left ? a : b;
-              const copies = Math.max(0, __nekoPyIndex(left ? b : a));
-              if (typeof seq === "string") return seq.repeat(copies);
-              const size = seq.length;
-              const tuple = __nekoIsTuple(seq);
-              const out = update && left && !tuple ? seq : [];
-              if (copies === 0 || size === 0) {
-                out.length = 0;
-                return tuple ? __nekoTuple(out) : out;
-              }
-              const total = copies * size;
-              if (total > 0xffffffff) throw new OverflowError("sequence too large");
-              for (let i = out.length; i < total; i++) out.push(seq[i % size]);
-              return tuple ? __nekoTuple(out) : out;
-            }
-            """;
-
-    private static final String ADD_HELPER = """
-            function __nekoAdd(left, right) {
-              if (Array.isArray(left) && Array.isArray(right)) {
-                const tuple = __nekoIsTuple(left);
-                if (tuple !== __nekoIsTuple(right)) throw new TypeError("cannot concatenate list and tuple");
-                const result = left.concat(right);
-                return tuple ? __nekoTuple(result) : result;
-              }
-              if (typeof left === "string" && typeof right === "string") return left + right;
-              return __nekoNumber(left) + __nekoNumber(right);
-            }
-            """;
 
     /// Python's `str.replace(old, new[, count])` treats both strings literally, including
     /// `$` patterns in the replacement. An empty search string matches between characters
@@ -130,28 +86,6 @@ final class PythonRuntime {
             + " return __sign + \"0\".repeat(__w - __len) + __digits;"
             + "};";
 
-    private static final String IN_HELPER = """
-            const __nekoIn = function (item, values) {
-              if (values instanceof Map || values instanceof Set) return values.has(item);
-              if (Array.isArray(values)) return values.some(x => __nekoEqual(x, item));
-              if (typeof values === "string") {
-                if (typeof item !== "string") throw new TypeError("string membership requires a string");
-                return values.includes(item);
-              }
-              if (__nekoRecord(values)) return __nekoHas(values, item);
-              if (values != null && typeof values[Symbol.iterator] === "function") {
-                const iterator = values[Symbol.iterator]();
-                // Returning from a for-of loop would close a partially consumed generator.
-                for (;;) {
-                  const entry = iterator.next();
-                  if (entry.done) return false;
-                  if (__nekoEqual(entry.value, item)) return true;
-                }
-              }
-              throw new TypeError("expected an iterable");
-            };
-            """;
-
     private static final String SEQUENCE_HELPER = """
             const __nekoTupleBrand = Symbol.for("nekojs.python.tuple.v1");
             function __nekoTuple(items) {
@@ -193,10 +127,10 @@ final class PythonRuntime {
               *[Symbol.iterator]() {
                 for (let i = 0; i < this.length; i++) yield this.at(i);
               }
-              toString() {
-                return "range(" + this.start + ", " + this.stop + (this.step === 1 ? "" : ", " + this.step) + ")";
-              }
             }
+            __nekoProgression.prototype.toString = function() {
+              return "range(" + this.start + ", " + this.stop + (this.step === 1 ? "" : ", " + this.step) + ")";
+            };
             Object.defineProperty(__nekoProgression.prototype, __nekoRangeBrand, {value:true});
             function __nekoRange(...args) {
               if (args.length < 1 || args.length > 3) throw new TypeError("range expects 1 to 3 arguments");
@@ -209,29 +143,6 @@ final class PythonRuntime {
             }
             """;
 
-    /// An omitted reverse stop stays at -1, while an explicit -1 counts from the end.
-    private static final String SLICE_HELPER = """
-            function __nekoSlice(value, lo, hi, step) {
-              step = step === null ? 1 : __nekoPyIndex(step);
-              if (step === 0) throw new ValueError("slice step cannot be zero");
-              const string = typeof value === "string";
-              const items = string ? Array.from(value) : value;
-              const min = step > 0 ? 0 : -1, max = items.length + min;
-              function bound(index, fallback) {
-                if (index === null) return fallback;
-                index = __nekoPyIndex(index);
-                if (index < 0) index += items.length;
-                return Math.max(min, Math.min(max, index));
-              }
-              const start = bound(lo, step > 0 ? min : max);
-              const stop = bound(hi, step > 0 ? max : min);
-              if (__nekoIsRange(value)) return __nekoRange(value.at(start), value.at(stop), value.step * step);
-              const result = [];
-              for (let i = start; step > 0 ? i < stop : i > stop; i += step) result.push(items[i]);
-              return string ? result.join("") : __nekoIsTuple(value) ? __nekoTuple(result) : result;
-            }
-            """;
-
     /// Short-circuit without closing an iterator that the caller can still consume.
     private static final String QUANTIFY_HELPER = """
             function __nekoQuantify(values, match) {
@@ -240,74 +151,6 @@ final class PythonRuntime {
                 if (__nekoTruthy(item.value) === match) return match;
               }
               return !match;
-            }
-            """;
-
-    private static final String LEN_HELPER =
-            "const __nekoLen = function (__v) {"
-            + " if (typeof __v === 'string') return Array.from(__v).length;"
-            + " if (__v instanceof Map || __v instanceof Set) return __v.size;"
-            + " if (__nekoRecord(__v)) return __nekoSize(__v);"
-            + " if (__v != null && typeof __v.length === 'number') return __v.length;"
-            + " throw new TypeError('object has no len()'); };";
-
-    private static final String EQUAL = """
-            function __nekoEqual(a, b, pairs = []) {
-              if (a === b) return true;
-              if (typeof a === "function" && typeof b === "function") {
-                const left = a[__nekoMethodInfo], right = b[__nekoMethodInfo];
-                return !!left && !!right && left[0] === right[0] && left[1] === right[1];
-              }
-              if ((typeof a === "number" || typeof a === "boolean") &&
-                  (typeof b === "number" || typeof b === "boolean")) return Number(a) === Number(b);
-              if (a instanceof Set && b instanceof Set) {
-                if (a.size !== b.size) return false;
-                for (const item of a) if (!b.has(item)) return false;
-                return true;
-              }
-              if (__nekoIsRange(a) || __nekoIsRange(b))
-                return __nekoIsRange(a) && __nekoIsRange(b) && a.length === b.length &&
-                    (!a.length || a.start === b.start && (a.length === 1 || a.step === b.step));
-              const list = Array.isArray(a);
-              if (list && __nekoIsTuple(a) !== __nekoIsTuple(b)) return false;
-              if (list ? !Array.isArray(b) : !__nekoRecord(a) || !__nekoRecord(b)) return false;
-              if (pairs.length >= 128 || pairs.some(([x, y]) => x === a && y === b))
-                throw new RecursionError("recursive container comparison");
-              pairs.push([a, b]);
-              try {
-                if (list) {
-                  if (a.length !== b.length) return false;
-                  for (let i = 0; i < a.length; i++) if (!__nekoEqual(a[i], b[i], pairs)) return false;
-                } else {
-                  const keys = __nekoKeys(a);
-                  if (keys.length !== __nekoSize(b)) return false;
-                  for (const key of keys) {
-                    if (!__nekoHas(b, key)) return false;
-                    const x = Object.getOwnPropertyDescriptor(a, __nekoSlot(a, key));
-                    const y = Object.getOwnPropertyDescriptor(b, __nekoSlot(b, key));
-                    if (!y || !("value" in x) || !("value" in y) || !__nekoEqual(x.value, y.value, pairs)) return false;
-                  }
-                }
-                return true;
-              } finally { pairs.pop(); }
-            }
-            """;
-
-    private static final String ITEM = """
-            function __nekoGetItem(value, key) {
-              const range = __nekoIsRange(value);
-              if (typeof value === "string" || Array.isArray(value) || range) {
-                const items = typeof value === "string" ? Array.from(value) : value;
-                key = __nekoPyIndex(key);
-                if (key < 0) key += items.length;
-                if (key < 0 || key >= items.length) throw new IndexError("index out of range");
-                return range ? items.at(key) : items[key];
-              }
-              if (__nekoRecord(value)) {
-                if (!__nekoHas(value, key)) throw new KeyError(String(key));
-                return value[__nekoSlot(value, key)];
-              }
-              return value[key];
             }
             """;
 
@@ -329,15 +172,21 @@ final class PythonRuntime {
             """;
 
     enum Helper {
-        RECORD(source("records")),
         SEQUENCE(SEQUENCE_HELPER),
         EXC(source("errors")),
         HANDLERS(source("handlers"), EXC, SEQUENCE),
-        ATTRIBUTES(source("attributes"), EXC),
-        INDEX(INDEX_HELPER),
-        EQUAL(PythonRuntime.EQUAL, RECORD, EXC, SEQUENCE),
-        NUMBER(source("number"), EXC),
-        SET(source("sets"), EQUAL),
+        PROTOCOL(source("protocol"), EXC),
+        ASYNC(source("async"), PROTOCOL),
+        ATTRIBUTES(source("attributes"), PROTOCOL),
+        INDEX(INDEX_HELPER, EXC),
+        NUMBER(source("number"), PROTOCOL),
+        RECORD(source("records"), EXC),
+        TRUTH(source("truth"), RECORD, SEQUENCE, INDEX, PROTOCOL),
+        LEN(source("length"), TRUTH),
+        EQUAL(source("equality"), TRUTH, NUMBER),
+        KEYS(source("keys"), EQUAL),
+        DICTIONARY(source("dictionaries"), KEYS),
+        SET(source("sets"), KEYS),
         PATTERN("""
                 const __nekoMissing = Symbol("missing pattern attribute");
                 function __nekoPatternAttr(target, key) {
@@ -352,15 +201,20 @@ final class PythonRuntime {
                 function __nekoRest(value, excluded) {
                   const rest = __nekoEmptyDict();
                   for (const key of __nekoKeys(value)) {
-                    if (!excluded.some(x => __nekoKey(x) === __nekoKey(key)))
+                    if (!excluded.some(x => __nekoEqual(x, key)))
                       __nekoPut(rest, key, value[__nekoSlot(value, key)]);
                   }
                   return rest;
                 }
-                """, RECORD, EXC),
-        ITEM(PythonRuntime.ITEM, RECORD, EXC, INDEX, SEQUENCE),
+                """, DICTIONARY),
+        RANGE(RANGE_HELPER, EXC, INDEX, SEQUENCE),
+        SLICE(source("slices"), RANGE, PROTOCOL),
+        ITEM(source("item"), RECORD, SLICE),
         DELETE("""
                 function __nekoDeleteItem(value, key) {
+                  if (key instanceof __nekoSliceSpec && Array.isArray(value)) return key.change(value, null);
+                  const remove = __nekoSpecial(value, "__delitem__");
+                  if (remove) return remove(key);
                   if (Array.isArray(value)) {
                     if (__nekoIsTuple(value)) throw new TypeError("tuples do not support deletion");
                     key = __nekoPyIndex(key);
@@ -373,9 +227,9 @@ final class PythonRuntime {
                     __nekoRemove(value, key);
                   }
                 }
-                """, RECORD, EXC, INDEX, SEQUENCE),
+                """, RECORD, SLICE),
         BITS("""
-                function __nekoBits(left, right, op, update = false) {
+                function __nekoBits(left, right, op, update = false, floating = false) {
                   if (left instanceof Set || right instanceof Set) {
                     if (!(left instanceof Set && right instanceof Set) || !["&", "^", "-"].includes(op))
                       throw new TypeError("unsupported set operation");
@@ -388,14 +242,17 @@ final class PythonRuntime {
                     for (const x of result) left.add(x);
                     return left;
                   }
-                  if (op === "-") return __nekoNumber(left) - __nekoNumber(right);
+                  if (op === "-") {
+                    const overload = __nekoBinary(left, right, "__sub__", "__rsub__");
+                    return overload !== __nekoNotImplemented ? overload : __nekoArithmetic(left, right, "-", floating);
+                  }
                   const booleans = typeof left === "boolean" && typeof right === "boolean";
                   if (typeof left === "boolean") left = Number(left);
                   if (typeof right === "boolean") right = Number(right);
-                  if (!Number.isSafeInteger(left) || !Number.isSafeInteger(right))
-                    throw new TypeError("expected safe integers for " + op);
+                  if (!__nekoInteger(left) || !__nekoInteger(right))
+                    throw new TypeError("expected integers for " + op);
                   if ((op === "<<" || op === ">>") && right < 0) throw new ValueError("negative shift count");
-                  if (op === "<<" && right >= 53 && left !== 0) throw new OverflowError("shift exceeds the safe range");
+                  if (op === "<<" && right > 16777216 && left !== 0) throw new OverflowError("shift is too large");
                   const a = BigInt(left), b = BigInt(right);
                   let result;
                   switch (op) {
@@ -405,12 +262,9 @@ final class PythonRuntime {
                     case "<<": result = left === 0 ? 0n : a << b; break;
                     case ">>": result = a >> b; break;
                   }
-                  const number = Number(result);
-                  if (!Number.isSafeInteger(number)) throw new OverflowError("integer exceeds the safe range");
-                  return booleans && op !== "<<" && op !== ">>" ? Boolean(number) : number;
+                  return booleans && op !== "<<" && op !== ">>" ? Boolean(result) : __nekoCompact(result);
                 }
                 """, NUMBER, SET),
-        TRUTHY(TRUTHY_HELPER, RECORD, SEQUENCE),
         PY_STR(source("representation"), RECORD, SEQUENCE),
         PRINT("""
                 function __nekoPrint(args, options, hints) {
@@ -425,22 +279,20 @@ final class PythonRuntime {
         DECIMAL(source("decimal"), EXC, INDEX, DIV),
         FMT(source("format"), PY_STR, DECIMAL),
         MOD(source("percent"), FMT),
-        MUL(MUL_HELPER, INDEX, NUMBER, SEQUENCE),
-        ADD(ADD_HELPER, NUMBER, SEQUENCE),
+        MUL(source("multiply"), INDEX, NUMBER, SEQUENCE),
+        ADD(source("add"), NUMBER, SEQUENCE),
         REPLACE(REPLACE_HELPER),
         STR_COUNT(STR_COUNT_HELPER, EQUAL),
         ZFILL(ZFILL_HELPER),
-        IN(IN_HELPER, EQUAL),
         VIEWS(source("views"), RECORD, SEQUENCE, EXC),
-        ITER(source("iteration"), VIEWS),
+        ITER(source("iteration"), VIEWS, PROTOCOL),
+        IN(source("membership"), ITER, EQUAL),
         GENERATOR(source("generators"), ITER, HANDLERS),
         STRINGS(source("stringtests"), ITER, INDEX),
+        UNICODE(source("unicode"), INDEX),
         ORDER(source("ordering"), EQUAL),
-        LEN(LEN_HELPER, RECORD, EXC),
-        RANGE(RANGE_HELPER, EXC, INDEX, SEQUENCE),
-        SLICE(SLICE_HELPER, RANGE),
-        QUANTIFY(QUANTIFY_HELPER, ITER, TRUTHY),
-        TYPES(source("types"), RECORD, EXC, SEQUENCE),
+        QUANTIFY(QUANTIFY_HELPER, ITER, TRUTH),
+        TYPES(source("types"), RECORD, PROTOCOL, SEQUENCE),
         FIND("""
                 function __nekoFind(value, needle, last) {
                   if (Array.isArray(value)) return value.findIndex(x => __nekoEqual(x, needle));
@@ -450,14 +302,15 @@ final class PythonRuntime {
                 """, EQUAL),
         METHOD(source("methods"), EXC, SEQUENCE, RECORD),
         INT("""
-                function __nekoInt(value, base) {
+                function __nekoInt(value = 0, base) {
+                  if (typeof value === "bigint" && base === undefined) return value;
                   if (typeof value !== "string") {
                     if (base !== undefined || typeof value !== "number" && typeof value !== "boolean")
                       throw new TypeError("int() expects a number or a string");
                     const integer = Math.trunc(value);
                     if (Number.isNaN(integer)) throw new ValueError("cannot convert NaN to integer");
-                    if (!Number.isSafeInteger(integer)) throw new OverflowError("integer exceeds the safe range");
-                    return integer;
+                    if (!Number.isFinite(integer)) throw new OverflowError("cannot convert infinity to integer");
+                    return __nekoCompact(BigInt(integer));
                   }
                   base = base === undefined ? 10 : __nekoPyIndex(base);
                   if (base !== 0 && (base < 2 || base > 36)) throw new ValueError("invalid base for int()");
@@ -472,19 +325,19 @@ final class PythonRuntime {
                   if (base === 0 && text.startsWith("0") && /[^0_]/.test(text))
                     throw new ValueError("leading zeros in int() with base 0");
                   if (base === 0) base = 10;
-                  let result = 0, separated = true;
+                  if (text.length > 32768) throw new ValueError("integer string too long");
+                  let result = 0n, separated = true;
                   for (const c of text) {
                     if (c === "_" && !separated) { separated = true; continue; }
                     const digit = "0123456789abcdefghijklmnopqrstuvwxyz".indexOf(c);
                     if (digit < 0 || digit >= base) throw new ValueError("invalid literal for int()");
-                    result = result * base + digit;
-                    if (!Number.isSafeInteger(result)) throw new OverflowError("integer exceeds the safe range");
+                    result = result * BigInt(base) + BigInt(digit);
                     separated = false;
                   }
                   if (separated) throw new ValueError("invalid literal for int()");
-                  return negative && result !== 0 ? -result : result;
+                  return __nekoCompact(negative ? -result : result);
                 }
-                """, INDEX, EXC),
+                """, INDEX, NUMBER),
         SUM("""
                 function __nekoSum(iterable, start = 0) {
                   for (const item of __nekoIter(iterable)) start = __nekoAdd(start, item);
@@ -504,6 +357,8 @@ final class PythonRuntime {
                 """, ADD, ITER),
         STORE("""
                 function __nekoSetItem(obj, key, value) {
+                  if (key instanceof __nekoSliceSpec && Array.isArray(obj))
+                    return key.change(obj, Array.from(__nekoIter(value)));
                   if (Array.isArray(obj)) {
                     if (__nekoIsTuple(obj)) throw new TypeError("tuples do not support item assignment");
                     key = __nekoPyIndex(key);
@@ -515,9 +370,12 @@ final class PythonRuntime {
                     __nekoPut(obj, key, value);
                     return;
                   }
+                  const set = __nekoSpecial(obj, "__setitem__");
+                  if (set) return set(key, value);
+                  if (__nekoPrototype(obj)) throw new TypeError("object does not support item assignment");
                   obj[key] = value;
                 }
-                """, RECORD, EXC, INDEX, SEQUENCE),
+                """, ITER, SLICE),
         UNPACK("""
                 function __nekoUnpack(value, count, star = -1) {
                   const items = [];
@@ -537,18 +395,27 @@ final class PythonRuntime {
                   return items;
                 }
                 """, ITER, EXC),
-        DICT(source("mappings"), UNPACK),
+        DICT(source("mappings"), UNPACK, DICTIONARY),
         UNION(PythonRuntime.UNION, DICT, BITS, SET),
-        CALLS(source("calls"), RECORD, EXC, SEQUENCE),
-        CLASSES(source("classes"), CALLS),
+        CALLS(source("calls"), RECORD, SEQUENCE),
+        KEYWORDS(source("keywords"), CALLS, DICTIONARY),
+        CLASSES(source("classes"), CALLS, PROTOCOL),
+        STR_FORMAT(source("strformat"), FMT, KEYWORDS, ATTRIBUTES, ITEM),
         NEXT("""
                 function __nekoNext(iterator, ...defaults) {
+                  const next = __nekoSpecial(iterator, "__next__");
+                  if (next) {
+                    try { return next(); } catch (error) {
+                      if (defaults.length && __nekoExcIs(error, StopIteration)) return defaults[0];
+                      throw error;
+                    }
+                  }
                   const item = iterator.next();
                   if (!item.done) return item.value;
                   if (defaults.length !== 0) return defaults[0];
                   throw new StopIteration(item.value);
                 }
-                """, EXC),
+                """, PROTOCOL),
         SORT("""
                 function __nekoSorted(iterable, options = {}) {
                   const key = options.key;
@@ -558,7 +425,7 @@ final class PythonRuntime {
                   items.sort(([a], [b]) => sign * __nekoCompare(a, b));
                   return items.map(item => item[1]);
                 }
-                """, ITER, TRUTHY, ORDER),
+                """, ITER, ORDER),
         EXTREME("""
                 function __nekoExtreme(args, largest, options) {
                   if (!args.length) throw new TypeError("expected at least one argument");
@@ -619,23 +486,29 @@ final class PythonRuntime {
                     }
                   });
                 }
-                """, ITER, TRUTHY),
+                """, ITER, TRUTH),
         ZIP("""
-                function __nekoZip(...values) {
+                function __nekoZip(...values) { return __nekoZipRows(values, false); }
+                function __nekoZipRows(values, strict) {
+                  strict = __nekoTruthy(strict);
                   const iterators = values.map(value => __nekoIter(value)[Symbol.iterator]());
                   return (function* () {
                     while (iterators.length) {
                       const row = [];
                       for (const iterator of iterators) {
                         const step = iterator.next();
-                        if (step.done) return;
+                        if (step.done) {
+                          if (strict && (row.length || iterators.slice(1).some(it => !it.next().done)))
+                            throw new ValueError("zip() arguments have different lengths");
+                          return;
+                        }
                         row.push(step.value);
                       }
                       yield __nekoTuple(row);
                     }
                   })();
                 }
-                """, ITER);
+                """, ITER, TRUTH);
 
         final JsCode.Synthetic code;
         final Helper[] dependencies;
@@ -647,7 +520,7 @@ final class PythonRuntime {
     }
 
     enum Operation {
-        TRUTHY("__nekoTruthy", Helper.TRUTHY),
+        TRUTHY("__nekoTruthy", Helper.TRUTH),
         ITER("__nekoIter", Helper.ITER),
         DELETE("__nekoDeleteItem", Helper.DELETE),
         UNION("__nekoUnion", Helper.UNION),
@@ -655,6 +528,12 @@ final class PythonRuntime {
         DIV("__nekoDiv", Helper.DIV),
         FLOOR_DIV("__nekoFloorDiv", Helper.DIV),
         POWER("__nekoPower", Helper.DIV),
+        POSITIVE("__nekoPositive", Helper.NUMBER),
+        ABS("__nekoAbs", Helper.NUMBER),
+        HASH("__nekoHash", Helper.KEYS),
+        ORD("__nekoOrd", Helper.UNICODE),
+        CHR("__nekoChr", Helper.UNICODE),
+        MATMUL("__nekoMatmul", Helper.PROTOCOL),
         DIVMOD("__nekoDivmod", Helper.DIV),
         FLOAT("__nekoFloat", Helper.DIV),
         REPR("__nekoRepr", Helper.PY_STR),
@@ -667,6 +546,7 @@ final class PythonRuntime {
         EQUAL("__nekoEqual", Helper.EQUAL),
         IN("__nekoIn", Helper.IN),
         SLICE("__nekoSlice", Helper.SLICE),
+        DELEGATE("__nekoDelegate", Helper.GENERATOR),
         ITEM("__nekoGetItem", Helper.ITEM),
         DICT("__nekoDict", Helper.DICT),
         RANGE("__nekoRange", Helper.RANGE),

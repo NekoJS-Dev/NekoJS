@@ -42,6 +42,10 @@ final class Literals {
                 + "e" + (exponent > 0 ? "+" : "") + exponent;
     }
 
+    static String templatePart(String text) {
+        return NekoSourceLexerBase.decodeString("`" + text.replace("\r\n", "\n").replace('\r', '\n') + "`");
+    }
+
     static String string(EcmaScanner.Token token) {
         if (token.kind() == EcmaScanner.Kind.NUMBER) {
             Double value = number(token.text());

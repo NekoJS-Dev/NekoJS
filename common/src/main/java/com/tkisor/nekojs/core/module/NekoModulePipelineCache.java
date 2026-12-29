@@ -63,6 +63,11 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         packRoot = NekoCanonicalPath.pathOf(root);
     }
 
+    /// A pack must not inherit the enclosing workspace's project aliases.
+    Path projectRoot(Path workspace) {
+        return packRoot == null ? workspace : packRoot;
+    }
+
     public NekoModulePipelineCache(NekoModulePipeline pipeline, SourceMapRegistry sourceMaps,
                                    NekoEsmVirtualModuleRegistry virtualModules,
                                    NekoTrustContext trustContext) {

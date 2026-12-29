@@ -6,7 +6,9 @@ import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
+import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.module.NekoModulePipeline;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
@@ -14,6 +16,7 @@ import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.io.IOAccess;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -40,17 +43,7 @@ class NodeModulesJsRegressionTest {
         final List<String> failures = new ArrayList<>();
         final List<String> marks = new ArrayList<>();
 
-        private static NekoNodeRuntime install(Context context) {
-            NekoJSPaths paths = NekoJSPaths.get();
-            SandboxConfig config = SandboxConfig.defaultConfig();
-            ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
-            NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                    new NekoModulePipeline(compilers, config),
-                    new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
-                    NekoTrustContext.local());
-            return NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
-                    new DefaultErrorTracker(paths, config), config, cache);
-        }
+        private final NekoModulePipelineCache cache;
 
         Installed() {
             this(false);
@@ -69,8 +62,16 @@ class NodeModulesJsRegressionTest {
             } else {
                 builder.allowAllAccess(true);
             }
-            context = builder.build();
-            runtime = install(context);
+            NekoJSPaths paths = NekoJSPaths.get();
+            SandboxConfig config = SandboxConfig.defaultConfig();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
+            cache = new NekoModulePipelineCache(
+                    new NekoModulePipeline(compilers, config),
+                    new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
+                    NekoTrustContext.local());
+            context = builder.allowIO(io(paths, config, cache)).build();
+            runtime = NekoNodeModuleInstaller.install(context, ScriptType.TEST, paths,
+                    new DefaultErrorTracker(paths, config), config, cache);
             context.getBindings("js").putMember("__out", failures);
             context.getBindings("js").putMember("__marks", marks);
         }
@@ -105,9 +106,14 @@ class NodeModulesJsRegressionTest {
 
         @Override
         public void close() {
-            runtime.close();
-            context.close();
+            try { runtime.close(); }
+            finally { context.close(); cache.close(); }
         }
+    }
+
+    private static IOAccess io(NekoJSPaths paths, SandboxConfig config, NekoModulePipelineCache cache) {
+        return IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
+                new SandboxPolicy(config, paths), paths, cache)).build();
     }
 
     @Test
@@ -121,14 +127,16 @@ class NodeModulesJsRegressionTest {
                      new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                      NekoTrustContext.local())) {
             try (NekoModulePipelineCache firstSession = cache.openSession();
-                 Context first = Context.newBuilder("js").engine(engine).allowAllAccess(true).build();
+                 Context first = Context.newBuilder("js").engine(engine).allowAllAccess(true)
+                         .allowIO(io(paths, config, firstSession)).build();
                  NekoNodeRuntime firstRuntime = NekoNodeModuleInstaller.install(first, ScriptType.TEST, paths,
                          new DefaultErrorTracker(paths, config), config, firstSession)) {
                 first.eval("js", "globalThis.__nekoNodeResolve('node:events').generationMarker = 'first';");
                 assertTrue(first.eval("js", "globalThis.__nekoNodeResolve('node:events').generationMarker === 'first'").asBoolean());
             }
             try (NekoModulePipelineCache secondSession = cache.openSession();
-                 Context second = Context.newBuilder("js").engine(engine).allowAllAccess(true).build();
+                 Context second = Context.newBuilder("js").engine(engine).allowAllAccess(true)
+                         .allowIO(io(paths, config, secondSession)).build();
                  NekoNodeRuntime secondRuntime = NekoNodeModuleInstaller.install(second, ScriptType.TEST, paths,
                          new DefaultErrorTracker(paths, config), config, secondSession)) {
                 assertTrue(second.eval("js", "typeof globalThis.__nekoNodeResolve('node:events').generationMarker === 'undefined'").asBoolean());

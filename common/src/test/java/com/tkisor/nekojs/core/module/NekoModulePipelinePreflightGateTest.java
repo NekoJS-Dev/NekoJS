@@ -144,6 +144,29 @@ class NekoModulePipelinePreflightGateTest {
     }
 
     @Test
+    void pythonProtocolHelpersPreserveHostDiagnostics() throws Exception {
+        var registry = ScriptCompilersPoint.createBundledRegistry();
+        String source = """
+                counter = 0
+                def update():
+                    global counter
+                    counter += 1
+                    yield counter
+                async def consume(rows):
+                    async for row in rows:
+                        await row()
+                keys = {(1,2), (2,3)}
+                text = "{:03d}".format(pow(3,4,5))
+                items = [ord('A'), ord('B')]
+                items[:] = zip(items, keys, strict=True)
+                matched = type(3) is int
+                Fixture.valid()
+                """;
+        var diagnostics = prepare(registry, "protocols.py", source);
+        assertTrue(diagnostics.isEmpty(), diagnostics.toString());
+    }
+
+    @Test
     void generatedPythonHelpersDoNotMaskInvalidHostCalls() throws Exception {
         var registry = ScriptCompilersPoint.createBundledRegistry();
         String source = """

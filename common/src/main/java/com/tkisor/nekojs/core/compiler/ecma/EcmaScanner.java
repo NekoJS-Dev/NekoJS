@@ -62,7 +62,6 @@ final class EcmaScanner {
     Token take() {
         Token t = peek();
         if (t.kind == Kind.END) throw error("Unexpected end of input");
-        if (t.is("@")) throw error("Unsupported decorator");
         cursor = t.end;
         lookahead = following;
         following = null;

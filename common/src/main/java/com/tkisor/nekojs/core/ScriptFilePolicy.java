@@ -28,23 +28,49 @@ public final class ScriptFilePolicy {
     public boolean isSupportedScriptFile(Path path) {
         if (path == null || path.getFileName() == null) return false;
         String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (name.endsWith(".d.ts")) return false;
+        if (isDeclaration(name)) return false;
         int dot = name.lastIndexOf('.');
         return dot >= 0 && (explicitExtensions.contains(name.substring(dot))
                 || compilers.isSupportedScriptExtension(name.substring(dot)));
     }
 
+    public static boolean isDeclaration(String fileName) {
+        String name = fileName.toLowerCase(Locale.ROOT);
+        return name.endsWith(".d.ts") || name.endsWith(".d.mts") || name.endsWith(".d.cts") || name.endsWith(".pyi");
+    }
+
+    public static boolean isDependencyPath(Path relativePath) {
+        for (Path segment : relativePath) {
+            if (segment.toString().equals("node_modules")) return true;
+        }
+        return false;
+    }
+
     /// A relative JavaScript specifier in TypeScript can name the file that would
     /// have been emitted by tsc. Only consider registered, executable sources.
     public List<Path> sourceCandidates(Path importer, Path requested) {
-        if (importer == null || importer.getFileName() == null || requested.getFileName() == null) return List.of();
+        if (importer == null || importer.getFileName() == null) return List.of();
         String parent = importer.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (!(parent.endsWith(".ts") || parent.endsWith(".tsx")
+                || parent.endsWith(".mts") || parent.endsWith(".cts"))) return List.of();
+        return sourceCandidates(requested);
+    }
+
+    /// Only the corresponding executable TypeScript sources can supply a missing emitted file.
+    public List<Path> sourceCandidates(Path requested) {
+        if (requested == null || requested.getFileName() == null) return List.of();
         String name = requested.getFileName().toString();
-        if (!(parent.endsWith(".ts") || parent.endsWith(".tsx"))
-                || !name.toLowerCase(Locale.ROOT).endsWith(".js")) return List.of();
-        String stem = name.substring(0, name.length() - 3);
-        return List.of(requested.resolveSibling(stem + ".ts"), requested.resolveSibling(stem + ".tsx"))
-                .stream().filter(this::isSupportedScriptFile).toList();
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) return List.of();
+        List<String> candidates = switch (name.substring(dot).toLowerCase(Locale.ROOT)) {
+            case ".js" -> List.of(".ts", ".tsx");
+            case ".mjs" -> List.of(".mts");
+            case ".cjs" -> List.of(".cts");
+            default -> List.of();
+        };
+        String stem = name.substring(0, dot);
+        return candidates.stream().map(ext -> requested.resolveSibling(stem + ext))
+                .filter(this::isSupportedScriptFile).toList();
     }
 
     public List<String> supportedExtensionsInOrder() {

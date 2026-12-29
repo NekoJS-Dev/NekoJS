@@ -70,13 +70,14 @@ class SandboxConfigLoaderTest {
         var defaults = loader.load(file, false);
         assertFalse(Files.exists(file));
         var expected = Map.of(".js", "nekojs:javascript", ".mjs", "nekojs:javascript",
-                ".cjs", "nekojs:javascript", ".ts", "nekojs:typescript", ".jsx", "nekojs:jsx",
+                ".cjs", "nekojs:javascript", ".ts", "nekojs:typescript", ".mts", "nekojs:typescript",
+                ".cts", "nekojs:typescript", ".jsx", "nekojs:jsx",
                 ".tsx", "nekojs:tsx", ".py", "nekojs:python");
         assertEquals(expected, SandboxConfig.DEFAULT_FRONTENDS);
         assertEquals(defaults, loader.load(file));
         var bytes = Files.readAllBytes(file);
         var raw = Files.readString(file);
-        assertEquals(7, raw.lines().filter(line -> line.stripLeading().startsWith("frontend = ")).count(), raw);
+        assertEquals(expected.size(), raw.lines().filter(line -> line.stripLeading().startsWith("frontend = ")).count(), raw);
         expected.forEach((extension, id) -> {
             assertEquals(id, defaults.languagePipelines().get(extension).frontend());
             assertTrue(raw.contains("\"" + extension + "\""), raw);
@@ -102,7 +103,7 @@ class SandboxConfigLoaderTest {
         var readOnly = loader.load(file, false);
         assertArrayEquals(original, Files.readAllBytes(file));
         var selected = readOnly.languagePipelines();
-        assertEquals(8, selected.size());
+        assertEquals(SandboxConfig.DEFAULT_FRONTENDS.size() + 1, selected.size());
         assertEquals(new SandboxConfig.LanguagePipeline("nekojs:typescript", null, List.of()), selected.get(".ts"));
         assertEquals(new SandboxConfig.LanguagePipeline("exampleaddon:jsx", List.of(), null), selected.get(".jsx"));
         assertEquals("nekojs:tsx", selected.get(".tsx").frontend());

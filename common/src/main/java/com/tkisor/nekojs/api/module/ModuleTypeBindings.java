@@ -26,7 +26,8 @@ final class ModuleTypeBindings {
             case ModuleType.Named named -> named.arguments().isEmpty()
                     ? arguments.getOrDefault(named.name(), named) : named(named);
             case ModuleType.Array array -> new ModuleType.Array(bind(array.element()));
-            case ModuleType.Tuple tuple -> new ModuleType.Tuple(bind(tuple.items()));
+            case ModuleType.Tuple tuple -> new ModuleType.Tuple(bind(tuple.items()), tuple.required(),
+                    tuple.rest() == null ? null : bind(tuple.rest()));
             case ModuleType.Union union -> new ModuleType.Union(bind(union.members()));
             case ModuleType.Intersection intersection -> new ModuleType.Intersection(bind(intersection.members()));
             case ModuleType.Function function -> new ModuleType.Function(signatures(function.signatures()));

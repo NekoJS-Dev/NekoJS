@@ -115,7 +115,7 @@ class CompilerRobustnessTest {
             assertEquals(17, error.column(), number);
         }
         check(ts("const result = ['@', /@/.test('@')] // @ok"), "[\"@\",true]");
-        var decorator = assertThrows(NekoCompileException.class, () -> ts("/* @doc */\r@bad class A {}"));
+        var decorator = assertThrows(NekoCompileException.class, () -> ts("/* @doc */\r@bad function f() {}"));
         assertEquals(2, decorator.line());
         assertEquals(1, decorator.column());
         assertThrows(NekoCompileException.class, () -> ts("function bad<T(x: T) {}"));
@@ -190,7 +190,8 @@ class CompilerRobustnessTest {
 
     @Test void ambientConstEnumsHaveNoRuntimeObjectAndCanBeShadowed() {
         String declaration = "declare const enum Flags { Active = 1 }";
-        var failure = assertThrows(NekoCompileException.class, () -> ts("const result=Flags.Active\n" + declaration));
+        check(ts("const result=Flags.Active\n" + declaration), "1");
+        var failure = assertThrows(NekoCompileException.class, () -> ts("const result=Flags\n" + declaration));
         assertEquals(1, failure.line());
         assertEquals(14, failure.column());
         assertTrue(failure.getMessage().contains("no runtime value"), failure.getMessage());

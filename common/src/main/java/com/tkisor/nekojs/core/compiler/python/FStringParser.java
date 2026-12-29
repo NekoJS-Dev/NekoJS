@@ -99,8 +99,15 @@ record FStringParser(String raw, PythonToken.ContentMap content, PythonOrigins o
                     else i++;
                 }
                 String exprText = raw.substring(start, i);
+                String trimmed = exprText.stripTrailing();
+                boolean debug = trimmed.endsWith("=") && !trimmed.endsWith("==") && !trimmed.endsWith("!=")
+                        && !trimmed.endsWith("<=") && !trimmed.endsWith(">=");
+                if (debug) {
+                    parts.add(new PythonNode.StrLit(exprText));
+                    exprText = trimmed.substring(0, trimmed.length() - 1);
+                }
                 String conv = null;
-                String spec = null;
+                PythonNode spec = null;
                 if (i < len && raw.charAt(i) == '!') {
                     int conversion = ++i;
                     if (i == len || "rsa".indexOf(raw.charAt(i)) < 0) {
@@ -114,12 +121,23 @@ record FStringParser(String raw, PythonToken.ContentMap content, PythonOrigins o
                 }
                 if (i < len && raw.charAt(i) == ':') {
                     int specStart = ++i;
+                    var fields = new ArrayList<PythonNode>();
                     while (i < len && raw.charAt(i) != '}') {
-                        if (raw.charAt(i) == '{') throw errorAt(i, "nested f-string format fields are not supported");
-                        i++;
+                        if (raw.charAt(i) != '{') { i++; continue; }
+                        if (specStart < i) fields.add(new PythonNode.StrLit(raw.substring(specStart, i)));
+                        int end = fieldEnd(raw, i);
+                        if (end < 0) throw errorAt(i, "unclosed replacement field");
+                        fields.add(parseInterpolation(raw.substring(i + 1, end - 1), i + 1));
+                        specStart = i = end;
                     }
-                    spec = raw.substring(specStart, i);
+                    var tail = new PythonNode.StrLit(raw.substring(specStart, i));
+                    if (fields.isEmpty()) spec = tail;
+                    else {
+                        fields.add(tail);
+                        spec = new PythonNode.FString(fields);
+                    }
                 }
+                if (debug && conv == null && spec == null) conv = "r";
                 if (i == len) throw errorAt(start - 1, "unclosed '{' in interpolation");
                 i++;
                 PythonNode expr = parseInterpolation(exprText, start);

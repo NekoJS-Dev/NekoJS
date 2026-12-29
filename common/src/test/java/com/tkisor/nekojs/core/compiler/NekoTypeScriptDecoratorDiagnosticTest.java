@@ -25,10 +25,6 @@ class NekoTypeScriptDecoratorDiagnosticTest {
             "export @d class C {}",
             "export default @d class C {}",
             "const C = @d class {};",
-            "class C { f(@d x: number) {} }",
-            "class C { f(x: number, @d y: number) {} }",
-            "class C { constructor(@d public x: number) {} }",
-            "declare class C { @d f(): void; }",
             "@(d) class C {}",
             "@ d class C {}",
             "@/* note */d class C {}",
@@ -36,7 +32,24 @@ class NekoTypeScriptDecoratorDiagnosticTest {
             "const s = `@d ${`nested ${@d class C {}}`}`;",
             "const s = '🌐';\r\n  @d class C {}"
     })
-    void rejectsDecoratorsAtTheCodeToken(String source) {
+    void emitsPublicClassAndMemberDecoratorsAtCodeTokens(String source) {
+        String code = EcmaDialect.TYPESCRIPT.compile(FILE, source, CompileOptions.DEFAULT).code();
+        CompilerExecutionAssertions.parseModule(code);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "class C { f(@d x: number) {} }",
+            "class C { f(x: number, @d y: number) {} }",
+            "class C { constructor(@d public x: number) {} }",
+            "declare class C { @d f(): void; }",
+            "class C { @d #hidden() {} }",
+            "class C { @d constructor() {} }",
+            "class C { @d static {} }",
+            "@d function f() {}",
+            "export default @d const foo = 1"
+    })
+    void rejectsUnsupportedDecoratorsAtTheCodeToken(String source) {
         int offset = source.lastIndexOf('@');
         NekoCompileException error = assertThrows(NekoCompileException.class,
                 () -> EcmaDialect.TYPESCRIPT.compile(FILE, source, CompileOptions.DEFAULT).code());

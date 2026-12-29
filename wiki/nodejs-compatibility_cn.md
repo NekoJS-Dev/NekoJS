@@ -156,7 +156,7 @@ fs.writeFileSync('options.txt', 'oops')      // 报错：在 nekojs/ 外面
 
 简单说：
 
-- 不读 `package.json` 的 `main` 和 `exports`，入口不是 `index.js` 的包要写完整路径。
+- 优先读取 `package.json` 的 `exports`，没有时再读取 `main`。声明 `exports` 后只能导入公开的路径，`import` 和 `require` 可以分别加载不同的文件。
 - 带原生代码的包（例如 `sharp`、`better-sqlite3`）不能用。
 - 用到上面列表以外 Node API 的包跑不起来。
 

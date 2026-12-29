@@ -7,12 +7,12 @@
 
 Build Minecraft screens with JSX, from buttons, text fields and sliders to tabs, dialogs and a multi-window desktop. You describe what the screen looks like and how its state changes. NekoJS handles layout, drawing, focus, and mouse and keyboard input.
 
-> **Available on NeoForge 26.1.2, 26.2.0, 26.3.0 and 26.4.0 clients only.** UI scripts go in `client_scripts/` and use the global `ClientUI` object. Fabric, NeoForge 1.21.1 and dedicated servers have no `ClientUI`. See [Platform and compatibility](platform-compatibility_us).
+> **Supported platforms**　All supported NeoForge and Fabric clients provide the global `ClientUI` object. Put UI scripts under `nekojs/client_scripts/`. Dedicated servers have no `ClientUI`. See [Platform and compatibility](platform-compatibility_us) for the version list.
 
 <a id="wiki-section-2"></a>
 ## 1. Setup
 
-`ClientUI` requires automatic mode. The default classic mode compiles JSX, but its `<>...</>` fragments are incompatible with the UI runtime. Enable the automatic runtime in `nekojs/config/engine.toml`.
+Both the default classic mode and automatic mode support screens and fragments `<>...</>`. This guide uses automatic mode. Enable the following option in `nekojs/config/engine.toml`.
 
 ```toml
 jsxAutomaticRuntime = true
@@ -431,7 +431,7 @@ ClientEvents.hud(painter => {
 })
 ```
 
-> **Current limits.** JSX screens are unavailable on Fabric and NeoForge 1.21.1. The runtime does not support real inventory slots, inventory synchronization, CSS, grid layout, animation, shadows, gradients, React hooks such as `useState`, drag and drop, virtualized lists, multi-line text fields or IME candidate windows.
+> **Current limits.** The runtime does not support real inventory slots, inventory synchronization, CSS, grid layout, animation, shadows, gradients, React hooks such as `useState`, drag and drop, virtualized lists, multi-line text fields or IME candidate windows.
 
 See also [TypeScript and JSX](typescript-and-jsx_us), [Client rendering and post effects](client-rendering_us), [Event reference](event-reference_us) and [Platform and compatibility](platform-compatibility_us).
 

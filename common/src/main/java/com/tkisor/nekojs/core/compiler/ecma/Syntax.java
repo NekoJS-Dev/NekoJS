@@ -38,10 +38,11 @@ final class Syntax {
     void insert(int at, String text) { replace(at, at, new JsCode.Text(text, at)); }
 
     sealed interface Value permits Unknown, Scalar, Constant, Fields, Elements, Reference, Member, Invocation,
-            FunctionValue, Typed, Constructed, ExportProperty {
+            FunctionValue, Typed, Constructed, ExportProperty, TypeOf, Guard, Spread {
         int at();
     }
     record Unknown(int at) implements Value {}
+    record Spread(int at) implements Value {}
     record Scalar(int at, Object value) implements Value {}
     record Constant(int at, Object value) implements Value {}
     record Property(String name, Value value) {}
@@ -52,6 +53,8 @@ final class Syntax {
         Elements { items = List.copyOf(items); }
     }
     record Reference(int at, Scope scope, String name) implements Value {}
+    record TypeOf(int at, Reference target) implements Value {}
+    record Guard(int at, Reference target, String kind, boolean positive) implements Value {}
     record Member(int at, Reference receiver, String name, int property, int directEnd) implements Value {}
     record FunctionValue(int at, Scope.Signature signature) implements Value {}
     record Invocation(int at, Value target) implements Value {}

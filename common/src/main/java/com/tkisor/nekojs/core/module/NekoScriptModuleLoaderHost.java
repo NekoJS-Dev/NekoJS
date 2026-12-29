@@ -21,10 +21,12 @@ import graal.graalvm.polyglot.proxy.ProxyExecutable;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
@@ -50,6 +52,7 @@ public final class NekoScriptModuleLoaderHost {
     private final Map<String, Long> moduleRevisions;
     private final Map<String, String> modulePreparedKeys;
     private final Map<String, Path> modulePaths;
+    private final Set<String> resolutionFiles = ConcurrentHashMap.newKeySet();
     private final BiConsumer<Path, String> preparationObserver;
     private final ModuleReloadCoordinator reloadCoordinator;
     private final EsmModuleLifecycle esmLifecycle;
@@ -64,7 +67,7 @@ public final class NekoScriptModuleLoaderHost {
     public NekoScriptModuleLoaderHost(Context context, NekoModuleResolver resolver,
                                        NekoModulePipelineCache preparationCache) {
         this.context = context;
-        this.resolver = resolver.withModules(preparationCache.moduleCatalog());
+        this.resolver = resolver.forHost(preparationCache, this::readResolutionFile);
         this.preparationCache = preparationCache;
         this.virtualModules = preparationCache.virtualModules();
         this.stackTraceMapper = new StackTraceMapper(preparationCache.sourceMaps(), virtualModules);
@@ -188,6 +191,7 @@ public final class NekoScriptModuleLoaderHost {
     public String resolveToString(String parentPath, String specifier) throws IOException {
         // require.resolve semantics: Direct error on bare module miss (see NekoModuleResolver.resolveForRequire)
         NekoResolvedModule resolved = resolveChildForRequire(parentPath, specifier);
+        recordDependency(parentPath, resolved);
         return resolved.special() ? resolved.specifier() : resolved.id();
     }
 
@@ -203,6 +207,9 @@ public final class NekoScriptModuleLoaderHost {
     @CalledByDynamicCode
     public void clearCache() {
         reloadCoordinator.clearAll();
+        resolutionFiles.clear();
+        modulePreparedKeys.clear();
+        modulePaths.clear();
         clearSharedCachesForOwnType();
     }
 
@@ -254,14 +261,23 @@ public final class NekoScriptModuleLoaderHost {
 
     @CalledByDynamicCode
     public List<String> affectedEntries(String modulePath) throws IOException {
-        NekoResolvedModule resolved = resolveEntryPath(modulePath);
-        return dependencyGraph.affectedEntries(resolved.id());
+        return dependencyGraph.affectedEntries(changedModuleId(modulePath));
     }
 
     @CalledByDynamicCode
     public void invalidateAffectedModules(String modulePath) throws IOException {
-        NekoResolvedModule resolved = resolveEntryPath(modulePath);
-        invalidateModules(dependencyGraph.affectedModules(resolved.id()));
+        invalidateModules(dependencyGraph.affectedModules(changedModuleId(modulePath)));
+    }
+
+    private String changedModuleId(String modulePath) throws IOException {
+        // Removing a manifest or project file is itself a resolution change.
+        try {
+            String id = resolver.dependencyParent(modulePath);
+            if (id != null && resolutionFiles.contains(id)) return id;
+        } catch (IOException failure) {
+            throw NekoModuleError.resolve(null, modulePath, failure);
+        }
+        return resolveEntryPath(modulePath).id();
     }
 
     @CalledByDynamicCode
@@ -918,13 +934,37 @@ public final class NekoScriptModuleLoaderHost {
         }
     }
 
-    /** Refresh known dependencies before an entry cache hit can hide a changed child module. */
+    /// Resolution files pass through exactly the same trust and content checks as
+    /// imported JSON. A missing manifest or project file also has a distinct state.
+    private String readResolutionFile(Path path) throws IOException {
+        String id = moduleIdForPath(path);
+        resolutionFiles.add(id);
+        if (!Files.isRegularFile(path)) {
+            observeExecutionKey(id, path, "absent");
+            return null;
+        }
+        if (!path.equals(path.toRealPath())) {
+            throw new IOException("[NEKO-1039] Resolution file changed target: " + path);
+        }
+        return preparationCache.prepareJson(path);
+    }
+
+    /// Refresh known dependencies before an entry cache hit can hide a changed child module.
     private void refreshPreparedExecutionTree(String entryId) throws IOException {
         // Invalidated entries will execute from source. Their old dependencies may
         // have been deleted at the same time as the imports that referenced them.
         if (!modulePreparedKeys.containsKey(entryId)) return;
-        for (String moduleId : dependencyGraph.dependencyModules(entryId)) {
-            if (moduleId.equals(entryId)) continue;
+        List<String> dependencies = dependencyGraph.dependencyModules(entryId);
+        // Switching a manifest can remove a formerly reachable target at the same
+        // time. Refresh the routing inputs before visiting any old target paths.
+        for (String moduleId : dependencies) {
+            if (resolutionFiles.contains(moduleId)) {
+                readResolutionFile(modulePaths.get(moduleId));
+                if (!modulePreparedKeys.containsKey(entryId)) return;
+            }
+        }
+        for (String moduleId : dependencies) {
+            if (moduleId.equals(entryId) || resolutionFiles.contains(moduleId)) continue;
             Path path = modulePaths.get(moduleId);
             if (path != null) {
                 String fileName = path.getFileName() == null ? "" : path.getFileName().toString();
@@ -981,7 +1021,7 @@ public final class NekoScriptModuleLoaderHost {
 
     private void recordDependency(String parentPath, NekoResolvedModule child) throws IOException {
         if (child == null || child.special()) return;
-        dependencyGraph.recordDependency(resolver.dependencyParent(parentPath), child.id());
+        dependencyGraph.recordResolution(resolver.dependencyParent(parentPath), child);
     }
 
     private Object requireUnchecked(String parentPath, String specifier) {

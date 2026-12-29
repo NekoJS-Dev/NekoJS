@@ -31,7 +31,7 @@ public record SandboxConfig(
     private static Map<String, String> defaultFrontends() {
         var ids = new LinkedHashMap<String, String>();
         for (String extension : List.of(".js", ".mjs", ".cjs")) ids.put(extension, "nekojs:javascript");
-        ids.put(".ts", "nekojs:typescript");
+        for (String extension : List.of(".ts", ".mts", ".cts")) ids.put(extension, "nekojs:typescript");
         ids.put(".jsx", "nekojs:jsx");
         ids.put(".tsx", "nekojs:tsx");
         ids.put(".py", "nekojs:python");

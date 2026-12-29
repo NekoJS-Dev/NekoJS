@@ -178,15 +178,6 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
                 || registeredExtensionsInOrder().contains(normalized);
     }
 
-    public boolean isSupportedScriptFile(Path path) {
-        if (path == null || path.getFileName() == null) {
-            return false;
-        }
-        String fileName = path.getFileName().toString();
-        int dotIndex = fileName.lastIndexOf('.');
-        return dotIndex >= 0 && isSupportedScriptExtension(fileName.substring(dotIndex));
-    }
-
     public synchronized void freeze() {
         frozen = true;
     }

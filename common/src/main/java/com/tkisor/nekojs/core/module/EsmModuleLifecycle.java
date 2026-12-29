@@ -220,18 +220,13 @@ public final class EsmModuleLifecycle {
         if (metadata == null) return;
         dependencyGraph.clearDependencies(parentId);
         for (var dependency : metadata.dependencies()) {
-            recordDependency(parentId, dependency.resolved());
+            dependencyGraph.recordResolution(parentId, dependency.resolved());
         }
     }
 
     private boolean samePrepared(NekoEsmModuleRecord record, NekoPreparedModule prepared) {
         return record.preparedModule() != null
                 && record.preparedModule().cacheKey().equals(prepared.cacheKey());
-    }
-
-    private void recordDependency(String parentPath, NekoResolvedModule child) {
-        if (child == null || child.special()) return;
-        dependencyGraph.recordDependency(parentPath, child.id());
     }
 
     private static IOException asyncEsmRequireError(NekoResolvedModule resolved) {

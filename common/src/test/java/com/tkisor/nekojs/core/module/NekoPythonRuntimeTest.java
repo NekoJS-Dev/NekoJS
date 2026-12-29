@@ -82,6 +82,39 @@ class NekoPythonRuntimeTest {
         return file;
     }
 
+    @Test
+    void explicitRelativeAndFunctionImportsShareTheResolvedModule() throws Exception {
+        write("tree/lib.py", "n = 40\n");
+        write("tree/sub/sibling.py", "value = 2\n");
+        write("tree/sub/main.py", """
+                from ..lib import n
+                from . import sibling
+                def value():
+                    from .sibling import value as extra
+                    return [n + extra, sibling.value == extra]
+                result = value()
+                """);
+        var result = asValue(host.loadEntry("./server_scripts/src/tree/sub/main.py")).getMember("result");
+        assertEquals(42, result.getArrayElement(0).asInt());
+        assertTrue(result.getArrayElement(1).asBoolean());
+    }
+
+    @Test
+    void importedObjectsUseTheSameProtocolAndStructuralKeys() throws Exception {
+        write("model.py", """
+                class Empty:
+                    def __len__(self): return 0
+                    def __getitem__(self, index): return index + 1
+                entry = Empty()
+                values = {(1, 2): 40}
+                """);
+        write("user.py", """
+                from model import entry, values
+                result = values[(True, 2)] + entry[1] if not entry else 0
+                """);
+        assertEquals(42, asValue(host.loadEntry("./server_scripts/src/user.py")).getMember("result").asInt());
+    }
+
     // ---- Existing Python semantics run through the shared pipeline ----
 
     @Test

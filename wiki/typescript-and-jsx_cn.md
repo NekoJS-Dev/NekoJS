@@ -5,7 +5,7 @@
 <a id="wiki-section-1"></a>
 # TypeScript 与 JSX
 
-脚本可以直接用 TypeScript（`.ts`）和 JSX（`.jsx`、`.tsx`）来写。把文件放进脚本目录就能运行，不需要安装 TypeScript，也不需要自己编译。
+脚本支持 TypeScript（`.ts`、`.mts`、`.cts`）和 JSX（`.jsx`、`.tsx`）。将脚本放进对应目录即可运行，无需安装 TypeScript 或手动编译。`.mts` 使用 ES 模块，`.cts` 使用 CommonJS。`.d.ts`、`.d.mts` 和 `.d.cts` 只供编辑器读取。
 
 <a id="wiki-section-2"></a>
 ## TypeScript
@@ -34,9 +34,9 @@ ServerEvents.recipes(event => {
 
 执行 `/nekojs reload` 生效，和 `.js` 文件一样。
 
-**加载时默认提示能确定的局部类型冲突。** 比如 `const speed: number = "8"` 会触发 `NEKO-1034`。脚本仍然运行，`speed` 仍是字符串。检查范围包括显式注解、`satisfies`、简单对象和数组、同一文件内的函数调用和返回值。classic 和 automatic 两种模式都会检查本地 TSX 组件的属性和子元素。动态值、断言和未解析的导入类型可能没有提示。
+**加载时默认提示能确定的局部类型冲突。** 比如 `const speed: number = "8"` 会触发 `NEKO-1034`。脚本仍然运行，`speed` 仍是字符串。检查范围包括显式注解、`satisfies`、简单对象和数组、同一文件内的函数调用和返回值。classic 和 automatic 两种模式都会检查本地 TSX 组件的属性和子元素。动态值、断言和未解析的导入类型可能没有提示。 检查还覆盖能确定的参数数量、重载、泛型约束、空值、简单 `typeof` 分支以及解构参数组件和静态成员组件。
 
-在 [引擎配置](configuration_cn) 的 `[typeChecking]` 下设置 `mode = "off"` 可以关闭提示。要检查整个项目，执行 `/nekojs probe` 后用 VS Code 打开脚本目录。
+在 [引擎配置](configuration_cn) 的 `[typeChecking]` 下设置 `mode = "off"` 可以关闭提示。要检查整个项目，执行 `/nekojs probe` 后用 VS Code 打开脚本目录。 从本仓库开发时，安装仓库依赖后可在根目录运行 `npm run check:scripts -- <脚本目录>`。该命令用 TypeScript 检查跨文件引用，优先读取 `tsconfig.json`，其次读取 Probe 生成的 `jsconfig.json`。它只读脚本，不执行脚本或生成 JS。
 
 <a id="wiki-section-3"></a>
 ### 支持的写法
@@ -55,20 +55,20 @@ ServerEvents.recipes(event => {
 | `class Counter { accessor value: number = 0 }` | 为每个实例生成私有存储以及读取和写入方法。加上 `static` 时，存储属于类 |
 
 <a id="wiki-section-4"></a>
-### 不支持的写法
+### 装饰器、资源释放与模块语法
 
-**装饰器（`@Decorator`）不支持**，会报错。改用普通函数包一层：
+支持标准类装饰器，以及公开方法、字段、getter、setter 和 accessor 的装饰器，包括 `addInitializer`。请使用具名的公开成员。私有名 `#name`、计算属性名、参数、构造器和环境声明上的装饰器会被拒绝。
 
 ```typescript
-// 不支持：
-// @register
-// class Foo {}
+function registered(target: Function) {
+  console.log(target.name)
+}
 
-// 改成：
-const Foo = register(class Foo {})
+@registered
+class Machine {}
 ```
 
-不能靠 `as` 或普通类型声明校验运行时数据。`import =`、`export =` 和 `using` 暂不支持。
+`using` 会在退出作用域时按声明的逆序释放资源。`await using` 可以写在异步函数或 ES 模块顶层。若模块顶层使用 `using`，请把静态导入、函数和类声明以及导出列表放在它前面。CommonJS 入口支持 `import mod = require("mod")` 和 `export = value`。`as` 断言和类型声明不会校验运行时数据。
 
 <a id="wiki-section-5"></a>
 ### 共享类型
@@ -93,7 +93,7 @@ console.info(`配置版本 ${config.version}`)
 
 开启 ES 模块时，即使文件里只有 `import type` 或 `export interface`，文件也会作为 ES 模块执行。类型导入不会加载对应文件。显式使用 `module.exports` 或 `exports` 的 CommonJS 脚本仍可使用类型声明。
 
-在 `.ts` 或 `.tsx` 中写 `import { value } from './base.js'` 时，先查找 `base.js`，找不到时再按顺序查找 `base.ts` 和 `base.tsx`。也可以直接写源文件的扩展名。多文件的写法见 [模块系统](module-system_cn)。
+在 TypeScript 中通过相对路径导入 `./base.js` 时，先查找实际文件，缺失时依次尝试 `base.ts`、`base.tsx`。同样，`.mjs`、`.cjs` 缺失时会分别尝试 `.mts`、`.cts`。也可以直接写源文件的扩展名。多文件写法见[模块系统](module-system_cn)。
 
 `import defer * as tools from './tools.ts'` 会在链接时检查依赖，首次读取 `tools` 的普通导出属性时才执行同步模块。含顶层 `await` 的依赖会提前执行。延迟导入和普通导入共享同一个模块实例。
 
@@ -115,7 +115,7 @@ if (!result.ok) console.info(result.issues[0].path) // $.speed
 
 `safeParse` 成功时返回 `{ ok: true, value }`，其中 `value` 是保留额外 JSON 字段的副本。失败时返回 `{ ok: false, issues }`。`parse` 直接返回副本，失败时抛出带 `issues` 的异常。校验不会强转类型。可选字段可以省略，显式传入 `undefined` 仍会失败。
 
-支持字符串、布尔值、有限数字、`null`、字面量联合、常量枚举、对象、数组、定长元组、`T | null` 和可确定的本地泛型与递归结构。对象联合需要一个各分支都必填、取值互不重叠的字面量字段，例如 `{kind: "a", x: number} | {kind: "b", y: string}`。请求包含 `any`、函数或无法解析的外部类型时，编译会报 `NEKO-1035`。其他文件可以直接导入 `machine`。
+支持字符串、布尔值、有限数字、`null`、常量枚举、有限模板字面量、对象、数组、含可选项或末尾剩余数组的元组，以及可解析的本地泛型和递归结构。普通联合逐一检查分支。具有互不重叠的必填字面量标签的对象联合可直接按标签选择分支。`Record` 支持字符串索引和有限字面量键，`Partial`、`Required`、`Readonly`、`Pick`、`Omit` 可用于能静态确定字段的对象。`any`、函数和无法解析的外部类型会触发 `NEKO-1035`。其他文件可直接导入 `machine`。
 
 每个校验器的描述最多包含 2,048 个节点。一个文件生成的校验描述合计最多 4,194,304 个 UTF-16 代码单元。多处校验相同数据时，建议只调用一次 `Schema.of<T>()`，再复用返回的校验器。单次校验最多处理 65,536 个值，字段路径最多 64 层，最多返回 20 条问题。
 
@@ -146,7 +146,7 @@ console.info(tree.props.title)         // 状态
 console.info(tree.children.length)     // 2
 ```
 
-**JSX 本身只生成一棵数据树，不会显示任何界面。** 要在 Minecraft 里做出能交互的界面，请看 [JSX 客户端 UI](jsx-client-ui_cn)（仅 NeoForge 26.x）。
+**JSX 生成界面数据树。** 要在 Minecraft 中挂载交互界面，请看 [JSX 客户端 UI](jsx-client-ui_cn)。
 
 支持常见的 JSX 写法：元素、自闭合标签、片段 `<>...</>`、属性展开 `{...props}`、表达式 `{x}`、`{cond && <A/>}`、`{list.map(...)}`、组件 `<Foo/>`、`<Foo.Bar/>`。文本里的 `&amp;`、`&lt;` 之类的 HTML 实体会被解码。
 
@@ -173,7 +173,7 @@ jsxAutomaticRuntime = true
 
 重启游戏，再执行一次 `/nekojs probe` 更新编辑器配置。
 
-开启后，JSX 会从内置模块 `nekojs/jsx-runtime` 导入 `jsx`、`jsxs` 和 `Fragment`，写法和 React 17 之后的 JSX 一样。这个模块随 NekoJS 提供，不需要往 `node_modules` 里放任何东西。[JSX 客户端 UI](jsx-client-ui_cn) 用的就是这个模块。
+开启后，JSX 会从内置模块 `nekojs/jsx-runtime` 导入 `jsx`、`jsxs` 和 `Fragment`，写法和 React 17 之后的 JSX 一样。这个模块随 NekoJS 提供，不需要往 `node_modules` 里放任何东西。[JSX 客户端 UI](jsx-client-ui_cn) 用的就是这个模块。 外部 TypeScript 工具使用 `react-jsxdev` 和 `jsxImportSource: "nekojs"` 时，内置的 `nekojs/jsx-dev-runtime` 提供 `jsxDEV` 和相同的 `Fragment`。
 
 在文件开头的块注释中写 `/** @jsxRuntime classic */` 或 `/** @jsxRuntime automatic */` 可以单独选择模式。在 classic 模式下，`/** @jsx Kit.create */` 指定元素工厂，`/** @jsxFrag Kit.Fragment */` 让工厂接收片段类型。在 automatic 模式下，`/** @jsxImportSource my-ui */` 从 `my-ui/jsx-runtime` 导入辅助函数。
 
@@ -214,7 +214,7 @@ jsxAutomaticRuntime = true
 <a id="wiki-section-11"></a>
 ## 接下来
 
-- [JSX 客户端 UI](jsx-client-ui_cn)：用 JSX 做游戏内界面（NeoForge 26.x）。
+- [JSX 客户端 UI](jsx-client-ui_cn) 在 NeoForge 和 Fabric 客户端创建游戏界面。
 - [模块系统](module-system_cn)：多文件、npm 包、`java:` 导入。
 - [全局绑定](global-bindings_cn)：可以直接使用的工具。
 
