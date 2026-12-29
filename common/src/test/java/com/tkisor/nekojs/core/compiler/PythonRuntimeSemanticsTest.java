@@ -1,5 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -127,7 +131,7 @@ class PythonRuntimeSemanticsTest {
     @Test void rejectedEditorAliasesAndDuplicateParametersHaveSourceCoordinates() {
         for (String statement : new String[]{"from nekojs import Item as I", "def f(a, a):\n    pass"}) {
             var failure = assertThrows(IllegalArgumentException.class, () ->
-                    BuiltinFrontend.PYTHON.compile(Path.of("error.py"), "\n" + statement + "\n"));
+                    PythonToJsCompiler.compile(Path.of("error.py"), "\n" + statement + "\n", CompileOptions.DEFAULT).code());
             var diagnostic = assertInstanceOf(NekoCompileException.class, failure.getCause());
             assertEquals(2, diagnostic.line(), failure.getMessage());
         }
@@ -153,7 +157,7 @@ class PythonRuntimeSemanticsTest {
                 """, "[[5,{\"a\":1,\"b\":2,\"c\":3}],[1,2,3],[null,{}],[5,{\"__nekoKw\":1}],\"duplicate\",\"spread\"]");
         for (String call : new String[]{"take(x=1, x=2)", "take(y=2, 3)", "len(x=3)", "sorted([], order=3)"}) {
             assertThrows(IllegalArgumentException.class, () ->
-                    BuiltinFrontend.PYTHON.compile(Path.of("invalid.py"), "def take(**kwargs): pass\n" + call));
+                    PythonToJsCompiler.compile(Path.of("invalid.py"), "def take(**kwargs): pass\n" + call, CompileOptions.DEFAULT).code());
         }
     }
 
@@ -161,7 +165,7 @@ class PythonRuntimeSemanticsTest {
         for (String source : java.util.List.of("(".repeat(4096) + "0" + ")".repeat(4096),
                 "1 + ".repeat(4096) + "1", "not ".repeat(4096) + "True", "x" + ".field".repeat(4096))) {
             var error = assertThrows(IllegalArgumentException.class, () ->
-                    BuiltinFrontend.PYTHON.compile(Path.of("deep.py"), source));
+                    PythonToJsCompiler.compile(Path.of("deep.py"), source, CompileOptions.DEFAULT).code());
             assertTrue(error.getMessage().contains("nesting limit"), error.getMessage());
         }
     }
@@ -286,7 +290,7 @@ class PythonRuntimeSemanticsTest {
                 "match [1,1]:\n    case [x,x]: pass",
                 "match [1,2]:\n    case [1,x] | [2,y]: pass"}) {
             var error = assertThrows(IllegalArgumentException.class, () ->
-                    BuiltinFrontend.PYTHON.compile(Path.of("case.py"), source), source);
+                    PythonToJsCompiler.compile(Path.of("case.py"), source, CompileOptions.DEFAULT).code(), source);
             var diagnostic = assertInstanceOf(NekoCompileException.class, error.getCause());
             assertEquals((int) source.lines().count(), diagnostic.line(), source);
             assertTrue(diagnostic.column() > 0, source);
@@ -310,12 +314,12 @@ class PythonRuntimeSemanticsTest {
                     f(**{'something': 1, 'a': 2})
                 except TypeError: result.append('unknown')
                 """, "[[2,1],[1,2],8,3,[3,10],\"unknown\"]");
-        var error = assertThrows(IllegalArgumentException.class, () -> BuiltinFrontend.PYTHON.compile(Path.of("host.py"), """
+        var error = assertThrows(IllegalArgumentException.class, () -> PythonToJsCompiler.compile(Path.of("host.py"), """
                 import host
                 class C:
                     def call(self, **kw): return kw
                 host.call(x=2)
-                """));
+                """, CompileOptions.DEFAULT).code());
         assertTrue(error.getMessage().contains("local Python"), error.getMessage());
     }
 
@@ -415,7 +419,7 @@ class PythonRuntimeSemanticsTest {
                 """, """
                 ["x",["🍊"],"z",[0,1,2],3,[[1,[]],[2,[3,4]]],[1,[2],3],[4,[],5],"short","long"]""");
         var failure = assertThrows(IllegalArgumentException.class, () ->
-                BuiltinFrontend.PYTHON.compile(Path.of("pair.py"), "x, *a, *b = [1,2,3]"));
+                PythonToJsCompiler.compile(Path.of("pair.py"), "x, *a, *b = [1,2,3]", CompileOptions.DEFAULT).code());
         var error = assertInstanceOf(NekoCompileException.class, failure.getCause());
         assertEquals(1, error.line());
         assertTrue(error.getMessage().contains("multiple starred targets"), error.getMessage());
@@ -454,12 +458,12 @@ class PythonRuntimeSemanticsTest {
     }
 
     @Test void contextHooksAreReadOnlyOnceAndRetainTheirReceiver() throws Exception {
-        var code = BuiltinFrontend.PYTHON.compile(Path.of("input.py"), """
+        var code = PythonToJsCompiler.compile(Path.of("input.py"), """
                 def consume(Reflect):
                     with manager as value:
                         record(value)
                 consume(None)
-                """);
+                """, CompileOptions.DEFAULT).code();
         CompilerSemanticsTest.check("""
                 const result = [];
                 const record = value => result.push(value);
@@ -484,7 +488,7 @@ class PythonRuntimeSemanticsTest {
 
     @Test void aLongListOfManagersConsumesTheNestingBudget() {
         var error = assertThrows(IllegalArgumentException.class,
-                () -> BuiltinFrontend.PYTHON.compile(Path.of("input.py"), "with " + "a, ".repeat(5000) + "b: pass\n"));
+                () -> PythonToJsCompiler.compile(Path.of("input.py"), "with " + "a, ".repeat(5000) + "b: pass\n", CompileOptions.DEFAULT).code());
         assertTrue(error.getMessage().contains("nesting limit"), error.getMessage());
     }
 }

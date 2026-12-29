@@ -1,6 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -18,15 +21,15 @@ class CompilerSemanticsTest {
     void templateSubstitutionsRetainTheirDialect() throws Exception {
         String declarations = "let calls = 0; function read(): unknown { calls++; return 'a' }\n";
         String template = "`Item ${read() as string}`";
-        check(BuiltinFrontend.TYPESCRIPT.compile(Path.of("item.ts"), declarations
-                + "const result = [" + template + ", calls]"), "[\"Item a\",1]");
-        check(CLASSIC + BuiltinFrontend.TSX.compile(Path.of("item.tsx"), declarations
-                + "const result = [<label text={" + template + "} />.text, calls]"), "[\"Item a\",1]");
+        check(EcmaDialect.TYPESCRIPT.compile(Path.of("item.ts"), declarations
+                + "const result = [" + template + ", calls]", CompileOptions.DEFAULT).code(), "[\"Item a\",1]");
+        check(CLASSIC + EcmaDialect.TSX.compile(Path.of("item.tsx"), declarations
+                + "const result = [<label text={" + template + "} />.text, calls]", CompileOptions.DEFAULT).code(), "[\"Item a\",1]");
     }
 
     @Test
     void namespaceMembersAreLiveAcrossWrites() throws Exception {
-        check(BuiltinFrontend.TYPESCRIPT.compile(Path.of("counter.ts"), """
+        check(EcmaDialect.TYPESCRIPT.compile(Path.of("counter.ts"), """
                 namespace N {
                   export let x = 0
                   export function bump() { x++ }
@@ -36,27 +39,27 @@ class CompilerSemanticsTest {
                 N.x = 5
                 N.bump()
                 const result = [a, N.x]
-                """), "[1,6]");
+                """, CompileOptions.DEFAULT).code(), "[1,6]");
     }
 
     @Test
     void parameterPropertiesDefineFieldsBeforeSubsequentInitializers() throws Exception {
-        check(BuiltinFrontend.TYPESCRIPT.compile(Path.of("keys.ts"), """
+        check(EcmaDialect.TYPESCRIPT.compile(Path.of("keys.ts"), """
                 class D {
                   constructor(public id: number) {}
                   keys = Object.keys(this)
                 }
                 const result = new D(3).keys
-                """), "[\"id\"]");
+                """, CompileOptions.DEFAULT).code(), "[\"id\"]");
     }
 
     @Test
     void keyRunsBeforeChildren() throws Exception {
-        String code = BuiltinFrontend.JSX.compile(Path.of("view.jsx"), """
+        String code = EcmaDialect.JSX.compile(Path.of("view.jsx"), """
                 let i = 0
                 const v = <label key={i++}>{i++}</label>
                 JSON.stringify([v.key, v.children[0], i])
-                """, CompileOptions.AUTOMATIC_JSX).artifact().code();
+                """, CompileOptions.AUTOMATIC_JSX).code();
         try (var evaluation = CompilerExecutionAssertions.evalAutomatic(code, AUTO)) {
             assertEquals("[\"0\",1,2]", evaluation.value().asString());
         }
@@ -64,7 +67,7 @@ class CompilerSemanticsTest {
 
     @Test
     void liveExportsSurviveReopeningShadowsAndDestructuring() throws Exception {
-        check(BuiltinFrontend.TYPESCRIPT.compile(Path.of("scope.ts"), """
+        check(EcmaDialect.TYPESCRIPT.compile(Path.of("scope.ts"), """
                 class Store { static tag = "class" }
                 namespace Store {
                   const secret = 7
@@ -86,12 +89,12 @@ class CompilerSemanticsTest {
                 Store.x = 10
                 const result = [Store.tag, initial, Store.bump(3, 9), Store.x, Store.y, Store.next(2),
                     Store.identity(4), Store.Nested.k, "secret" in Store]
-                """), "[\"class\",2,{\"x\":13,\"y\":9,\"secret\":7},13,9,15,4,5,false]");
+                """, CompileOptions.DEFAULT).code(), "[\"class\",2,{\"x\":13,\"y\":9,\"secret\":7},13,9,15,4,5,false]");
     }
 
     @Test
     void enumMembersReadEarlierValuesOnlyAndRespectFunctionBindings() throws Exception {
-        check(BuiltinFrontend.TYPESCRIPT.compile(Path.of("flags.ts"), """
+        check(EcmaDialect.TYPESCRIPT.compile(Path.of("flags.ts"), """
                 let calls = 0
                 const later = 8
                 enum F {
@@ -101,12 +104,12 @@ class CompilerSemanticsTest {
                   Text = "manual", Alias = Text
                 }
                 const result = [F.Both, F.Next, F.Copy, F.Read, F.After, F[11], F.Alias, F.manual, calls]
-                """), "[3,4,8,4,11,\"After\",\"manual\",null,1]");
+                """, CompileOptions.DEFAULT).code(), "[3,4,8,4,11,\"After\",\"manual\",null,1]");
     }
 
     @Test
     void constructorInitializationRespectsDirectivesAndNestedClasses() throws Exception {
-        check(BuiltinFrontend.TYPESCRIPT.compile(Path.of("derived.ts"), """
+        check(EcmaDialect.TYPESCRIPT.compile(Path.of("derived.ts"), """
                 const trace: string[] = []
                 class Base {
                   constructor(public first: number) {
@@ -125,11 +128,11 @@ class CompilerSemanticsTest {
                 }
                 const child = new Child()
                 const result = [trace, child.keys]
-                """), "[[\"base3\",\"child2\"],[\"first\",\"next\"]]");
+                """, CompileOptions.DEFAULT).code(), "[[\"base3\",\"child2\"],[\"first\",\"next\"]]");
         for (String invalid : new String[]{"", "if (x) super()", "super(); super()", "return super()"}) {
             var failure = assertThrows(NekoCompileException.class, () ->
-                    BuiltinFrontend.TYPESCRIPT.compile(Path.of("invalid.ts"),
-                            "class C extends B { constructor(public x: number) {" + invalid + "} }"));
+                    EcmaDialect.TYPESCRIPT.compile(Path.of("invalid.ts"),
+                            "class C extends B { constructor(public x: number) {" + invalid + "} }", CompileOptions.DEFAULT).code());
             assertTrue(failure.getMessage().contains("super()"), failure.getMessage());
         }
     }
@@ -137,7 +140,7 @@ class CompilerSemanticsTest {
     @Test
     void initialStringExpressionAndNamespacedComponentsKeepTheirMeaning() throws Exception {
         String classic = "globalThis.__nekoJsxFactory = (type, props) => type(props);\n";
-        check(classic + BuiltinFrontend.TSX.compile(Path.of("expressions.tsx"), """
+        check(classic + EcmaDialect.TSX.compile(Path.of("expressions.tsx"), """
                 'prefix' as string
                 namespace UI {
                   export let View = (props: any) => props.label
@@ -145,9 +148,9 @@ class CompilerSemanticsTest {
                 }
                 UI.View = (props: any) => props.label + "b"
                 const result = UI.render(1)
-                """), "\"ab\"");
-        String code = BuiltinFrontend.TSX.compile(Path.of("start.tsx"),
-                "'text' + <label/>.type", CompileOptions.AUTOMATIC_JSX).artifact().code();
+                """, CompileOptions.DEFAULT).code(), "\"ab\"");
+        String code = EcmaDialect.TSX.compile(Path.of("start.tsx"),
+                "'text' + <label/>.type", CompileOptions.AUTOMATIC_JSX).code();
         try (var evaluation = CompilerExecutionAssertions.evalAutomatic(code, AUTO)) {
             assertEquals("textlabel", evaluation.value().asString());
         }
@@ -187,7 +190,7 @@ class CompilerSemanticsTest {
     }
 
     static void python(String source, String expected) throws Exception {
-        String code = BuiltinFrontend.PYTHON.compile(Path.of("input.py"), source + "\n");
+        String code = PythonToJsCompiler.compile(Path.of("input.py"), source + "\n", CompileOptions.DEFAULT).code();
         check(code.replaceFirst("\\nexport \\{[^}]*};\\s*$", ""), expected);
     }
 
@@ -199,7 +202,7 @@ class CompilerSemanticsTest {
 
     @Test
     void parameterFieldsPrecedeEarlierInitializersButValuesWaitForSuper() throws Exception {
-        check(BuiltinFrontend.TYPESCRIPT.compile(Path.of("fields.ts"), """
+        check(EcmaDialect.TYPESCRIPT.compile(Path.of("fields.ts"), """
                 const trace: string[] = []
                 class Base {
                   base = trace.push("base")
@@ -216,7 +219,7 @@ class CompilerSemanticsTest {
                 }
                 const c = new Child()
                 const result = [trace, c.seen, Object.keys(c), c.label]
-                """), """
+                """, CompileOptions.DEFAULT).code(), """
                 [["base","ctor3","field","body3"],[["base","id","label"],true,3],["base","id","label","seen","tail"],"x"]""");
     }
 }

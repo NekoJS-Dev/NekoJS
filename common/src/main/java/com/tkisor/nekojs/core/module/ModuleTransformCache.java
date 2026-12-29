@@ -1,15 +1,13 @@
 package com.tkisor.nekojs.core.module;
 
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
-
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.function.Predicate;
 
-/// Root-owned, bounded cache for pure built-in transformations.
+/// Root-owned, bounded cache for frontends declaring reusable transformations.
 /// Each owner fixes the ESM, JSX and type checking settings for its entire lifetime.
 /// The budget includes the authored source, generated code, maps and local diagnostics.
-final class BuiltinModuleTransformCache {
+final class ModuleTransformCache {
     private final LinkedHashMap<Path, Entry> entries = new LinkedHashMap<>(16, 0.75f, true);
     private final int maxEntries;
     private final long maxCharacters;
@@ -17,19 +15,18 @@ final class BuiltinModuleTransformCache {
     private long epoch;
     private boolean closed;
 
-    BuiltinModuleTransformCache() {
+    ModuleTransformCache() {
         this(256, 8L * 1024 * 1024);
     }
 
-    BuiltinModuleTransformCache(int maxEntries, long maxCharacters) {
+    ModuleTransformCache(int maxEntries, long maxCharacters) {
         this.maxEntries = maxEntries;
         this.maxCharacters = maxCharacters;
     }
 
     NekoPreparedModule prepare(Path file, String source, NekoModulePipeline.LanguageBinding binding,
                                Preparation preparation) throws Exception {
-        // Language ids and extensions do not establish purity. Custom frontends must run each time.
-        if (!(binding.capture().compiler() instanceof BuiltinFrontend)) {
+        if (!binding.capture().reusable()) {
             return preparation.prepare();
         }
         long observedEpoch;
@@ -45,7 +42,7 @@ final class BuiltinModuleTransformCache {
         long weight = (long) source.length() + prepared.code().length()
                 + (prepared.sourceMap() == null ? 0 : prepared.sourceMap().length());
         for (var finding : prepared.compilerFindings()) {
-            weight += (long) finding.kind().length() + finding.message().length();
+            weight += (long) finding.code().length() + finding.kind().length() + finding.message().length();
         }
         synchronized (this) {
             // Clear/invalidate/close cannot be undone by an already-running compilation.

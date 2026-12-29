@@ -10,6 +10,7 @@ import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
@@ -31,7 +32,7 @@ class NativeJavaPackageImportTest {
         TestPlatformInit.ensureInitialized(gameDir);
         NekoJSPaths paths = NekoJSPaths.fromGameDir(gameDir);
         SandboxConfig config = SandboxConfig.defaultConfig();
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         Files.createDirectories(paths.serverScripts());
         Files.writeString(paths.serverScripts().resolve("java-import.mjs"), """
                 import { $Integer } from 'java:java/lang';

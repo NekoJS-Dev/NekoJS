@@ -1,8 +1,11 @@
 package com.tkisor.nekojs.core.module;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
+
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -43,7 +46,7 @@ class NekoModulePipelinePrepareTest {
     }
 
     private static NekoModulePipeline pipeline() {
-        ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
         return new NekoModulePipeline(registry, SandboxConfig.defaultConfig());
     }
 
@@ -82,8 +85,8 @@ class NekoModulePipelinePrepareTest {
 
     @Test
     void compilerBackedTypescriptPublishesItsActualSourceMap() throws Exception {
-        ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        BuiltinFrontend.TYPESCRIPT.register(registry);
+        ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
+
         NekoModulePipeline pipeline = new NekoModulePipeline(registry, SandboxConfig.defaultConfig());
 
         NekoPreparedModule prepared = pipeline.prepare(
@@ -106,7 +109,7 @@ class NekoModulePipelinePrepareTest {
             assertUsableMap(prepared, source, 2);
         }
 
-        ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
         registry.registerLanguage("legacy-map", Set.of(".legacy"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
@@ -114,8 +117,8 @@ class NekoModulePipelinePrepareTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return "module.exports = 1;\nmodule.exports = 2;\nmodule.exports = 3;\n";
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly("module.exports = 1;\nmodule.exports = 2;\nmodule.exports = 3;\n");
             }
         });
         NekoPreparedModule legacy = new NekoModulePipeline(registry, SandboxConfig.defaultConfig()).prepare(
@@ -125,7 +128,7 @@ class NekoModulePipelinePrepareTest {
 
     @Test
     void preparationRejectsCompilerRegistryReplacementAfterIdentityCapture() {
-        ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
         AtomicBoolean compileStarted = new AtomicBoolean();
         registry.registerLanguage("mutable", Set.of(".mutable"), new IScriptCompiler() {
             @Override
@@ -134,7 +137,7 @@ class NekoModulePipelinePrepareTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
                 if (compileStarted.compareAndSet(false, true)) {
                     registry.replaceLanguage("mutable", Set.of(".mutable"), new IScriptCompiler() {
                         @Override
@@ -143,12 +146,12 @@ class NekoModulePipelinePrepareTest {
                         }
 
                         @Override
-                        public String compile(Path replacementFile, String replacementSource) {
-                            return "module.exports = 'replacement';\n";
+                        public ScriptCompileResult compile(Path replacementFile, String replacementSource, CompileOptions options) {
+                            return ScriptCompileResult.codeOnly("module.exports = 'replacement';\n");
                         }
                     });
                 }
-                return "module.exports = 'captured';\n";
+                return ScriptCompileResult.codeOnly("module.exports = 'captured';\n");
             }
         });
         NekoModulePipeline pipeline = new NekoModulePipeline(registry, SandboxConfig.defaultConfig());

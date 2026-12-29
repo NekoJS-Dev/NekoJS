@@ -9,13 +9,14 @@ import com.tkisor.nekojs.bindings.event.client.KeyBindEvents;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
-import com.tkisor.nekojs.script.ScriptTypeEnv;
 import com.tkisor.nekojs.script.ScriptManager;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import graal.graalvm.polyglot.Engine;
@@ -74,10 +75,10 @@ public final class Ticket26ClientInputHudHarness implements AutoCloseable {
         SandboxConfig config = new SandboxConfig(false, false, false, false, true, true, false, true);
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.bundled();
         NekoModulePipelineCache cache =
                 NekoModuleTestFixtures.newCache(paths, compilers, config);
-        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
+        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, pluginRuntime, cache);
         root = new NekoRuntimeRoot(core, pluginRuntime, bridge, newPropertyRegistry(), sandboxFactory, cache);
         // Same wiring as the client dist branch of NekoJSMod.registerClient: the collector of the
         // renderer registration domain must be registered so even an empty batch reaches the commit

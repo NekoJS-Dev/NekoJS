@@ -21,6 +21,7 @@ import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -589,11 +590,11 @@ class ScriptReloadRegressionTest {
                                             SandboxConfig config, DefaultErrorTracker tracker,
                                             ScriptEventBridge eventBridge) {
         StubPluginRuntime pluginRuntime = new StubPluginRuntime(recorder);
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
         NekoModulePipelineCache cache = NekoModuleTestFixtures
                 .newCache(paths, compilers, config);
-        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
+        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, pluginRuntime, cache);
         ScriptEnvironmentFactory environmentFactory =
                 new ScriptEnvironmentFactory(eventBridge, pluginRuntime, sandboxFactory,
                         new GlobalStateStores());

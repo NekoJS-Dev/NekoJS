@@ -1,6 +1,6 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.js.JsCode.Span;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 

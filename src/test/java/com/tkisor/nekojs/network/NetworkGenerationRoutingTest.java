@@ -12,6 +12,7 @@ import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.ScriptEnvironmentFactory;
 import com.tkisor.nekojs.script.ScriptManager;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
@@ -266,12 +267,12 @@ class NetworkGenerationRoutingTest {
             StubPluginRuntime pluginRuntime = new StubPluginRuntime(recorder, trigger);
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-            ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.bundled();
             NekoModulePipelineCache cache =
                     NekoModuleTestFixtures.newCache(paths,
                             compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths,
-                    compilers, pluginRuntime, cache);
+                    pluginRuntime, cache);
             ScriptEnvironmentFactory environmentFactory =
                     new ScriptEnvironmentFactory(bridge, pluginRuntime, sandboxFactory,
                             new GlobalStateStores());

@@ -1,9 +1,13 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
+import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -15,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,20 +37,17 @@ class ScriptCompilerRegistryFrontendTest {
 
         assertEquals(List.of(".js", ".mjs", ".cjs", ".ts", ".jsx", ".tsx", ".py"),
                 registry.supportedExtensionsInOrder());
-        for (var builtin : BuiltinFrontend.values()) {
-            var descriptor = builtin.descriptor();
-            assertEquals(builtin.language().extensions(), descriptor.extensions());
-            assertFalse(builtin.canCompile(null));
-            assertFalse(builtin.canCompile("  "));
-            assertFalse(builtin.canCompile(".unknown"));
+        var defaults = SandboxConfig.defaultConfig().languagePipelines();
+        assertEquals(defaults.keySet(), registry.supportedExtensions());
+        for (var descriptor : registry.frontends()) {
             for (String extension : descriptor.extensions()) {
                 String bare = " " + extension.substring(1).toUpperCase(Locale.ROOT) + " ";
-                assertTrue(builtin.canCompile(bare));
                 var selected = registry.capture(bare);
-                assertSame(builtin, selected.compiler());
-                assertEquals(builtin.language(), selected.language());
+                assertNotNull(selected.compiler());
+                assertTrue(selected.reusable());
+                assertEquals(descriptor.extensions(), selected.language().extensions());
                 assertEquals(descriptor, selected.frontend());
-                assertEquals(selected, registry.capture(extension, descriptor.id()));
+                assertEquals(selected, registry.capture(extension, defaults.get(extension).frontend()));
             }
         }
         var unknown = registry.capture(".unknown");
@@ -57,9 +59,10 @@ class ScriptCompilerRegistryFrontendTest {
     @Test
     void declaredExtensionsConstrainAutomaticLookupEvenWhenReusingAnotherCompiler() {
         var registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(registry);
         registry.registerFrontend("example:custom", "1", "custom", Set.of("CUSTOM"),
-                BuiltinFrontend.JAVASCRIPT, JAVASCRIPT);
-        registry.registerLanguage("other", Set.of(".other"), BuiltinFrontend.JAVASCRIPT);
+                ScriptCompilersPoint.bundled().capture(".js").compiler(), JAVASCRIPT);
+        registry.registerLanguage("other", Set.of(".other"), ScriptCompilersPoint.bundled().capture(".js").compiler());
         assertEquals("example:custom", registry.capture(".custom").frontend().id());
         assertEquals("other", registry.capture("other").language().id());
         for (String extension : List.of(".js", ".mjs", ".cjs")) {
@@ -80,12 +83,12 @@ class ScriptCompilerRegistryFrontendTest {
         registry.register(" Custom ", compiler);
 
         assertEquals(revision + 1, registry.revision());
-        assertEquals(List.of(".js", ".mjs", ".cjs", ".custom"), registry.supportedExtensionsInOrder());
+        assertEquals(List.of(".custom"), registry.supportedExtensionsInOrder());
         var custom = registry.capture(".custom");
         assertSame(compiler, custom.compiler());
         assertEquals(Set.of(".custom"), custom.language().extensions());
         assertNull(custom.frontend());
-        assertSame(BuiltinFrontend.JAVASCRIPT, registry.capture(".js").compiler());
+        assertNull(registry.capture(".js").compiler());
 
         registry.registerExtension("discovery");
         assertTrue(registry.isSupportedScriptExtension(".discovery"));
@@ -109,8 +112,8 @@ class ScriptCompilerRegistryFrontendTest {
         assertNotEquals(one.frontend(), two.frontend());
         assertSame(first, one.compiler());
         assertSame(second, two.compiler());
-        assertEquals("first", one.compiler().compile(Path.of("entry.js"), ""));
-        assertEquals("second", two.compiler().compile(Path.of("entry.js"), ""));
+        assertEquals("first", one.compiler().compile(Path.of("entry.js"), "", CompileOptions.DEFAULT).code());
+        assertEquals("second", two.compiler().compile(Path.of("entry.js"), "", CompileOptions.DEFAULT).code());
         assertEquals("2", two.frontend().implementationRevision());
         assertEquals(two, registry.capture(".js"));
         assertEquals(Set.of(".js"), two.frontend().extensions());
@@ -135,7 +138,7 @@ class ScriptCompilerRegistryFrontendTest {
         assertSame(override, registry.capture(".ts").compiler());
         assertNull(registry.capture(".ts").frontend());
         var builtin = registry.capture(".ts", "nekojs:typescript");
-        assertSame(BuiltinFrontend.TYPESCRIPT, builtin.compiler());
+        assertSame(old.compiler(), builtin.compiler());
         assertEquals(old.frontend(), builtin.frontend());
         assertTrue(builtin.revision() > old.revision());
         var python = registry.capture(".py", "nekojs:python");
@@ -145,9 +148,15 @@ class ScriptCompilerRegistryFrontendTest {
     }
 
     @Test
-    void nativeFallbackIsSelectableWithoutShadowingStandaloneLegacyCompiler() {
+    void nativeJavaScriptIsRegisteredOnlyThroughItsPlugin() {
         var registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        assertSame(BuiltinFrontend.JAVASCRIPT, registry.capture(".js").compiler());
+        assertTrue(registry.frontends().isEmpty());
+        assertTrue(registry.supportedExtensions().isEmpty());
+        assertNull(registry.capture(".js").compiler());
+        assertThrows(IllegalArgumentException.class, () -> registry.capture(".js", "nekojs:javascript"));
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(registry);
+        var js = registry.capture(".js").compiler();
+        assertNotNull(js);
         assertEquals(registry.capture(".js", "nekojs:javascript"), registry.capture(".js"));
         assertEquals("nekojs:javascript", registry.capture(".js").frontend().id());
 
@@ -157,15 +166,16 @@ class ScriptCompilerRegistryFrontendTest {
         assertSame(oldCompiler, registry.capture(".js").compiler());
         assertNull(registry.capture(".js").frontend());
         var fallback = registry.capture(".js", "nekojs:javascript");
-        assertSame(BuiltinFrontend.JAVASCRIPT, fallback.compiler());
+        assertSame(js, fallback.compiler());
         assertEquals(JAVASCRIPT.source(), fallback.frontend().semantics().source());
-        assertSame(BuiltinFrontend.JAVASCRIPT, registry.capture(".mjs", "nekojs:javascript").compiler());
-        assertSame(BuiltinFrontend.JAVASCRIPT, registry.capture(".cjs", "nekojs:javascript").compiler());
+        assertSame(js, registry.capture(".mjs", "nekojs:javascript").compiler());
+        assertSame(js, registry.capture(".cjs", "nekojs:javascript").compiler());
     }
 
     @Test
     void invalidNamesAndIncompatibleSelectionsDoNotChangeTheBinding() {
         var registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        new NekoCommonBuiltinPlugin().registerScriptCompilers(registry);
         var source = language(compiler("fixture"));
         registry.registerFrontend("example:js", "1", source, JAVASCRIPT);
         long revision = registry.revision();
@@ -190,6 +200,7 @@ class ScriptCompilerRegistryFrontendTest {
     void standaloneCompilerOverridesAutomaticLookupWithoutShadowingNamedFrontend() {
         var registry = ScriptCompilerRegistry.createRuntimeRegistry();
         new NekoCommonBuiltinPlugin().registerScriptCompilers(registry);
+        var original = registry.capture(".ts").compiler();
         var override = extensionCompiler(".ts", "override");
         registry.register(override);
         registry.freeze();
@@ -200,7 +211,7 @@ class ScriptCompilerRegistryFrontendTest {
         assertSame(override, captured.language().compiler());
         assertEquals(Set.of(".ts"), captured.language().extensions());
         assertNull(captured.frontend());
-        assertSame(BuiltinFrontend.TYPESCRIPT, registry.capture(".ts", "nekojs:typescript").compiler());
+        assertSame(original, registry.capture(".ts", "nekojs:typescript").compiler());
     }
 
     @Test
@@ -208,9 +219,10 @@ class ScriptCompilerRegistryFrontendTest {
         var registry = ScriptCompilerRegistry.createRuntimeRegistry();
         var otherTs = extensionCompiler(".ts", "other-ts");
         var replacement = extensionCompiler(".other", "replacement");
-        registry.register(BuiltinFrontend.TYPESCRIPT);
+        registry.register(extensionCompiler(".ts", "first"));
         registry.register(otherTs);
         new NekoCommonBuiltinPlugin().registerScriptCompilers(registry);
+        var original = registry.capture(".ts").compiler();
         registry.replaceLanguage("typescript", Set.of(".other"), replacement);
         registry.freeze();
 
@@ -226,7 +238,7 @@ class ScriptCompilerRegistryFrontendTest {
         assertNull(otherCapture.frontend());
 
         var builtin = registry.capture(".ts", "nekojs:typescript");
-        assertSame(BuiltinFrontend.TYPESCRIPT, builtin.compiler());
+        assertSame(original, builtin.compiler());
         assertEquals("nekojs:typescript", builtin.frontend().id());
     }
 
@@ -242,8 +254,8 @@ class ScriptCompilerRegistryFrontendTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return result;
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly(result);
             }
         };
     }
@@ -256,8 +268,8 @@ class ScriptCompilerRegistryFrontendTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return result;
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly(result);
             }
         };
     }

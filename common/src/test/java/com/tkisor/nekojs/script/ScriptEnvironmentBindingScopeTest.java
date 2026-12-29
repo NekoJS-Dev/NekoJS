@@ -14,10 +14,10 @@ import com.tkisor.nekojs.api.surface.ApiRuntimeView;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.core.ScriptEventBridge;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.core.state.GenerationGlobals;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
 import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
@@ -144,7 +144,7 @@ class ScriptEnvironmentBindingScopeTest {
         final GlobalStateStores stores = new GlobalStateStores();
         final GenerationGlobals globals = stores.newGeneration(ScriptType.SERVER, true);
         final NekoModulePipelineCache owner = NekoModuleTestFixtures.newCache(
-                NekoJSPaths.get(), ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig());
+                NekoJSPaths.get(), ScriptCompilersPoint.createBundledRegistry(), SandboxConfig.defaultConfig());
         final NekoModulePipelineCache session = owner.openSession();
         final List<String> observed = new ArrayList<>();
         final ScriptEnvironmentFactory factory;

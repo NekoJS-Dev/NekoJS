@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -33,6 +34,7 @@ import com.tkisor.nekojs.api.ui.ResourceStatus;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -494,23 +496,20 @@ class NekoTypeScriptJsxRuntimeTest {
                     failure, NekoModuleError.Stage.PREPARE, NekoModuleError.OWNER_PREPARATION);
             assertEquals(4, staged.sourceLine(), staged.detail());
             assertEquals(7, staged.sourceColumn(), staged.detail());
-            assertInstanceOf(com.tkisor.nekojs.core.compiler.NekoCompileException.class, staged.getCause());
+            assertInstanceOf(com.tkisor.nekojs.api.compiler.NekoCompileException.class, staged.getCause());
         }
     }
 
     @Test
     void executorStillMapsInvalidJavascriptFromAPlugin() throws Exception {
-        compilers.replaceLanguage("tsx", Set.of(".tsx"), new com.tkisor.nekojs.api.compiler.IScriptCompiler() {
-            @Override public boolean canCompile(String extension) { return ".tsx".equals(extension); }
-            @Override public String compile(Path file, String source) {
-                return "const view = null;\nconst } = boom;";
-            }
-            @Override public com.tkisor.nekojs.api.compiler.ScriptCompileResult compileDetailed(Path file, String source) {
-                String map = com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder.fromLineMappings(
-                        file.toString(), source, List.of(new int[]{0, 0}, new int[]{1, 3, 6}), 2);
-                return new com.tkisor.nekojs.api.compiler.ScriptCompileResult(compile(file, source), map);
-            }
-        });
+        boot(new SandboxConfig(false, false, false, false, true, true, false, true, SandboxConfig.PACK_SYNC_OFF,
+                false, false, Map.of(".tsx", new SandboxConfig.LanguagePipeline("example:tsx", null, null))));
+        var semantics = compilers.capture(".tsx", "nekojs:tsx").frontend().semantics();
+        compilers.registerFrontend("example:tsx", "1", "tsx", Set.of(".tsx"), (path, source, options) -> {
+            String map = com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder.fromLineMappings(
+                    path.toString(), source, List.of(new int[]{0, 0}, new int[]{1, 3, 6}), 2);
+            return new ScriptCompileResult("const view = null;\nconst } = boom;", map);
+        }, semantics);
         Path file = write("lowered.tsx", "const view = <div>\n  <span>a</span>\n</div>;\nconst a = boom;\n");
         assertEquals("tsx", cache.prepare(file).languageId());
         var failure = assertThrows(IOException.class, () -> host.loadEntry("./server_scripts/src/lowered.tsx"));

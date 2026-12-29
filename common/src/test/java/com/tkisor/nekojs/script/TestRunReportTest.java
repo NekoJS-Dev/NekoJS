@@ -1,20 +1,20 @@
 package com.tkisor.nekojs.script;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.testing.TestRunReport;
-import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
+import com.tkisor.nekojs.api.testing.TestRunReport;
 import com.tkisor.nekojs.bindings.static_access.TestJS;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.ScriptEventBridge;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
@@ -219,7 +219,7 @@ class TestRunReportTest {
             ScriptPackRegistry.get().refreshGlobalPacks();
             Files.createDirectories(paths.testScripts());
             var config = SandboxConfig.defaultConfig();
-            var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            var compilers = ScriptCompilersPoint.createBundledRegistry();
             var tracker = new DefaultErrorTracker(paths, config);
             IPluginRuntime plugins = (IPluginRuntime) Proxy.newProxyInstance(IPluginRuntime.class.getClassLoader(),
                     new Class<?>[]{IPluginRuntime.class}, (proxy, method, arguments) -> {
@@ -230,7 +230,7 @@ class TestRunReportTest {
                     });
             var cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
             var core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-            var sandbox = new NekoSandboxFactory(core, paths, compilers, plugins, cache);
+            var sandbox = new NekoSandboxFactory(core, paths, plugins, cache);
             var properties = new ScriptPropertyRegistry.Impl();
             properties.register(ScriptProperty.AFTER);
             properties.register(ScriptProperty.MODLOADED);

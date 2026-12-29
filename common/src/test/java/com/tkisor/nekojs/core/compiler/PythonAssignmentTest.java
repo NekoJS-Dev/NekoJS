@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -12,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PythonAssignmentTest {
     private String compile(String source) throws Exception {
-        return BuiltinFrontend.PYTHON.compileDetailed(Path.of("assign.py"), source).code();
+        return PythonToJsCompiler.compile(Path.of("assign.py"), source, CompileOptions.DEFAULT).code();
     }
 
     private static void onceInOrder(String js, String... calls) {

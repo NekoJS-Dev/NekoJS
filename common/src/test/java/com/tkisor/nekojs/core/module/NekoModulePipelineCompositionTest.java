@@ -1,20 +1,22 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.config.EngineConfigException;
 import com.tkisor.nekojs.core.config.SandboxConfigLoader;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.core.preflight.BuiltinJavaScriptPreflight;
 import com.tkisor.nekojs.core.preflight.ScriptPreflightCatalog;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -44,7 +46,7 @@ class NekoModulePipelineCompositionTest {
     @Test
     void composesThirdPartySourceChecksAndJavaScriptOutputInDeclaredOrder() throws Exception {
         var calls = new ArrayList<String>();
-        var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        var compilers = ScriptCompilersPoint.createBundledRegistry();
         registration(compilers, "python-vendor:python", ".py", python(calls));
         compilers.freeze();
         var checks = catalog(
@@ -90,7 +92,7 @@ class NekoModulePipelineCompositionTest {
     @Test
     void explicitEmptyStageDoesNotDisableDefaultOutputOrOrdinaryCompilation() throws Exception {
         var calls = new ArrayList<String>();
-        var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        var compilers = ScriptCompilersPoint.createBundledRegistry();
         registration(compilers, "python-vendor:python", ".py", python(calls));
         compilers.freeze();
         var checks = catalog();
@@ -106,6 +108,7 @@ class NekoModulePipelineCompositionTest {
         diagnostics.clear();
         try (var owner = cache(compilers, checks, """
                 [languagePipelines.".py"]
+                frontend = "python-vendor:python"
                 outputChecks = []
                 """); var session = owner.openSession(ScriptType.SERVER, view(Set.of("valid"), diagnostics))) {
             session.prepare(script("silent.py", "Fixture.missing()\n"));
@@ -117,7 +120,7 @@ class NekoModulePipelineCompositionTest {
 
     @Test
     void rejectsInvalidCompositionEvenWhilePreflightExecutionIsDisabled() throws Exception {
-        var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        var compilers = ScriptCompilersPoint.createBundledRegistry();
         registration(compilers, "python-vendor:python", ".py", python(new ArrayList<>()));
         compilers.freeze();
         var failure = assertThrows(EngineConfigException.class, () -> cache(compilers, catalog(), """
@@ -148,9 +151,9 @@ class NekoModulePipelineCompositionTest {
         var invocations = new AtomicInteger();
         IScriptCompiler compiler = new IScriptCompiler() {
             public boolean canCompile(String extension) { return extension.equals(".fixture") || extension.equals(".sibling"); }
-            public String compile(Path file, String source) { invocations.incrementAndGet(); return "module.exports = 'explicit';"; }
+            public ScriptCompileResult compile(Path file, String source, CompileOptions options) { invocations.incrementAndGet(); return ScriptCompileResult.codeOnly("module.exports = 'explicit';"); }
         };
-        var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        var compilers = ScriptCompilersPoint.createBundledRegistry();
         compilers.registerFrontend("vendor:preferred", "v1", new NekoScriptLanguage("shared", Set.of(".fixture", ".sibling"), compiler), PYTHON_TO_JS);
         compilers.replaceLanguage(new NekoScriptLanguage("shared", Set.of(".other"), python(new ArrayList<>())));
         compilers.freeze();
@@ -177,7 +180,7 @@ class NekoModulePipelineCompositionTest {
         Files.writeString(paths.engineConfig(), text);
         var config = new SandboxConfigLoader().load(paths.engineConfig());
         var effective = LanguagePipelineSelection.resolve(paths.engineConfig(), config, compilers, catalog);
-        return new NekoModulePipelineCache(new NekoModulePipeline(compilers, config, effective),
+        return new NekoModulePipelineCache(new NekoModulePipeline(effective),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local());
     }
 
@@ -190,10 +193,9 @@ class NekoModulePipelineCompositionTest {
     private static IScriptCompiler python(List<String> trace) {
         return new IScriptCompiler() {
             public boolean canCompile(String extension) { return ".py".equals(extension); }
-            public String compile(Path file, String source) throws Exception { return compileDetailed(file, source).code(); }
-            public ScriptCompileResult compileDetailed(Path file, String source) throws Exception {
+            public ScriptCompileResult compile(Path file, String source, CompileOptions options) throws Exception {
                 trace.add("compile");
-                return BuiltinFrontend.PYTHON.compileDetailed(file, source);
+                return PythonToJsCompiler.compile(file, source, options);
             }
         };
     }

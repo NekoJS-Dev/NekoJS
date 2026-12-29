@@ -1,13 +1,16 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
-import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
+import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -23,7 +26,7 @@ import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Source;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Supplier;
+import java.util.function.Function;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 
@@ -47,7 +50,7 @@ class NekoModulePipelineCacheStampTest {
 
     @BeforeEach
     void newCache() {
-        registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        registry = ScriptCompilersPoint.createBundledRegistry();
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(registry, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
@@ -62,7 +65,7 @@ class NekoModulePipelineCacheStampTest {
     @Test
     void builtinSourcesSurviveSessionCloseWithoutSharingGuestState() {
         AtomicInteger preparations = new AtomicInteger();
-        Supplier<Source> prepare = () -> {
+        Function<ScriptCompilerRegistry.Capture, Source> prepare = frontend -> {
             preparations.incrementAndGet();
             return Source.create("js",
                     "globalThis.builtinRuns = (globalThis.builtinRuns || 0) + 1; builtinRuns;");
@@ -87,7 +90,7 @@ class NekoModulePipelineCacheStampTest {
     @Test
     void builtinPreparationRetriesAndRespectsOwnerInvalidation() {
         AtomicInteger attempts = new AtomicInteger();
-        Supplier<Source> prepare = () -> {
+        Function<ScriptCompilerRegistry.Capture, Source> prepare = frontend -> {
             if (attempts.incrementAndGet() == 1) {
                 throw new IllegalStateException("Fixture preparation failure");
             }
@@ -106,6 +109,8 @@ class NekoModulePipelineCacheStampTest {
         assertEquals(3, attempts.get());
         Assertions.assertThrows(IllegalArgumentException.class,
                 () -> cache.prepareBuiltinSource("user-script.js", prepare));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> cache.prepareBuiltinSource("nekojs/node/modules.v1/untyped", prepare));
         cache.close();
         Assertions.assertThrows(IllegalStateException.class,
                 () -> cache.prepareBuiltinSource("nekojs/node/retry.js", prepare));
@@ -216,7 +221,8 @@ class NekoModulePipelineCacheStampTest {
     void languagePluginReplacementInvalidatesSamePath() throws Exception {
         Path dir = NekoJSPaths.get().testScripts();
         Files.createDirectories(dir);
-        Path script = dir.resolve("stamp_language.js");
+        registry.registerLanguage("javascript", Set.of(".stamp"), registry.capture(".js").compiler());
+        Path script = dir.resolve("stamp_language.stamp");
         String source = "module.exports = 'LANG';\n";
         Files.writeString(script, source);
         try {
@@ -229,15 +235,15 @@ class NekoModulePipelineCacheStampTest {
             IScriptCompiler legacy = new IScriptCompiler() {
                 @Override
                 public boolean canCompile(String extension) {
-                    return ".js".equalsIgnoreCase(extension);
+                    return ".stamp".equalsIgnoreCase(extension);
                 }
 
                 @Override
-                public String compile(Path file, String sourceCode) {
-                    return "// legacy-bridge\n" + sourceCode;
+                public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                    return ScriptCompileResult.codeOnly("// legacy-bridge\n" + sourceCode);
                 }
             };
-            registry.registerLanguage("legacy-test-js", Set.of(".js"), legacy);
+            registry.registerLanguage("legacy-test-js", Set.of(".stamp"), legacy);
 
             NekoPreparedModule after = cache.prepare(script);
             assertEquals("legacy-test-js", after.languageId());
@@ -253,15 +259,15 @@ class NekoModulePipelineCacheStampTest {
     void compilerReplacementWithTheSameLanguageIdInvalidatesTheStamp() throws Exception {
         Path dir = NekoJSPaths.get().testScripts();
         Files.createDirectories(dir);
-        Path script = dir.resolve("stamp_same_language_id.js");
+        Path script = dir.resolve("stamp_same_language_id.stamp");
         Files.writeString(script, "module.exports = 'SAME-ID';\n");
         try {
             IScriptCompiler firstCompiler = compilerWithPrefix("// first-compiler\n");
-            registry.registerLanguage("same-id-js", Set.of(".js"), firstCompiler);
+            registry.registerLanguage("same-id-js", Set.of(".stamp"), firstCompiler);
             NekoPreparedModule before = cache.prepare(script);
             assertTrue(before.code().startsWith("// first-compiler"));
 
-            registry.replaceLanguage("same-id-js", Set.of(".js"), compilerWithPrefix("// second-compiler\n"));
+            registry.replaceLanguage("same-id-js", Set.of(".stamp"), compilerWithPrefix("// second-compiler\n"));
 
             NekoPreparedModule after = cache.prepare(script);
             assertEquals("same-id-js", after.languageId());
@@ -291,8 +297,8 @@ class NekoModulePipelineCacheStampTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return sourceCode;
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly(sourceCode);
             }
         };
         registry.registerLanguage("same-race", Set.of(), first);
@@ -318,12 +324,12 @@ class NekoModulePipelineCacheStampTest {
         return new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
-                return ".js".equalsIgnoreCase(extension);
+                return ".stamp".equalsIgnoreCase(extension);
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return prefix + sourceCode;
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly(prefix + sourceCode);
             }
         };
     }

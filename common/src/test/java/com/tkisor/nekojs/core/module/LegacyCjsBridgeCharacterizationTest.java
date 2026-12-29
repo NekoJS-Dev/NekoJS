@@ -1,8 +1,10 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -11,8 +13,9 @@ import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
-import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
+import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Source;
@@ -47,7 +50,7 @@ class LegacyCjsBridgeCharacterizationTest {
 
     @Test
     void legacyCompilerOutputGoesThroughCjsSemantics() throws Exception {
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         compilers.registerLanguage("legacy-upper", Set.of(".upperjs"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
@@ -55,10 +58,10 @@ class LegacyCjsBridgeCharacterizationTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
                 // Only the compiled output declares a dependency.
-                return "const other = require('./other.upperjs');\n"
-                        + "module.exports = { lang: 'upper', dep: other };\n";
+                return ScriptCompileResult.codeOnly("const other = require('./other.upperjs');\n"
+                        + "module.exports = { lang: 'upper', dep: other };\n");
             }
         });
         // Disable ESM orchestration to exercise direct CommonJS analysis.
@@ -81,7 +84,7 @@ class LegacyCjsBridgeCharacterizationTest {
 
     @Test
     void legacyPathSharesPreparedShapeWithNativePath() throws Exception {
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         compilers.registerLanguage("legacy-idem", Set.of(".idemjs"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
@@ -89,8 +92,8 @@ class LegacyCjsBridgeCharacterizationTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return sourceCode;
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly(sourceCode);
             }
         });
         SandboxConfig cjsOnly = new SandboxConfig(false, false, false, false, false, true, false,
@@ -111,7 +114,7 @@ class LegacyCjsBridgeCharacterizationTest {
         try (Context context = Context.newBuilder("js").allowAllAccess(true).build()) {
             NekoJSPaths paths = NekoJSPaths.get();
             SandboxConfig config = SandboxConfig.defaultConfig();
-            ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
             NekoModulePipelineCache cache = new NekoModulePipelineCache(
                     new NekoModulePipeline(compilers, config),
                     new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
@@ -135,7 +138,7 @@ class LegacyCjsBridgeCharacterizationTest {
         Path dir = paths.serverScripts().resolve("src");
         Files.createDirectories(dir);
 
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         compilers.registerLanguage("legacy-upper-load", Set.of(".upperjs"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
@@ -143,8 +146,8 @@ class LegacyCjsBridgeCharacterizationTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return sourceCode;
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly(sourceCode);
             }
         });
         NekoModulePipelineCache cache = new NekoModulePipelineCache(

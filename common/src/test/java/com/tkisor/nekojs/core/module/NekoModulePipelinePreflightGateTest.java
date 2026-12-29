@@ -1,12 +1,12 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
-import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -31,12 +31,15 @@ class NekoModulePipelinePreflightGateTest {
     void overriddenJsFrontendChecksGeneratedCodeInsteadOfItsRawSyntax() throws Exception {
         for (String extension : List.of(".js", ".custom")) {
             for (String output : List.of("const value = 1;", "Fixture.missing();")) {
-                ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-                registry.registerLanguage("javascript", Set.of(extension), new IScriptCompiler() {
-                    @Override public boolean canCompile(String ext) { return extension.equals(ext); }
-                    @Override public String compile(Path file, String source) { return output; }
-                });
-                List<ScriptBindingSchema.Diagnostic> diagnostics = prepare(registry,
+                ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
+                var semantics = new FrontendSemantics(new FrontendSemantics.Input(
+                        FrontendSemantics.SOURCE_TEXT, "vendor:raw"), FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of());
+                registry.registerFrontend("vendor:generated", "1", "javascript", Set.of(extension),
+                        (file, source, options) -> ScriptCompileResult.codeOnly(output), semantics);
+                var config = new SandboxConfig(false, false, false, false, true, true, false, true,
+                        SandboxConfig.PACK_SYNC_OFF, false, false,
+                        Map.of(extension, new SandboxConfig.LanguagePipeline("vendor:generated", null, null)));
+                List<ScriptBindingSchema.Diagnostic> diagnostics = prepare(registry, config,
                         "frontend-override" + extension, "def declare_machines():\n    pass\n");
                 assertTrue(diagnostics.stream().noneMatch(d -> message(d).contains("declare_machines")),
                         diagnostics.toString());
@@ -52,23 +55,24 @@ class NekoModulePipelinePreflightGateTest {
 
     @Test
     void nativeJavaScriptStillReportsRealBindingTypos() throws Exception {
-        ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
         assertTrue(prepare(registry, "native.js", "Fixture.valid();").isEmpty());
         assertFalse(prepare(registry, "native.js", "Fixture.missing();").isEmpty());
     }
 
     @Test
-    void unnamedBuiltinJavaScriptLanguagePreparesWithSourcePreflightEnabled() throws Exception {
-        ScriptCompilerRegistry languageRegistry = ScriptCompilerRegistry.createRuntimeRegistry();
-        languageRegistry.register(BuiltinFrontend.JAVASCRIPT.language());
-        assertTrue(prepare(languageRegistry, "unnamed-language.js", "Fixture.valid();").isEmpty());
-        assertTrue(prepare(languageRegistry, "unnamed-language.js", "Fixture.missing();").stream()
+    void unnamedJavaScriptCompilersValidateTheirOutputs() throws Exception {
+        var languageRegistry = ScriptCompilersPoint.createBundledRegistry();
+        var js = ScriptCompilersPoint.bundled().capture(".js").compiler();
+        languageRegistry.registerLanguage("javascript", Set.of(".unnamed"), js);
+        assertTrue(prepare(languageRegistry, "unnamed-language.unnamed", "Fixture.valid();").isEmpty());
+        assertTrue(prepare(languageRegistry, "unnamed-language.unnamed", "Fixture.missing();").stream()
                 .anyMatch(d -> message(d).contains("missing")));
 
-        ScriptCompilerRegistry compilerRegistry = ScriptCompilerRegistry.createRuntimeRegistry();
-        compilerRegistry.register(BuiltinFrontend.JAVASCRIPT);
-        assertTrue(prepare(compilerRegistry, "unnamed-compiler.js", "Fixture.valid();").isEmpty());
-        assertTrue(prepare(compilerRegistry, "unnamed-compiler.js", "Fixture.missing();").stream()
+        var compilerRegistry = ScriptCompilersPoint.createBundledRegistry();
+        compilerRegistry.register(".bare", js);
+        assertTrue(prepare(compilerRegistry, "unnamed-compiler.bare", "Fixture.valid();").isEmpty());
+        assertTrue(prepare(compilerRegistry, "unnamed-compiler.bare", "Fixture.missing();").stream()
                 .anyMatch(d -> message(d).contains("missing")));
     }
 
@@ -77,25 +81,25 @@ class NekoModulePipelinePreflightGateTest {
         var customSource = new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "vendor:custom");
         var customOutput = new FrontendSemantics.Input(FrontendSemantics.GENERATED_TEXT, "vendor:custom");
 
-        ScriptCompilerRegistry outputCompatible = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry outputCompatible = ScriptCompilersPoint.createBundledRegistry();
         outputCompatible.registerFrontend("vendor:custom-to-js", "1",
-                new NekoScriptLanguage("custom", Set.of(".custom"), BuiltinFrontend.JAVASCRIPT),
+                new NekoScriptLanguage("custom", Set.of(".custom"), ScriptCompilersPoint.bundled().capture(".js").compiler()),
                 new FrontendSemantics(customSource, FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of()));
         assertTrue(prepare(outputCompatible, "custom-js.custom", "Fixture.valid();").isEmpty());
         assertTrue(prepare(outputCompatible, "custom-js.custom", "Fixture.missing();").stream()
                 .anyMatch(d -> message(d).contains("missing")));
 
-        ScriptCompilerRegistry opaque = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry opaque = ScriptCompilersPoint.createBundledRegistry();
         opaque.registerFrontend("vendor:opaque", "1",
-                new NekoScriptLanguage("opaque", Set.of(".opaque"), BuiltinFrontend.JAVASCRIPT),
+                new NekoScriptLanguage("opaque", Set.of(".opaque"), ScriptCompilersPoint.bundled().capture(".js").compiler()),
                 new FrontendSemantics(customSource, customOutput, Set.of()));
         assertTrue(prepare(opaque, "opaque.opaque", "Fixture.missing();").isEmpty());
     }
 
     @Test
     void pythonSourcePreparesWithoutJsPreflightMisfires() throws Exception {
-        ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        BuiltinFrontend.PYTHON.register(registry);
+        ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
+
         assertTrue(prepare(registry, "python.py", "# comment\ndef greet():\n    return 7\nFixture.valid()\ngreet()\n").isEmpty());
         assertTrue(prepare(registry, "python.py", "Fixture.missing()\n").stream()
                 .anyMatch(d -> message(d).contains("missing")));
@@ -103,8 +107,8 @@ class NekoModulePipelinePreflightGateTest {
 
     @Test
     void typescriptSourcePreparesWithoutJsPreflightMisfires() throws Exception {
-        ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        BuiltinFrontend.TYPESCRIPT.register(registry);
+        ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
+
         assertTrue(prepare(registry, "typescript.ts", "interface Block { getName(): string }\n"
                 + "const width: number = 3;\nFixture.valid();\n").isEmpty());
         assertTrue(prepare(registry, "typescript.ts", "const width: number = 3;\nFixture.missing();\n")
@@ -113,7 +117,12 @@ class NekoModulePipelinePreflightGateTest {
 
     private static List<ScriptBindingSchema.Diagnostic> prepare(ScriptCompilerRegistry registry,
                                                                String name, String source) throws Exception {
-        NekoModulePipeline pipeline = new NekoModulePipeline(registry, SandboxConfig.defaultConfig());
+        return prepare(registry, SandboxConfig.defaultConfig(), name, source);
+    }
+
+    private static List<ScriptBindingSchema.Diagnostic> prepare(ScriptCompilerRegistry registry, SandboxConfig config,
+                                                               String name, String source) throws Exception {
+        NekoModulePipeline pipeline = new NekoModulePipeline(registry, config);
         Path file = Path.of("server_scripts", name).toAbsolutePath();
         var diagnostics = new ArrayList<ScriptBindingSchema.Diagnostic>();
         var view = new ScriptBindingSchema.View(

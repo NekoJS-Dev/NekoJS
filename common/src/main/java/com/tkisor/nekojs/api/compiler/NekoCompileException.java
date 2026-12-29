@@ -1,4 +1,4 @@
-package com.tkisor.nekojs.core.compiler;
+package com.tkisor.nekojs.api.compiler;
 
 /// A compile-time [IllegalArgumentException] carrying the line and column in the original source.
 public final class NekoCompileException extends IllegalArgumentException {
@@ -13,12 +13,12 @@ public final class NekoCompileException extends IllegalArgumentException {
         this.column = column;
     }
 
-    /** Authored 1-based line, or {@code -1} when unknown. */
+    /// Authored one-based line, or -1 when unknown.
     public int line() {
         return line;
     }
 
-    /** Authored 1-based column, or {@code -1} when unknown. */
+    /// Authored one-based column, or -1 when unknown.
     public int column() {
         return column;
     }

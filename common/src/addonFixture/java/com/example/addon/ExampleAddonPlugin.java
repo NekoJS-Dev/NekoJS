@@ -2,6 +2,10 @@ package com.example.addon;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.event.EventBusJS;
@@ -17,6 +21,7 @@ import com.tkisor.nekojs.api.plugin.Sealable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 /// Fixture addon compiled against the public engine API and packaged with both loaders' metadata.
@@ -111,6 +116,28 @@ public final class ExampleAddonPlugin implements NekoExtensionProvider, Greeting
     @SuppressWarnings("unchecked")
     private static Class<Map<ScriptType, Map<String, Binding>>> mapType() {
         return (Class<Map<ScriptType, Map<String, Binding>>>) (Class<?>) Map.class;
+    }
+
+    /// A small alternate frontend, compiled exclusively against the public plugin API.
+    @Override
+    public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
+        var semantics = new FrontendSemantics(
+                new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "exampleaddon:tags"),
+                FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING),
+                FrontendSemantics.CachePolicy.REUSABLE);
+        registrar.registerFrontend("exampleaddon:jsx", "7", "jsx", Set.of(".jsx", ".tsx"), (file, source, options) -> {
+            if (source.contains("<broken")) throw new NekoCompileException("Unclosed tag", 2, 4);
+            String code = "globalThis.addonView = '" + options.jsxRuntime() + "/" + options.modulesAllowed()
+                    + "/" + options.purpose() + "/" + options.checkTypes() + "';";
+            String map = """
+                    {"version":3,"sources":["entry.jsx"],"names":[],"mappings":"AACA"}
+                    """;
+            var findings = options.checkTypes() && source.contains("<warn")
+                    ? List.of(new ScriptCompileResult.Finding("ADDON-001", "addon-tag",
+                            new ScriptCompileResult.Position(1, 0, source.indexOf("<warn")), null, "Tag warning"))
+                    : List.<ScriptCompileResult.Finding>of();
+            return new ScriptCompileResult(code, map, findings);
+        }, semantics);
     }
 
     @Override

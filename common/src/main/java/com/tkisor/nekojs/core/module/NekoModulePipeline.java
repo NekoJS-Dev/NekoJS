@@ -1,18 +1,18 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.CompileOptions.JsxRuntime;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Scope;
 import com.tkisor.nekojs.api.preflight.ScriptPreflight.Stage;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions.JsxRuntime;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.module.cjs.CjsStaticAnalyzer;
@@ -37,14 +37,13 @@ public final class NekoModulePipeline {
     private final ScriptFilePolicy filePolicy;
 
     public NekoModulePipeline(ScriptCompilerRegistry compilers, SandboxConfig config) {
-        this(compilers, config, LanguagePipelineSelection.defaultsOnly());
+        this(LanguagePipelineSelection.standalone(compilers, config));
     }
 
-    public NekoModulePipeline(ScriptCompilerRegistry compilers, SandboxConfig config,
-                              LanguagePipelineSelection selection) {
+    public NekoModulePipeline(LanguagePipelineSelection selection) {
         this.selection = Objects.requireNonNull(selection, "selection");
-        this.compilers = Objects.requireNonNull(compilers, "compilers");
-        this.config = Objects.requireNonNull(config, "config");
+        this.compilers = selection.compilers();
+        this.config = selection.config();
         this.filePolicy = new ScriptFilePolicy(compilers, selection.configuredExtensions());
     }
 
@@ -84,7 +83,7 @@ public final class NekoModulePipeline {
     }
 
     PreparationResult prepareCaptured(Path file, String source, NekoTrustApprovedSource approval, LanguageBinding binding,
-                                      ScriptBindingSchema.View schema, BuiltinModuleTransformCache transforms,
+                                      ScriptBindingSchema.View schema, ModuleTransformCache transforms,
                                       PipelinePreflight preflight, ScriptType type) throws Exception {
         requireApproval(file, approval, binding);
         return prepareSource(file, source, binding, schema, transforms, preflight, type);
@@ -98,7 +97,7 @@ public final class NekoModulePipeline {
     }
 
     private PreparationResult prepareSource(Path file, String source, LanguageBinding binding,
-                                            ScriptBindingSchema.View schema, BuiltinModuleTransformCache transforms,
+                                            ScriptBindingSchema.View schema, ModuleTransformCache transforms,
                                             PipelinePreflight preflight, ScriptType type) throws Exception {
         NekoModuleIdentity identity = binding.identity();
         try {
@@ -108,7 +107,7 @@ public final class NekoModulePipeline {
             NekoPreparedModule prepared = transforms == null
                     ? prepareModule(file, source, binding)
                     : transforms.prepare(file, source, binding, () -> prepareModule(file, source, binding));
-            findings.addAll(PipelinePreflight.localTypes(prepared));
+            findings.addAll(PipelinePreflight.compilerFindings(binding, prepared));
             findings.addAll(preflight.check(file, type, binding, Stage.OUTPUT, Scope.FULL,
                     prepared.code(), prepared.diagnosticSourceMap(), schema));
             ensureBindingCurrent(file, binding);
@@ -154,7 +153,6 @@ public final class NekoModulePipeline {
     private NekoPreparedModule prepareModule(Path file, String rawSource,
                                              LanguageBinding binding) throws Exception {
         NekoModuleMode requestedMode = binding.identity().requestedMode();
-        NekoScriptLanguage language = binding.capture().language();
         String languageId = binding.identity().languageId();
         String sourcePath = NekoModuleError.displayPath(file);
 
@@ -162,8 +160,7 @@ public final class NekoModulePipeline {
         boolean modulesAllowed = config.enableEsmAuthoring() && requestedMode != NekoModuleMode.COMMONJS;
         var options = new CompileOptions(runtime, modulesAllowed, CompileOptions.Purpose.USER_MODULE,
                 config.localTypeChecking());
-        var compilation = language.compile(file, rawSource, options);
-        ScriptCompileResult compiled = Objects.requireNonNull(compilation.artifact(),
+        ScriptCompileResult compiled = Objects.requireNonNull(binding.capture().compiler().compile(file, rawSource, options),
                 "Script compiler returned null result for " + sourcePath);
         String code = compiled.code();
         String sourceMap = compiled.sourceMap();
@@ -185,13 +182,13 @@ public final class NekoModulePipeline {
                 prepared = NekoPreparedModule.esm(languageId, sourcePath, code, map, ast);
             }
         }
-        return prepared.withPreparationIdentity(binding.cacheIdentity(), diagMap, compilation.findings());
+        return prepared.withPreparationIdentity(binding.cacheIdentity(), diagMap, compiled.findings());
     }
 
     LanguageBinding captureBinding(Path file) {
         String extension = extension(file);
         NekoModuleMode requestedMode = NekoModuleMode.fromExtension(extension);
-        var effective = selection.capture(extension, compilers);
+        var effective = selection.capture(extension);
         var capture = effective.capture();
         NekoScriptLanguage language = capture.language();
         if (language == null) {

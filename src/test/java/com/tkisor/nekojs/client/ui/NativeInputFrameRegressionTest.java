@@ -1,7 +1,6 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -18,8 +17,6 @@ import sun.misc.Unsafe;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -132,19 +129,7 @@ class NativeInputFrameRegressionTest {
     @Test
     void canonicalTitlebarButtonsMaximizeRestoreAndMinimizeRetainedInput() throws Exception {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture()) {
-            fixture.installRuntime();
-            fixture.adapter.resize(240, 200);
-            fixture.context.eval("js", """
-                    globalThis.__nekoNodeBuiltins = {'nekojs/jsx-runtime': {UI}};
-                    globalThis.__nekoNodeDefine = (ids, exports) => {
-                      for (const id of ids) globalThis.__nekoNodeBuiltins[id] = exports;
-                    };
-                    """);
-            try (var source = getClass().getResourceAsStream("/nekojs/node/modules/jsx-workspace.ts")) {
-                assertNotNull(source, "Canonical workspace runtime must be present");
-                fixture.context.eval("js", BuiltinFrontend.TYPESCRIPT.compile(
-                        Path.of("jsx-workspace.ts"), new String(source.readAllBytes(), StandardCharsets.UTF_8)));
-            }
+            fixture.installWorkspace(240, 200);
             fixture.context.eval("js", """
                     globalThis.text = UI.createSignal('Draft');
                     globalThis.workspace = __nekoNodeBuiltins['nekojs/jsx-workspace'].createWorkspace(host,
@@ -266,20 +251,7 @@ class NativeInputFrameRegressionTest {
     @Test
     void controlledWorkspaceDragKeepsInputFramesVisibleAcrossPublishedFractionalPositions() throws Exception {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture()) {
-            fixture.installRuntime();
-            fixture.adapter.resize(240, 200);
-            fixture.context.eval("js", """
-                    globalThis.__nekoNodeBuiltins = {'nekojs/jsx-runtime': {UI}};
-                    globalThis.__nekoNodeDefine = (ids, exports) => {
-                      for (const id of ids) globalThis.__nekoNodeBuiltins[id] = exports;
-                    };
-                    """);
-            try (var input = getClass().getResourceAsStream("/nekojs/node/modules/jsx-workspace.ts")) {
-                assertNotNull(input, "Canonical workspace runtime must be present");
-                String source = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-                fixture.context.eval("js", BuiltinFrontend.TYPESCRIPT.compile(
-                        Path.of("jsx-workspace.ts"), source));
-            }
+            fixture.installWorkspace(240, 200);
             fixture.context.eval("js", """
                     globalThis.workspace = __nekoNodeBuiltins['nekojs/jsx-workspace'].createWorkspace(host,
                       {id: 'drag-frame', viewport: {width: 240, height: 200}});

@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -110,7 +113,7 @@ class TypeScriptErasureValueTest {
     }
 
     private static String erase(String source) {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("input.ts"), source);
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("input.ts"), source, CompileOptions.DEFAULT).code();
         assertEquals(source.length(), erased.length(), source);
         for (int i = 0; i < source.length(); i++) {
             if (source.charAt(i) == '\n' || source.charAt(i) == '\r') {

@@ -21,6 +21,7 @@ import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -117,11 +118,11 @@ class ReloadMemoryStabilityTest {
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         StubPluginRuntime pluginRuntime = new StubPluginRuntime(recorder);
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoModulePipelineCache cache = NekoModuleTestFixtures
                 .newCache(paths, compilers, config);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths,
-                compilers, pluginRuntime, cache);
+                pluginRuntime, cache);
         ScriptEnvironmentFactory environmentFactory =
                 new ScriptEnvironmentFactory(ScriptEventBridge.EMPTY, pluginRuntime, sandboxFactory,
                         new GlobalStateStores());

@@ -2,8 +2,8 @@ package com.tkisor.nekojs.core.compiler.ecma;
 
 import com.tkisor.nekojs.core.compiler.MappedWriter;
 import com.tkisor.nekojs.core.compiler.ecma.EcmaScanner.Token;
-import com.tkisor.nekojs.core.compiler.frontend.Compilation;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.core.compiler.js.NameAllocator;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 import com.tkisor.nekojs.core.types.TypeRef;
@@ -59,7 +59,7 @@ final class EcmaParser {
                 ? new LocalChecks(scanner.source) : null;
     }
 
-    Compilation compile() {
+    ScriptCompileResult compile() {
         int prefix = in.text.startsWith("\uFEFF") ? 1 : 0;
         if (in.text.startsWith("#!")) prefix = in.start();
         boolean directives = true;
@@ -90,12 +90,12 @@ final class EcmaParser {
             }
         }
         var body = tree.region(0, prefix, in.text.length());
-        var findings = checks == null ? List.<Compilation.Finding>of() : checks.finish();
+        var findings = checks == null ? List.<ScriptCompileResult.Finding>of() : checks.finish();
         MappedWriter out = new MappedWriter(in.source);
         out.copy(0, prefix);
         jsx.prelude(out, prefix);
         body.print(out);
-        return new Compilation(out.finish(), findings);
+        return out.finish(findings);
     }
 
     /// A string literal can also be the first operand of a larger expression.
@@ -407,7 +407,7 @@ final class EcmaParser {
             probe.parameters(false);
             probe.annotation();
             valid = in.is("=>") && !in.peek().newline();
-        } catch (com.tkisor.nekojs.core.compiler.NekoCompileException mismatch) {
+        } catch (com.tkisor.nekojs.api.compiler.NekoCompileException mismatch) {
             valid = false;
         } finally {
             in.reset(mark);

@@ -1,13 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.frontend.Compilation;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 
-import java.nio.file.Path;
 import java.util.Collections;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -37,10 +33,5 @@ public record NekoScriptLanguage(
         }
         String normalized = extension.toLowerCase(Locale.ROOT).trim();
         return normalized.startsWith(".") ? normalized : "." + normalized;
-    }
-
-    public Compilation compile(Path file, String source, CompileOptions options) throws Exception {
-        if (compiler instanceof BuiltinFrontend builtin) return builtin.compile(file, source, options);
-        return new Compilation(compiler.compileDetailed(file, source), List.of());
     }
 }

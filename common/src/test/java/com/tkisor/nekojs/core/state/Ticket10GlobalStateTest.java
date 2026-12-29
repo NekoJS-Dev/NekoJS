@@ -1,12 +1,12 @@
 package com.tkisor.nekojs.core.state;
 
+import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.Binding;
-import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
-import com.tkisor.nekojs.core.ScriptEventBridge;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
+import com.tkisor.nekojs.core.ScriptEventBridge;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -14,13 +14,14 @@ import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
-import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.lifecycle.ReloadPhase;
+import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.ScriptEnvironmentFactory;
 import com.tkisor.nekojs.script.ScriptManager;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
-import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
+import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Engine;
@@ -213,11 +214,11 @@ class Ticket10GlobalStateTest {
             SandboxConfig config = testConfig();
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-            ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
             NekoModulePipelineCache cache = NekoModuleTestFixtures
                     .newCache(paths, compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
-                    core, paths, compilers, pluginRuntime, cache);
+                    core, paths, pluginRuntime, cache);
             ScriptEnvironmentFactory environmentFactory = new ScriptEnvironmentFactory(
                     ScriptEventBridge.EMPTY, pluginRuntime, sandboxFactory, stores);
             for (ScriptType type : ScriptType.values()) {
@@ -630,11 +631,11 @@ class Ticket10GlobalStateTest {
         StubPluginRuntime pluginRuntime = new StubPluginRuntime(marker, state);
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoModulePipelineCache cache = NekoModuleTestFixtures
                 .newCache(paths, compilers, config);
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
-                core, paths, compilers, pluginRuntime, cache);
+                core, paths, pluginRuntime, cache);
         NekoRuntimeRoot root = new NekoRuntimeRoot(core, pluginRuntime, ScriptEventBridge.EMPTY,
                 newPropertyRegistry(), sandboxFactory, cache);
         try {
@@ -685,12 +686,12 @@ class Ticket10GlobalStateTest {
             Engine engine2 = Engine.newBuilder().build();
             DefaultErrorTracker tracker2 = new DefaultErrorTracker(paths, config);
             NekoCoreContext core2 = new NekoCoreContext(engine2, config, new ClassFilter(config), tracker2);
-            ScriptCompilerRegistry compilers2 = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers2 = ScriptCompilersPoint.createBundledRegistry();
             NekoModulePipelineCache cache2 = NekoModuleTestFixtures
                     .newCache(paths, compilers2, config);
             NekoRuntimeRoot root2 = new NekoRuntimeRoot(core2, pluginRuntime, ScriptEventBridge.EMPTY,
                     newPropertyRegistry(), new NekoSandboxFactory(core2, paths,
-                    compilers2, pluginRuntime, cache2), cache2);
+                    pluginRuntime, cache2), cache2);
             try {
                 assertTrue(root2.globalState().storeFor(ScriptType.SERVER).isEmpty(),
                         "a second independent root must start empty (no cross-root state bleed)");

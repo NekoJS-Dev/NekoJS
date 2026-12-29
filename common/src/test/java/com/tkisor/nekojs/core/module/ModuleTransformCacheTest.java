@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -9,9 +10,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class BuiltinModuleTransformCacheTest {
+class ModuleTransformCacheTest {
     private static final Path FILE = Path.of("probe.js");
-    private final ScriptCompilerRegistry registry = ScriptCompilerRegistry.createRuntimeRegistry();
+    private final ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
     private final NekoModulePipeline.LanguageBinding binding = capture();
 
     private NekoModulePipeline.LanguageBinding capture() {
@@ -22,7 +23,7 @@ class BuiltinModuleTransformCacheTest {
 
     @Test
     void leastRecentlyUsedEntryIsEvictedAtCapacity() throws Exception {
-        BuiltinModuleTransformCache cache = new BuiltinModuleTransformCache(2, 1000);
+        ModuleTransformCache cache = new ModuleTransformCache(2, 1000);
         AtomicInteger calls = new AtomicInteger();
         var preparation = preparation(calls);
         cache.prepare(FILE, "a", binding, preparation);
@@ -37,7 +38,7 @@ class BuiltinModuleTransformCacheTest {
 
     @Test
     void characterBudgetEvictsAndOversizeResultsAreNotRetained() throws Exception {
-        BuiltinModuleTransformCache cache = new BuiltinModuleTransformCache(10, 5);
+        ModuleTransformCache cache = new ModuleTransformCache(10, 5);
         AtomicInteger calls = new AtomicInteger();
         var preparation = preparation(calls);
         cache.prepare(FILE, "aaaa", binding, preparation);
@@ -51,7 +52,7 @@ class BuiltinModuleTransformCacheTest {
 
     @Test
     void failuresAndChangedRegistryRevisionAreNeverReused() throws Exception {
-        BuiltinModuleTransformCache cache = new BuiltinModuleTransformCache();
+        ModuleTransformCache cache = new ModuleTransformCache();
         assertThrows(Exception.class, () -> cache.prepare(FILE, "a", binding,
                 () -> { throw new Exception("test failure"); }));
         AtomicInteger calls = new AtomicInteger();
@@ -63,7 +64,7 @@ class BuiltinModuleTransformCacheTest {
 
     @Test
     void invalidationDuringPreparationAndTerminalCloseCannotRepopulateCache() throws Exception {
-        BuiltinModuleTransformCache cache = new BuiltinModuleTransformCache();
+        ModuleTransformCache cache = new ModuleTransformCache();
         AtomicInteger calls = new AtomicInteger();
         cache.prepare(FILE, "a", binding, () -> {
             cache.invalidate(FILE::equals);
@@ -81,7 +82,7 @@ class BuiltinModuleTransformCacheTest {
         assertEquals(5, calls.get());
     }
 
-    private static BuiltinModuleTransformCache.Preparation preparation(AtomicInteger calls) {
+    private static ModuleTransformCache.Preparation preparation(AtomicInteger calls) {
         return () -> {
             calls.incrementAndGet();
             return NekoPreparedModule.commonJs("javascript", "probe.js", "code", null, null);

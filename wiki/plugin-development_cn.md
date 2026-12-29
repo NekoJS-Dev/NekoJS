@@ -156,7 +156,11 @@ Fabric 按模组元数据确定扫描范围，注解的 `requiredMods` 只负责
 | `registerProbeBackends(ProbeBackendRegistry)` | 注册新的补全声明生成器，见 [Probe 类型生成](probe-type-generation_cn) |
 | `modifyWorkspaceConfig(JSConfigModel, String)` | 在写出各脚本目录缺失的 `jsconfig.json` 前修改它（已有文件保留不覆盖） |
 
-如需给前端提供稳定身份，在 `registerScriptCompilers(ScriptCompilerRegistrar)` 钩子中调用 `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)`，传入 `IScriptCompiler`（全部位于 `com.tkisor.nekojs.api.compiler`）。使用唯一的小写命名空间 ID 和非空的实现修订，并通过 `FrontendSemantics` 声明源、产物和额外能力。这一次注册同时加入具名和自动候选，不必再用旧接口注册同一实现。已有未具名实现仍只参与自动选择；`replaceLanguage` 可以更换自动候选，但不会删除已注册的具名候选。示例和内置 ID 见已安装的编写手册中 Script language pipelines 一章。
+在 `registerScriptCompilers(ScriptCompilerRegistrar)` 中调用 `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)`。相关类型位于 `com.tkisor.nekojs.api.compiler`。ID 使用唯一的小写命名空间，输出行为改变时更新实现版本。例如插件可以为 `.jsx` 和 `.tsx` 注册同一个前端。用户只在 [语言流水线](configuration_cn#language-pipelines) 的 `.jsx` 表指定这个 ID，`.tsx` 就仍然使用 `nekojs:tsx`。
+
+`IScriptCompiler.compile(file, source, options)` 接收 JSX 运行模式、模块开关、编译用途和类型检查开关，返回 `ScriptCompileResult`。结果包含 JavaScript、可选的 v3 源码映射和提示。提示中的行、UTF-16 列和偏移量从 0 开始。需要拒绝源码时抛出 `NekoCompileException`，其行列从 1 开始。前端可能并发调用，编译器应按 `options.purpose()` 区分用户模块、内置 Node 脚本、UI 和 Mixin 声明。
+
+`FrontendSemantics` 声明源、产物和附加能力。默认的 `PER_GENERATION` 会在新一代脚本中重新编译。只有结果完全取决于文件路径、源码、选项和实现版本时，才应声明 `CachePolicy.REUSABLE`。内置和外部前端共用此规则。具名注册也会加入自动候选，未具名注册仅参与自动匹配。`replaceLanguage` 只能修改自动匹配，不能改变配置指定的 ID。
 
 如需独立提供检查，在 `registerScriptPreflights(ScriptPreflightRegistry)` 中注册 `ScriptPreflight`。不可变的 `Descriptor` 声明唯一检查 ID、修订、`SOURCE` 或 `OUTPUT` 各阶段支持的表示和方言、支持的范围以及所需能力。运行时根拥有的 worker 可能由不同脚本类型的所有者线程并发调用；只保留线程安全的纯分析数据，不要保留请求或其 schema。普通发现通过返回值报告；抛出的异常属于提供者故障。注册本身不会调度检查。
 

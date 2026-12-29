@@ -24,8 +24,9 @@ import java.util.Set;
 /// Both loaders discover `@RegisterNekoJSPlugin`. Fabric scans NekoJS and mods that declare
 /// it in `depends`, `recommends`, or `suggests`. Explicit `nekojs` entrypoints still work.
 /// Higher priorities run first (default `1000`, core [#CORE_PRIORITY]). Ties sort by fully
-/// qualified class name, then owner ID. Use explicit replacement APIs such as
-/// [ScriptCompilerRegistrar#replaceLanguage] to override a registration.
+/// qualified class name, then owner ID. For script compilers, register a named frontend
+/// in [#registerScriptCompilers]. The host selects its ID per extension in `engine.toml`.
+/// [ScriptCompilerRegistrar#replaceLanguage] only changes automatic matching.
 ///
 /// Each [com.tkisor.nekojs.api.plugin.NekoExtensionPoint] collects contributions during bootstrap.
 /// Implement [com.tkisor.nekojs.api.plugin.NekoExtensionProvider] to define new points.

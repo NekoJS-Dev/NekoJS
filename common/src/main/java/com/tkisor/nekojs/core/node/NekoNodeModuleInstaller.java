@@ -1,10 +1,8 @@
 package com.tkisor.nekojs.core.node;
 
-import com.tkisor.nekojs.core.api.ApiModuleNamespace;
-
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.api.ApiModuleNamespace;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.ErrorTracker;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
@@ -71,12 +69,9 @@ public final class NekoNodeModuleInstaller {
                 continue;
             }
             String resourcePath = RESOURCE_ROOT + entry;
-            Source prepared = preparationCache.prepareBuiltinSource(resourcePath, () -> {
-                String source = readResource(resourcePath);
-                String js = entry.endsWith(".ts")
-                        ? BuiltinFrontend.TYPESCRIPT.compile(Path.of(resourcePath), source,
-                                CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_NODE)).artifact().code()
-                        : source;
+            Source prepared = preparationCache.prepareBuiltinSource(resourcePath, frontend -> {
+                String js = frontend.compileResource(Path.of(resourcePath), readResource(resourcePath),
+                        CompileOptions.Purpose.BUILTIN_NODE);
                 try {
                     return Source.newBuilder("js", js, resourcePath).build();
                 } catch (IOException failure) {

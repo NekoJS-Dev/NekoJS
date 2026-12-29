@@ -90,7 +90,6 @@ public class NekoJSMod extends NekoJS {
         // Registration epoch for the new startup: discard and diagnose residue from the previous round
         RegistryEventAdapter.beginBoot();
         initializeWorkspace();
-        MixinWorkspace.prepare();
         NekoRuntimeRoot root;
         try {
             root = initializeScripts();
@@ -203,6 +202,7 @@ public class NekoJSMod extends NekoJS {
                 this.scriptEventBridge,
                 this.scriptProperties,
                 NekoJSBasePluginManager.getOwnedPlugins(),
+                MixinWorkspace::prepare,
                 pluginRuntime -> {
                     this.scriptEventsRegistrar.bindRuntime(pluginRuntime);
                     ((DefaultScriptEventBridge) this.scriptEventBridge).setPluginRuntime(pluginRuntime);

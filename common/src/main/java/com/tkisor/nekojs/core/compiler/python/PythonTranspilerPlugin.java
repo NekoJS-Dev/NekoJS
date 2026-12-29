@@ -2,17 +2,21 @@ package com.tkisor.nekojs.core.compiler.python;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 
+import java.util.Set;
+
 /// Registers [PythonToJsCompiler] for the supported Python subset.
-/// The compiler must register after the core plugin ([NekoJSPlugin#CORE_PRIORITY]).
 @RegisterNekoJSPlugin
 public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompilersPoint.Contributor {
 
     @Override
     public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
-        BuiltinFrontend.PYTHON.register(registrar);
+        var source = new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "nekojs:python");
+        var semantics = new FrontendSemantics(source, FrontendSemantics.JAVASCRIPT_OUTPUT,
+                Set.of(FrontendSemantics.PYTHON_AUTHORING), FrontendSemantics.CachePolicy.REUSABLE);
+        registrar.registerFrontend("nekojs:python", "2", "python", Set.of(".py"), PythonToJsCompiler::compile, semantics);
     }
 }

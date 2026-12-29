@@ -1,20 +1,20 @@
 package com.tkisor.nekojs.core.error;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
 import com.tkisor.nekojs.core.lifecycle.ReloadFailureReport;
 import com.tkisor.nekojs.core.lifecycle.ReloadPhase;
+import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.module.NekoModuleError;
 import com.tkisor.nekojs.core.module.NekoModulePipeline;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.module.esm.NekoEsmDiagnostic;
 import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.network.ErrorSummaryDTO;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
@@ -428,7 +428,7 @@ class ScriptDiagnosticRecordTest {
 
     private NekoModulePipelineCache newCache(SourceMapRegistry maps) {
         return new NekoModulePipelineCache(
-                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilersPoint.createBundledRegistry(), SandboxConfig.defaultConfig()),
                 maps, new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local());
     }
 }

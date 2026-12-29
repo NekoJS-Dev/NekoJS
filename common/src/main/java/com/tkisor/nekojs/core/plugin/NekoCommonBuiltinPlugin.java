@@ -5,6 +5,8 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.annotation.RegisterNekoJSPlugin;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 import com.tkisor.nekojs.api.data.Binding;
 import com.tkisor.nekojs.api.data.BindingRegistry;
@@ -13,16 +15,18 @@ import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.bindings.static_access.ClientDataJS;
 import com.tkisor.nekojs.bindings.static_access.OnceJS;
 import com.tkisor.nekojs.core.api.facade.DefaultIdFacade;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NodeModuleTypeDocs;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
 import com.tkisor.nekojs.core.preflight.BuiltinJavaScriptPreflight;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
+
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /// Registers platform-independent bindings, compilers, preflights, script properties and type docs.
-/// Platform plugins supply game- and loader-specific registrations. Automatic compiler lookup
-/// prefers the last registration matching the requested extension.
+/// Platform plugins supply game- and loader-specific registrations.
 @RegisterNekoJSPlugin
 public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoint.Contributor, ScriptCompilersPoint.Contributor, ScriptPropertiesPoint.Contributor, TypeDocsPoint.Contributor, NodeTypeDocsPoint.Contributor, ScriptPreflightsPoint.Contributor {
 
@@ -45,12 +49,25 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoin
 
     @Override
     public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
-        if (registrar == null) {
-            throw new IllegalArgumentException("ScriptCompilerRegistrar must not be null");
-        }
-        BuiltinFrontend.TYPESCRIPT.register(registrar);
-        BuiltinFrontend.JSX.register(registrar);
-        BuiltinFrontend.TSX.register(registrar);
+        registrar.registerFrontend("nekojs:javascript", "1", "javascript",
+                new LinkedHashSet<>(List.of(".js", ".mjs", ".cjs")),
+                (file, source, options) -> ScriptCompileResult.codeOnly(source),
+                semantics(FrontendSemantics.JAVASCRIPT_SOURCE));
+        registerDialect(registrar, "typescript", ".ts", EcmaDialect.TYPESCRIPT);
+        registerDialect(registrar, "jsx", ".jsx", EcmaDialect.JSX);
+        registerDialect(registrar, "tsx", ".tsx", EcmaDialect.TSX);
+    }
+
+    private static void registerDialect(ScriptCompilerRegistrar registrar, String language, String extension,
+                                        EcmaDialect dialect) {
+        String id = "nekojs:" + language;
+        registrar.registerFrontend(id, "2", language, Set.of(extension), dialect::compile,
+                semantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, id)));
+    }
+
+    private static FrontendSemantics semantics(FrontendSemantics.Input source) {
+        return new FrontendSemantics(source, FrontendSemantics.JAVASCRIPT_OUTPUT,
+                Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING), FrontendSemantics.CachePolicy.REUSABLE);
     }
 
     @Override

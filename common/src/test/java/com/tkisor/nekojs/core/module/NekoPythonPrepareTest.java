@@ -1,9 +1,12 @@
 package com.tkisor.nekojs.core.module;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
+
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -44,8 +47,8 @@ class NekoPythonPrepareTest {
         TestPlatformInit.ensureInitialized(gameDir);
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts());
-        compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        BuiltinFrontend.PYTHON.register(compilers);
+        compilers = ScriptCompilersPoint.createBundledRegistry();
+
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
@@ -232,10 +235,11 @@ class NekoPythonPrepareTest {
         assertNotEquals(esm.cacheKey(), cjs.cacheKey(), "Python mode change must invalidate the entry");
 
         // language identity: the same extension now resolves to another registered language
-        Path lang = write("py/lang.py", "x = 1\ny = 2\n");
+        compilers.registerLanguage("python", Set.of(".pyalt"), compilers.capture(".py").compiler());
+        Path lang = write("py/lang.pyalt", "x = 1\ny = 2\n");
         NekoPreparedModule beforeLanguage = cache.prepare(lang);
         assertEquals("python", beforeLanguage.languageId());
-        compilers.registerLanguage("python-replacement", Set.of(".py"), prefixingCompiler(".py", "// replacement\n"));
+        compilers.registerLanguage("python-replacement", Set.of(".pyalt"), prefixingCompiler(".pyalt", "// replacement\n"));
         NekoPreparedModule afterLanguage = cache.prepare(lang);
         assertEquals("python-replacement", afterLanguage.languageId());
         assertNotEquals(beforeLanguage.cacheKey(), afterLanguage.cacheKey(),
@@ -252,8 +256,8 @@ class NekoPythonPrepareTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return prefix + sourceCode;
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly(prefix + sourceCode);
             }
         };
     }

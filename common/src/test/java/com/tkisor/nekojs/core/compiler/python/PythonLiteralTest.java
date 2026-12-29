@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -96,7 +96,7 @@ class PythonLiteralTest {
     }
 
     private static String emit(String literal) throws Exception {
-        String output = BuiltinFrontend.PYTHON.compile(Path.of("literal.py"), "x = " + literal);
+        String output = PythonToJsCompiler.compile(Path.of("literal.py"), "x = " + literal, CompileOptions.DEFAULT).code();
         return output.lines().filter(line -> line.startsWith("var x = ")).findFirst().orElseThrow();
     }
 }

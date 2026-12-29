@@ -2,6 +2,7 @@ package com.tkisor.nekojs.mixinjs;
 
 import com.tkisor.nekojs.core.mixin.MixinCarriers;
 import com.tkisor.nekojs.core.mixin.tool.MixinPreparation;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
 import com.tkisor.nekojs.platform.Platform;
 
 /// Owns next-launch MixinJS preparation on modern NeoForge and Fabric nodes, before any script
@@ -9,7 +10,7 @@ import com.tkisor.nekojs.platform.Platform;
 public final class MixinWorkspace {
     private MixinWorkspace() {}
 
-    public static void prepare() {
+    public static void prepare(LanguagePipelineSelection pipelines) {
         var platform = Platform.instance();
         if (!platform.isMixinJsEnabled()) return;
         try {
@@ -20,7 +21,7 @@ public final class MixinWorkspace {
                             if (input == null) throw new IllegalArgumentException("[NEKO-4090] Mixin target bytecode is unavailable: " + name);
                             return input.readAllBytes();
                         }
-                    });
+                    }, pipelines);
             if (restart) throw new IllegalStateException("[NEKO-4090] Managed MixinJS library updated; restart Minecraft before scripts can load");
         } catch (Exception failure) {
             throw new IllegalStateException("[NEKO-4090] MixinJS workspace preparation stopped startup: " + failure.getMessage(), failure);

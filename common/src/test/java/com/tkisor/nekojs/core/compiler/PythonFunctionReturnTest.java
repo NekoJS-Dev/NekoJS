@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -42,6 +45,6 @@ class PythonFunctionReturnTest {
     }
 
     private static String compile(String source) throws Exception {
-        return BuiltinFrontend.PYTHON.compile(Path.of("returns.py"), source);
+        return PythonToJsCompiler.compile(Path.of("returns.py"), source, CompileOptions.DEFAULT).code();
     }
 }

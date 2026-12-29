@@ -1,6 +1,10 @@
 package com.tkisor.nekojs.core.mixin.tool;
 
+import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.mixin.MixinPlan;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.*;
@@ -12,22 +16,24 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.objectweb.asm.Opcodes.*;
 
 class MixinToolTest {
+    private static final LanguagePipelineSelection PIPELINES = LanguagePipelineSelection.standalone(
+            ScriptCompilersPoint.bundled(), SandboxConfig.defaultConfig());
     @TempDir Path root;
     private static final String VALID = "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', target => { target.inject('health()F', 'demo:health', build => { build.at = 'RETURN'; build.cancellable = true; }); });";
     @Test void restrictedDeclarationsRejectTyposHostAccessAndAsyncBuilders() throws Exception {
         Path source = root.resolve("demo.mixin.js"); Files.writeString(source, VALID);
-        try (var declarations = new MixinDeclarations(root)) {
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) {
             declarations.loadAll(); assertEquals(1, declarations.hooks.size()); assertEquals("()F", declarations.hooks.getFirst().descriptor());
         }
         for (String code : List.of(VALID.replace("build.at", "build.typo"), VALID.replace("'RETURN'", "'INVOKE'"),
                 "Java.type('java.lang.System');", "import 'https://example.invalid/module.js';", "while (true) {}",
                 VALID.replace("build =>", "async build =>"), VALID.replace("build.cancellable = true;", "build.cancellable = true; return null;"))) {
             Files.writeString(source, code);
-            try (var declarations = new MixinDeclarations(root)) { assertThrows(Exception.class, declarations::loadAll, code); }
+            try (var declarations = new MixinDeclarations(root, PIPELINES)) { assertThrows(Exception.class, declarations::loadAll, code); }
         }
         Path outside = root.getParent().resolve(root.getFileName() + "-outside.js");
         try { Files.writeString(outside, VALID); Files.writeString(source, "import '../" + outside.getFileName() + "';");
-            try (var declarations = new MixinDeclarations(root)) { assertThrows(Exception.class, declarations::loadAll); }
+            try (var declarations = new MixinDeclarations(root, PIPELINES)) { assertThrows(Exception.class, declarations::loadAll); }
         } finally { Files.deleteIfExists(outside); }
     }
     @Test void carrierBytecodeIsExactLazyAndModernArtifactIsAGameLibrary() throws Exception {
@@ -86,7 +92,7 @@ class MixinToolTest {
                 });
                 """);
         MixinPlan.Hook hook;
-        try (var declarations = new MixinDeclarations(root)) {
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) {
             declarations.loadAll();
             assertEquals(1, declarations.hooks.size());
             hook = declarations.hooks.getFirst();
@@ -149,7 +155,7 @@ class MixinToolTest {
                 });
                 """);
         List<MixinPlan.Hook> hooks;
-        try (var declarations = new MixinDeclarations(root)) {
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) {
             declarations.loadAll();
             hooks = List.copyOf(declarations.hooks);
         }
@@ -162,9 +168,9 @@ class MixinToolTest {
 
         // Reject cancellable on modifyArg and index on inject
         Files.writeString(source, "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', t => { t.modifyArg('compute(I)I', 'demo:bad', b => { b.cancellable = true; }); });");
-        try (var declarations = new MixinDeclarations(root)) { assertThrows(Exception.class, declarations::loadAll); }
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) { assertThrows(Exception.class, declarations::loadAll); }
         Files.writeString(source, "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', t => { t.inject('compute(I)I', 'demo:bad', b => { b.index = 0; }); });");
-        try (var declarations = new MixinDeclarations(root)) { assertThrows(Exception.class, declarations::loadAll); }
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) { assertThrows(Exception.class, declarations::loadAll); }
 
         var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
         var plan = new MixinPlan(MixinPlan.ABI, profile, "c".repeat(64), hooks);
@@ -256,7 +262,7 @@ class MixinToolTest {
                 });
                 """);
         List<MixinPlan.Hook> hooks;
-        try (var declarations = new MixinDeclarations(root)) {
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) {
             declarations.loadAll();
             hooks = List.copyOf(declarations.hooks);
         }
@@ -289,11 +295,11 @@ class MixinToolTest {
 
         // Constructor rejects HEAD, staticMethod=true, non-void
         Files.writeString(source, "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', t => { t.inject('<init>()V', 'demo:bad-ctor', b => { b.at = 'HEAD'; }); });");
-        try (var declarations = new MixinDeclarations(root)) { assertThrows(Exception.class, declarations::loadAll); }
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) { assertThrows(Exception.class, declarations::loadAll); }
         Files.writeString(source, "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', t => { t.inject('<init>()V', 'demo:bad-ctor2', b => { b.at = 'TAIL'; b.staticMethod = true; }); });");
-        try (var declarations = new MixinDeclarations(root)) { assertThrows(Exception.class, declarations::loadAll); }
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) { assertThrows(Exception.class, declarations::loadAll); }
         Files.writeString(source, "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', t => { t.inject('health()F', 'demo:bad-prio', b => { b.priority = -1; }); });");
-        try (var declarations = new MixinDeclarations(root)) { assertThrows(Exception.class, declarations::loadAll); }
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) { assertThrows(Exception.class, declarations::loadAll); }
 
         var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
         var plan = new MixinPlan(MixinPlan.ABI, profile, "e".repeat(64), hooks);
@@ -345,7 +351,7 @@ class MixinToolTest {
                 });
                 """);
         List<MixinPlan.Hook> hooks;
-        try (var declarations = new MixinDeclarations(root)) {
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) {
             declarations.loadAll();
             hooks = List.copyOf(declarations.hooks);
         }
@@ -378,7 +384,7 @@ class MixinToolTest {
                 "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', t => { t.modifyConstant('constants()V', 'demo:nan', b => { b.doubleValue = NaN; }); });",
                 "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', t => { t.modifyConstant('constants()V', 'demo:badtype', b => { b.intValue = '42'; }); });")) {
             Files.writeString(source, bad);
-            try (var declarations = new MixinDeclarations(root)) { assertThrows(Exception.class, declarations::loadAll, bad); }
+            try (var declarations = new MixinDeclarations(root, PIPELINES)) { assertThrows(Exception.class, declarations::loadAll, bad); }
         }
 
         var profile = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
@@ -438,7 +444,7 @@ class MixinToolTest {
                 });
                 """);
         List<MixinPlan.Hook> hooks;
-        try (var declarations = new MixinDeclarations(root)) {
+        try (var declarations = new MixinDeclarations(root, PIPELINES)) {
             declarations.loadAll();
             hooks = List.copyOf(declarations.hooks);
         }
@@ -811,7 +817,7 @@ class MixinToolTest {
                 });
                 """);
         var overlapErr = assertThrows(IllegalArgumentException.class,
-                () -> MixinCompiler.compile(overlapDir, profile, name -> targetWithTwoSteps()));
+                () -> MixinCompiler.compile(overlapDir, profile, name -> targetWithTwoSteps(), LanguagePipelineSelection.bundled()));
         assertTrue(overlapErr.getMessage().contains("Overlapping"));
 
         // Distinct ordinals compile cleanly
@@ -831,7 +837,7 @@ class MixinToolTest {
                     });
                 });
                 """);
-        var compiled = MixinCompiler.compile(distinctDir, profile, name -> targetWithTwoSteps());
+        var compiled = MixinCompiler.compile(distinctDir, profile, name -> targetWithTwoSteps(), LanguagePipelineSelection.bundled());
         assertEquals(2, compiled.plan().hooks().size());
     }
 
@@ -881,7 +887,7 @@ class MixinToolTest {
         Files.writeString(declDir.resolve("demo.mixin.js"), VALID);
         byte[] targetBytes = targetWithFieldsReturnsAndCtor();
 
-        var compiled = MixinCompiler.compile(declDir, profile, name -> targetBytes);
+        var compiled = MixinCompiler.compile(declDir, profile, name -> targetBytes, LanguagePipelineSelection.bundled());
         String expected = MixinCompiler.computeHash(MixinPlan.ABI, MixinCarrierWriter.FORMAT,
                 profile, compiled.plan().hooks(), compiled.sources(), List.of(targetBytes));
         assertEquals(expected, compiled.plan().hash());

@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -12,10 +15,10 @@ class NekoJsxFragmentTest {
 
     @Test
     void lowersEmptyAndNestedClassicFragments() {
-        String empty = BuiltinFrontend.JSX.compile(Path.of("empty.jsx"),
-            "globalThis.result = <></>");
-        String nested = BuiltinFrontend.JSX.compile(Path.of("nested.jsx"),
-            "globalThis.result = <><>inner</><span/></>");
+        String empty = EcmaDialect.JSX.compile(Path.of("empty.jsx"),
+            "globalThis.result = <></>", CompileOptions.DEFAULT).code();
+        String nested = EcmaDialect.JSX.compile(Path.of("nested.jsx"),
+            "globalThis.result = <><>inner</><span/></>", CompileOptions.DEFAULT).code();
         String runtime = "globalThis.__nekoJsxFactory = (type, props, ...children) => ({ type, children });\n"
             + "globalThis.__nekoJsxFragment = (...children) => children;\n";
 
@@ -31,8 +34,8 @@ class NekoJsxFragmentTest {
 
     @Test
     void lowersFragmentInsideExpressionChild() {
-        String out = BuiltinFrontend.JSX.compile(Path.of("expression.jsx"),
-            "globalThis.result = <div>{true && <>value</>}</div>");
+        String out = EcmaDialect.JSX.compile(Path.of("expression.jsx"),
+            "globalThis.result = <div>{true && <>value</>}</div>", CompileOptions.DEFAULT).code();
         String runtime = "globalThis.__nekoJsxFactory = (type, props, ...children) => ({ type, children });\n"
             + "globalThis.__nekoJsxFragment = (...children) => children;\n";
 
@@ -45,7 +48,7 @@ class NekoJsxFragmentTest {
     @Test
     void rejectsElementClosingTagForFragment() {
         IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-            () -> BuiltinFrontend.JSX.compileDetailed(Path.of("mismatch.jsx"), "const value = <>x</div>"));
+            () -> EcmaDialect.JSX.compile(Path.of("mismatch.jsx"), "const value = <>x</div>", CompileOptions.DEFAULT));
 
         assertTrue(error.getMessage().contains("expected '</>'"), error.getMessage());
     }

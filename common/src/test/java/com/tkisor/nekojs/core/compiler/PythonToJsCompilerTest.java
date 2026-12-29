@@ -1,5 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import org.junit.jupiter.api.Test;
 
@@ -13,14 +17,13 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/// Checks [BuiltinFrontend#PYTHON] output and runs emitted scripts in GraalJS
+/// Checks [PythonToJsCompiler] output and runs emitted scripts in GraalJS
 /// with [CompilerExecutionAssertions].
 class PythonToJsCompilerTest {
 
-    private final BuiltinFrontend compiler = BuiltinFrontend.PYTHON;
 
     private String py(String src) throws Exception {
-        return compiler.compile(Path.of("test.py"), src);
+        return PythonToJsCompiler.compile(Path.of("test.py"), src, CompileOptions.DEFAULT).code();
     }
 
     /// Removes the trailing module export for script-mode evaluation, where ESM syntax is invalid.
@@ -54,12 +57,13 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void canCompileHandlesPyExtension() {
-        assertTrue(compiler.canCompile(".py"));
-        assertTrue(compiler.canCompile("py"));
-        assertTrue(compiler.canCompile(".PY"));
-        assertFalse(compiler.canCompile(".ts"));
-        assertFalse(compiler.canCompile(null));
+    void pythonPluginDeclaresOnlyItsOwnExtension() {
+        var registry = ScriptCompilerRegistry.createRuntimeRegistry();
+        new PythonTranspilerPlugin().registerScriptCompilers(registry);
+        assertEquals("nekojs:python", registry.capture(".py").frontend().id());
+        assertEquals(registry.capture("py"), registry.capture(".PY"));
+        assertNull(registry.capture(".ts").compiler());
+        assertThrows(IllegalArgumentException.class, () -> registry.capture(null));
     }
 
     @Test
@@ -1969,8 +1973,8 @@ class PythonToJsCompilerTest {
     @Test
     void elifHeaderGetsSourceMapMapping() throws Exception {
         // The generated inline `} else if` line has a source map entry that points back to the Python line of the elif header.
-        var result = compiler.compileDetailed(Path.of("test.py"),
-                "x = 1\nif x:\n    y = 1\nelif x == 2:\n    y = 2\ny\n");
+        var result = PythonToJsCompiler.compile(Path.of("test.py"),
+                "x = 1\nif x:\n    y = 1\nelif x == 2:\n    y = 2\ny\n", CompileOptions.DEFAULT);
         var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         String[] jsLines = result.code().split("\n", -1);
         int elseIfLine = -1;
@@ -1991,8 +1995,8 @@ class PythonToJsCompilerTest {
 
     @Test
     void sourceMapIsEmittedAndWellFormed() throws Exception {
-        var result = compiler.compileDetailed(Path.of("test.py"), "x = 1\n");
-        assertNotNull(result.sourceMap(), "compileDetailed must emit a source map");
+        var result = PythonToJsCompiler.compile(Path.of("test.py"), "x = 1\n", CompileOptions.DEFAULT);
+        assertNotNull(result.sourceMap(), "The Python frontend must emit a source map");
         var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         assertEquals(3, obj.get("version").getAsInt());
         assertTrue(obj.get("sources").getAsJsonArray().get(0).getAsString().contains("test.py"));
@@ -2003,7 +2007,7 @@ class PythonToJsCompilerTest {
     @Test
     void sourceMapMapsStatementsToPythonLines() throws Exception {
         // Two top-level statements on Python lines 1 and 2 → JS lines 0 and 1, mapped back.
-        var result = compiler.compileDetailed(Path.of("test.py"), "x = 1\ny = 2\n");
+        var result = PythonToJsCompiler.compile(Path.of("test.py"), "x = 1\ny = 2\n", CompileOptions.DEFAULT);
         var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         var genToOrig = decodeMappings(obj.get("mappings").getAsString());
         assertEquals(0, genToOrig.get(0), "JS line 0 ← Python line 1 (origLine 0)");
@@ -2013,7 +2017,7 @@ class PythonToJsCompilerTest {
     @Test
     void sourceMapMapsFunctionDefToItsLine() throws Exception {
         // def on line 1; the emitted `function f(...) {` (JS line 0) must map back to Python line 1.
-        var result = compiler.compileDetailed(Path.of("test.py"), "def f(x):\n    return x\nf(1)\n");
+        var result = PythonToJsCompiler.compile(Path.of("test.py"), "def f(x):\n    return x\nf(1)\n", CompileOptions.DEFAULT);
         var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         var genToOrig = decodeMappings(obj.get("mappings").getAsString());
         assertEquals(0, genToOrig.get(0), "the function header line must map to Python line 1");
@@ -2027,7 +2031,7 @@ class PythonToJsCompilerTest {
                     rows[0] += [2]
                     value = 1; raise ValueError('marker')
                 """;
-        var result = compiler.compileDetailed(Path.of("test.py"), source);
+        var result = PythonToJsCompiler.compile(Path.of("test.py"), source, CompileOptions.DEFAULT);
         var maps = new SourceMapRegistry(Path.of("."));
         maps.register("test.py", result.sourceMap());
         int writes = 0;

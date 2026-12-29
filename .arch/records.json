@@ -450,6 +450,21 @@
         "GT-16"
       ],
       "detail": ""
+    },
+    {
+      "id": "GT-36",
+      "scope": [
+        "script_compilers",
+        "module_pipeline"
+      ],
+      "text": "Bundled and external plugins register named language frontends on the same empty registry. Each extension resolves independently from engine.toml after registration freezes. User modules, Node scripts, built-in UI and managed MixinJS share that selection. Frontends receive compilation policies and can report mapped warnings and authored errors. TypeScript and TSX support local checks. Python binding uses the same source positions as lowering. CommonJS skips ESM parsing.",
+      "constraint": "Resolve explicit and default frontend IDs before startup. Reject missing or incompatible IDs. Share transforms across generations only for providers declaring REUSABLE and retain generation-specific preflight. Keep a single compilation path per dialect, exact coordinates, one VLQ codec and unchanged JavaScript and maps when toggling type warnings.",
+      "source": "common/src/test/java/com/tkisor/nekojs/core/plugin/LanguageFrontendPluginTest.java, core/module/CompilerHostTest.java, core/mixin/tool/MixinPreparationTest.java, core/lifecycle/NekoRuntimePipelineLifecycleTest.java, core/compiler/ScriptCompilerRegistryFrontendTest.java",
+      "date": "2026-12-29",
+      "supersedes": [
+        "GT-35"
+      ],
+      "detail": ""
     }
   ],
   "graveyard": [

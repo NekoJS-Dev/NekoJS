@@ -1,7 +1,9 @@
 package com.tkisor.nekojs.core.ui;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.facade.I18nFacade;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
 import com.tkisor.nekojs.core.state.GenerationGlobals;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
 import graal.graalvm.polyglot.Context;
@@ -11,26 +13,26 @@ import graal.graalvm.polyglot.Source;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.io.IOAccess;
 
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.function.Consumer;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.function.Consumer;
 
 /** Root-owned sessions for bundled UI code, independent of user script generations. */
 public final class BuiltinUiRuntime implements AutoCloseable {
+    private final LanguagePipelineSelection pipelines;
     private final Engine engine;
     private final HostAccess hostAccess;
     private final Set<Session> sessions = new LinkedHashSet<>();
     private boolean closed;
     private BuiltinUiModules modules;
 
-    public BuiltinUiRuntime(Engine engine, HostAccess hostAccess) {
+    public BuiltinUiRuntime(Engine engine, HostAccess hostAccess, LanguagePipelineSelection pipelines) {
+        this.pipelines = Objects.requireNonNull(pipelines);
         this.engine = Objects.requireNonNull(engine);
         this.hostAccess = Objects.requireNonNull(hostAccess);
     }
@@ -156,15 +158,15 @@ public final class BuiltinUiRuntime implements AutoCloseable {
     }
 
     private synchronized BuiltinUiModules modules() {
-        if (modules == null) {
-            var options = CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_UI);
-            String runtime = BuiltinFrontend.TYPESCRIPT.compile(
-                    Path.of("jsx-runtime.ts"), resource("/nekojs/node/modules/jsx-runtime.ts"), options).artifact().code();
-            String dashboard = BuiltinFrontend.TSX.compile(
-                    Path.of("error-dashboard.tsx"), resource("/nekojs/builtin-ui/error-dashboard.tsx"), options).artifact().code();
-            modules = new BuiltinUiModules(runtime, dashboard);
-        }
-        return modules;
+        if (modules != null) return modules;
+        var ts = pipelines.frontend(".ts");
+        var tsx = pipelines.frontend(".tsx");
+        var purpose = CompileOptions.Purpose.BUILTIN_UI;
+        String runtime = ts.compileResource(Path.of("jsx-runtime.ts"), resource("/nekojs/node/modules/jsx-runtime.ts"), purpose);
+        String dashboard = tsx.compileResource(Path.of("error-dashboard.tsx"), resource("/nekojs/builtin-ui/error-dashboard.tsx"), purpose);
+        var prepared = new BuiltinUiModules(runtime, dashboard);
+        if (ts.reusable() && tsx.reusable()) modules = prepared;
+        return prepared;
     }
 
     private static String resource(String name) {

@@ -13,19 +13,20 @@ import com.tkisor.nekojs.api.surface.ApiRuntimeView;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
 import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.core.NekoCoreContext;
-import com.tkisor.nekojs.core.NekoSharedEngine;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
+import com.tkisor.nekojs.core.NekoSharedEngine;
 import com.tkisor.nekojs.core.ScriptEventBridge;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
+import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
-import com.tkisor.nekojs.core.error.SourceMapRegistry;
+import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.module.NekoModulePipeline;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Value;
@@ -120,13 +121,13 @@ class NekoRuntimeRootLifecycleTest {
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(
                     engine, config, ClassFilter.INSTANCE, tracker);
-            ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
             NekoModulePipelineCache cache = new NekoModulePipelineCache(
                     new NekoModulePipeline(compilers, config),
                     new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                     NekoTrustContext.local());
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
-                    core, paths, compilers, pluginRuntime, cache);
+                    core, paths, pluginRuntime, cache);
             return new NekoRuntimeRoot(core, pluginRuntime, bridge,
                     new ScriptPropertyRegistry.Impl(), sandboxFactory, cache);
         }

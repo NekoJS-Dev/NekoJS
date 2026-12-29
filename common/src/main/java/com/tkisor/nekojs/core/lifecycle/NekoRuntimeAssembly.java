@@ -6,33 +6,34 @@ import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
 import com.tkisor.nekojs.api.plugin.OwnedPlugin;
 import com.tkisor.nekojs.core.NekoCoreContext;
-import com.tkisor.nekojs.core.NekoSharedEngine;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
+import com.tkisor.nekojs.core.NekoSharedEngine;
 import com.tkisor.nekojs.core.ScriptEventBridge;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
-import com.tkisor.nekojs.core.error.SourceMapRegistry;
-import com.tkisor.nekojs.core.log.NekoJSLoggers;
 import com.tkisor.nekojs.core.error.ErrorTrackerReporter;
+import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.log.NekoJSLoggers;
 import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
+import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
+import com.tkisor.nekojs.core.module.NekoModulePipeline;
+import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.module.NekoRuntimeTrustContext;
+import com.tkisor.nekojs.core.module.NekoTrustContext;
+import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
 import com.tkisor.nekojs.core.plugin.ProbeBackendsPoint;
+import com.tkisor.nekojs.core.plugin.ScriptPreflightsPoint;
+import com.tkisor.nekojs.core.preflight.ScriptPreflightCatalog;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
 import com.tkisor.nekojs.probe.ProbeBackendSelector;
 import com.tkisor.nekojs.probe.ProbeCoordinator;
-import com.tkisor.nekojs.core.module.NekoModulePipeline;
-import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
-import com.tkisor.nekojs.core.module.NekoTrustContext;
-import com.tkisor.nekojs.core.module.NekoRuntimeTrustContext;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
-import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
-import com.tkisor.nekojs.core.plugin.ScriptPreflightsPoint;
-import com.tkisor.nekojs.core.preflight.ScriptPreflightCatalog;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 
 import java.util.List;
-import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import java.util.function.Consumer;
 
 /// Assembles a runtime for either NeoForge or Fabric. [NekoRuntimeAccess#get()] dispatches
 /// `fireInit` before loader-specific [PluginWiring] and `fireInitStartup` after startup scripts load.
@@ -43,63 +44,57 @@ public final class NekoRuntimeAssembly {
     /// The loader takes ownership of the [NekoRuntimeRoot] lifecycle when assembly returns.
     public record Assembled(NekoRuntimeRoot root) {}
 
-    /**
-     * Loader-specific event wiring. Runs once, after fireInit and before the engine is assembled.
-     */
+    /// Wires loader events once after plugin initialization and before engine assembly.
     @FunctionalInterface
     public interface PluginWiring {
         void wire(NekoPluginRuntime pluginRuntime);
     }
 
-    /**
-     * Runs the full assembly sequence. {@code ownedPlugins} comes from loader-side discovery
-     * ({@code NekoJSBasePluginManager.getOwnedPlugins()}); assembly itself does not touch loader
-     * discovery.
-     */
+    /// Loader discovery supplies the plugins. Prepare the workspace with the resolved frontends
+    /// before initializing plugins, installing callbacks or loading startup scripts.
     public static Assembled assemble(
             ScriptEventBridge eventBridge,
             ScriptPropertyRegistry scriptProperties,
             List<OwnedPlugin> ownedPlugins,
+            Consumer<LanguagePipelineSelection> prepareWorkspace,
             PluginWiring pluginWiring) {
-        return assemble(eventBridge, scriptProperties, ownedPlugins, pluginWiring, NekoRuntimeTrustContext.local());
+        return assemble(eventBridge, scriptProperties, ownedPlugins, prepareWorkspace, pluginWiring, NekoRuntimeTrustContext.local());
     }
 
-    /**
-     * Assembly for an explicitly authorized remote pack. The default overload above stays the
-     * local-trusted production path. Only the preparation cache and its resolution collaborators
-     * carry the context; execution APIs never do.
-     */
+    /// An authorized remote pack carries its trust context only through module preparation.
     public static Assembled assemble(
             ScriptEventBridge eventBridge,
             ScriptPropertyRegistry scriptProperties,
             List<OwnedPlugin> ownedPlugins,
+            Consumer<LanguagePipelineSelection> prepareWorkspace,
             PluginWiring pluginWiring,
             NekoTrustContext trustContext) {
         if (trustContext == null) {
             throw new NullPointerException("trustContext");
         }
         return BootstrapRollback.run(() -> assembleRuntime(
-                eventBridge, scriptProperties, ownedPlugins, pluginWiring, trustContext));
+                eventBridge, scriptProperties, ownedPlugins, prepareWorkspace, pluginWiring, trustContext));
     }
 
     private static Assembled assembleRuntime(ScriptEventBridge eventBridge, ScriptPropertyRegistry scriptProperties,
-                                            List<OwnedPlugin> ownedPlugins, PluginWiring pluginWiring,
-                                            NekoTrustContext trustContext) {
+                                            List<OwnedPlugin> ownedPlugins,
+                                            Consumer<LanguagePipelineSelection> prepareWorkspace,
+                                            PluginWiring pluginWiring, NekoTrustContext trustContext) {
         var previousConfig = ClassFilter.INSTANCE.config();
         var settings = ClassFilter.loadEngineSettings(NekoJSPaths.get());
         BootstrapRollback.onFailure(() -> {
             if (ClassFilter.INSTANCE.config() == settings.config()) ClassFilter.INSTANCE.updateConfig(previousConfig);
         });
         NekoPluginRuntime pluginRuntime = NekoPluginRuntime.bootstrapOwned(ownedPlugins, scriptProperties);
-        var compilers = pluginRuntime.scriptCompilers();
         SandboxConfig sandboxConfig = settings.config();
         var checks = pluginRuntime.extensionProduct(ScriptPreflightsPoint.ID, ScriptPreflightCatalog.class);
-        var pipelines = LanguagePipelineSelection.resolve(settings.path(), sandboxConfig, compilers, checks);
+        var pipelines = LanguagePipelineSelection.resolve(settings.path(), sandboxConfig, pluginRuntime.scriptCompilers(), checks);
         var probeRegistry = pluginRuntime.extensionProduct(ProbeBackendsPoint.ID, ProbeBackendRegistry.class);
         var probeBackends = ProbeBackendSelector.resolve(settings.path(), sandboxConfig, pipelines.configuredFrontends(), probeRegistry);
         if (probeBackends.hasEngineReferences()) {
             probeBackends.validateConfiguredOutputs(settings.path(), NekoJSPaths.get(), ProbeCoordinator.config());
         }
+        prepareWorkspace.accept(pipelines);
         // A second occurrence of this marker after reload signals a repeated bootstrap.
         NekoJSLoggers.get("NekoJS").info("NekoJS plugin runtime bootstrapped once (assembly)");
         NekoRuntimeAccess.get().fireInit();
@@ -119,11 +114,11 @@ public final class NekoRuntimeAssembly {
         );
         // The sandbox shares the root's preparation cache. Closing the root releases it.
         NekoModulePipelineCache modulePreparationCache = new NekoModulePipelineCache(
-                new NekoModulePipeline(compilers, sandboxConfig, pipelines),
+                new NekoModulePipeline(pipelines),
                 sourceMaps, virtualModules, trustContext);
         // Until root construction completes, the assembly owns the preparation cache.
         BootstrapRollback.onFailure(modulePreparationCache::close);
-        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, NekoJSPaths.get(), compilers, pluginRuntime, modulePreparationCache);
+        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, NekoJSPaths.get(), pluginRuntime, modulePreparationCache);
         NekoRuntimeRoot root = new NekoRuntimeRoot(
                 core,
                 pluginRuntime,

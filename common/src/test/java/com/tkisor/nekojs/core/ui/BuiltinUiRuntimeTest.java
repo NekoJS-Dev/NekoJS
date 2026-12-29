@@ -9,6 +9,7 @@ import java.util.Queue;
 import java.util.concurrent.atomic.AtomicInteger;
 import com.google.gson.Gson;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
 import com.tkisor.nekojs.testfixture.I18nTestFacade;
 import graal.graalvm.polyglot.Source;
 import java.nio.file.Files;
@@ -24,7 +25,8 @@ class BuiltinUiRuntimeTest {
     void nativeModuleImportsCannotReadUserFiles(@TempDir Path directory) throws Exception {
         var file = directory.resolve("user-module.mjs");
         Files.writeString(file, "export default 'user module must not execute';");
-        try (var engine = Engine.create("js"); var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get()); var session = runtime.open(Runnable::run)) {
+        try (var engine = Engine.create("js"); var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
+                LanguagePipelineSelection.bundled()); var session = runtime.open(Runnable::run)) {
             session.errorDashboardFactory(new I18nTestFacade((key, args) -> key));
             String code = "import value from " + new Gson().toJson(file.toUri().toString()) + ";export default value;";
             assertThrows(RuntimeException.class, () -> session.context().eval(Source.newBuilder("js", code,
@@ -35,7 +37,8 @@ class BuiltinUiRuntimeTest {
 
     @Test
     void bundledFactoryCompilesWithSharedHostAccessAndWithoutUserFilesOrClassLookup() {
-        try (var engine = Engine.create("js"); var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get()); var session = runtime.open(Runnable::run)) {
+        try (var engine = Engine.create("js"); var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
+                LanguagePipelineSelection.bundled()); var session = runtime.open(Runnable::run)) {
             assertTrue(session.errorDashboardFactory(new I18nTestFacade((key, args) -> key)).canExecute());
             assertEquals("en_us", session.context().eval("js", "I18n.languageCode").asString());
             assertFalse(session.context().eval("js", "I18n.rightToLeft").asBoolean());
@@ -53,7 +56,8 @@ class BuiltinUiRuntimeTest {
     void guestCloseUnwindsBeforeReleasingTheContext() {
         Queue<Runnable> queue = new ArrayDeque<>();
         AtomicInteger cleanup = new AtomicInteger();
-        try (var engine = Engine.create("js"); var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get())) {
+        try (var engine = Engine.create("js"); var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
+                LanguagePipelineSelection.bundled())) {
             var session = runtime.open(queue::add);
             session.beforeRelease(cleanup::incrementAndGet);
             session.context().getBindings("js").putMember("closeUi", (ProxyExecutable) args -> { session.close(); return null; });
@@ -73,7 +77,8 @@ class BuiltinUiRuntimeTest {
         Queue<Runnable> queue = new ConcurrentLinkedQueue<>();
         AtomicInteger cleanup = new AtomicInteger();
         var engine = Engine.create("js");
-        var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get());
+        var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
+                LanguagePipelineSelection.bundled());
         var session = runtime.open(queue::add);
         session.beforeRelease(cleanup::incrementAndGet);
         var closer = new Thread(runtime::close);
@@ -90,7 +95,8 @@ class BuiltinUiRuntimeTest {
 
     @Test
     void oneSessionFailureDoesNotInvalidateAnotherSession() {
-        try (var engine = Engine.create("js"); var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get());
+        try (var engine = Engine.create("js"); var runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
+                LanguagePipelineSelection.bundled());
              var first = runtime.open(Runnable::run); var second = runtime.open(Runnable::run)) {
             assertThrows(RuntimeException.class, () -> first.context().eval("js", "throw new Error('fixture failure')"));
             first.close();

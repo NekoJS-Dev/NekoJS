@@ -1,5 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.io.TempDir;
@@ -82,7 +86,7 @@ class TypeScript7Oracle {
     void preservesBindingsCallsAndAssignments(String source) throws Exception {
         compile(source, 0);
         String reference = Files.readString(dir.resolve("out/fixture.js"));
-        String actual = BuiltinFrontend.TYPESCRIPT.compile(dir.resolve("fixture.ts"), source);
+        String actual = EcmaDialect.TYPESCRIPT.compile(dir.resolve("fixture.ts"), source, CompileOptions.DEFAULT).code();
         assertFalse(reference.isBlank());
         assertEquals(tokens(reference), tokens(actual), actual);
     }
@@ -102,7 +106,7 @@ class TypeScript7Oracle {
         String log = compile(source, 1);
         assertFalse(Files.exists(dir.resolve("out/fixture.js")));
         NekoCompileException error = assertThrows(NekoCompileException.class,
-                () -> BuiltinFrontend.TYPESCRIPT.compile(dir.resolve("fixture.ts"), source));
+                () -> EcmaDialect.TYPESCRIPT.compile(dir.resolve("fixture.ts"), source, CompileOptions.DEFAULT).code());
         assertTrue(error.getMessage().contains("fixture.ts"), error::getMessage);
         assertEquals(2, error.line());
         assertEquals(prefix.length() + 1, error.column());

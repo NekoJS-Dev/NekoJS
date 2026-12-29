@@ -2,8 +2,8 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.DiagnosticPhase;
@@ -65,7 +65,7 @@ class DiagnosticPhaseMatrixTest {
         config = SandboxConfig.defaultConfig();
         compilers = ScriptCompilerRegistry.createRuntimeRegistry();
         new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
-        BuiltinFrontend.PYTHON.register(compilers);
+        new PythonTranspilerPlugin().registerScriptCompilers(compilers);
         tracker = new DefaultErrorTracker(paths, config);
         cache = newCache();
         IOAccess ioAccess = IOAccess.newBuilder()

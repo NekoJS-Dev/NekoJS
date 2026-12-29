@@ -2,7 +2,6 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -11,6 +10,7 @@ import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
@@ -47,8 +47,8 @@ class PythonExamplesSmokeTest {
         TestPlatformInit.ensureInitialized(gameDir);
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("examples/py"));
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        BuiltinFrontend.PYTHON.register(compilers);
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
+
         SandboxConfig config = SandboxConfig.defaultConfig();
         cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, config),

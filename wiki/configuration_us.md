@@ -83,18 +83,28 @@ After changing `jsxAutomaticRuntime`, run `/nekojs probe` once so the editor's `
 <a id="wiki-section-5"></a>
 ## Language pipelines
 
-Use an optional table per extension in `engine.toml`. Quote dotted keys; `.js`, `.mjs` and `.cjs` are separate. This example uses only built-ins:
+Each extension has its own `frontend` in `nekojs/config/engine.toml`. The first run writes defaults. Existing files receive missing settings only. Edit the existing tables and restart the game or dedicated server.
+
+For example, to change only JSX, install a mod that registers a JSX frontend and replace `exampleaddon:jsx` with its actual ID.
 
 ```toml
-[languagePipelines.".py"]
-frontend = "nekojs:python"
-sourceChecks = []
-outputChecks = ["nekojs:javascript"]
+[languagePipelines.".ts"]
+frontend = "nekojs:typescript"
+
+[languagePipelines.".jsx"]
+frontend = "exampleaddon:jsx"
+
+[languagePipelines.".tsx"]
+frontend = "nekojs:tsx"
 ```
 
-Omit `frontend` to use automatic selection. A missing check list keeps the stage's default: check native JavaScript source, or check generated JavaScript for other frontends. An explicit empty list skips only that stage. Explicit checks run in listed order and must support the frontend's representation, dialect, capabilities and both check scopes. Findings are reported without stopping scripts. A provider exception is a failure; a failed reload candidate does not replace the active scripts.
+The defaults are `nekojs:javascript` for `.js`, `.mjs` and `.cjs`, `nekojs:typescript` for `.ts`, `nekojs:jsx` for `.jsx`, `nekojs:tsx` for `.tsx` and `nekojs:python` for `.py`. Installing a plugin leaves these selections in place. Other extensions without a configured ID use the last matching registration. A missing or incompatible ID stops script initialization with `NEKO-1030` and a list of available frontends. Correct the setting and restart.
 
-A pipeline can also select a Probe backend by target language. This example uses the automatic JavaScript frontend and explicitly selects the built-in TypeScript declaration backend:
+The selected frontends also compile bundled Node scripts, the error dashboard and MixinJS workspace declarations in development. Check that a replacement JavaScript, TypeScript or TSX compiler supports these resources. Offline tools load only the bundled plugins by default.
+
+Omitting `sourceChecks` or `outputChecks` keeps the default for that stage. Frontends declaring JavaScript source get source checks by default. Other frontends producing JavaScript get output checks. An empty list disables just that stage. Checks run in list order and must support the declared inputs, capabilities and both scopes. Findings allow execution to continue. A checker exception rejects the reload and preserves the active scripts.
+
+A pipeline can also select a Probe backend by target language. This example keeps the default JavaScript frontend and selects the built-in TypeScript declaration backend.
 
 ```toml
 [languagePipelines.".js"]

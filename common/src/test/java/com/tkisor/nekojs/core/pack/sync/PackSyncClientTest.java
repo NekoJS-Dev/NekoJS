@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.core.pack.sync;
 
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
+
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -508,7 +510,7 @@ class PackSyncClientTest {
                 .resolve(SyncedPack.encodeSyncId("packs:runtime"))
                 .resolve("client_scripts/hud.js");
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilersPoint.createBundledRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()),
                 runtimeTrust);
@@ -563,7 +565,7 @@ class PackSyncClientTest {
                 "retained stale cache directories must not become active packs");
 
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilersPoint.createBundledRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()),
                 runtimeTrust);
@@ -613,7 +615,7 @@ class PackSyncClientTest {
         Path secondFile = ServerPackCache.bucketDir(PackSyncTrustStore.bucketFor(secondAddress))
                 .resolve(SyncedPack.encodeSyncId(second.syncId())).resolve("client_scripts/second.js");
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
-                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilersPoint.createBundledRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(NekoJSPaths.get().root()),
                 new NekoEsmVirtualModuleRegistry(NekoJSPaths.get().root()),
                 runtimeTrust);
@@ -823,7 +825,7 @@ class PackSyncClientTest {
     private static NekoRuntimeRoot runtimeRoot(NekoRuntimeTrustContext trustContext, Engine engine) {
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = SandboxConfig.defaultConfig();
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), trustContext);
@@ -833,7 +835,7 @@ class PackSyncClientTest {
         NekoCoreContext core = new NekoCoreContext(
                 engine, config, ClassFilter.INSTANCE, new DefaultErrorTracker(paths, config));
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
-                core, paths, compilers, plugins, cache);
+                core, paths, plugins, cache);
         var properties = new ScriptPropertyRegistry.Impl();
         properties.register(ScriptProperty.AFTER);
         properties.register(ScriptProperty.MODLOADED);

@@ -70,16 +70,28 @@ Use `@ScriptOutput("TypeScript expression")` on Java methods or getters when ref
 
 ### Language frontends (`registerScriptCompilers`)
 
-Call `registrar.registerFrontend(id, implementationRevision, languageId, extensions, compiler, semantics)` on `ScriptCompilerRegistrar` with an `IScriptCompiler` (named registration also makes it an automatic candidate; legacy `register` / `registerLanguage` / `replaceLanguage` stay unnamed):
+Register a named frontend in `NekoJSPlugin.registerScriptCompilers`. The same public API serves bundled and external plugins. This example registers a JavaScript pass-through compiler. Use the types in `com.tkisor.nekojs.api.compiler` and `java.util.Set`.
 
 ```java
-var semantics = new FrontendSemantics(
-        FrontendSemantics.JAVASCRIPT_SOURCE,
-        FrontendSemantics.JAVASCRIPT_OUTPUT,
-        Set.of());
-registrar.registerFrontend("example:js", "1", "javascript", Set.of(".js"), compiler, semantics);
+@Override
+public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
+    var semantics = new FrontendSemantics(
+            FrontendSemantics.JAVASCRIPT_SOURCE,
+            FrontendSemantics.JAVASCRIPT_OUTPUT,
+            Set.of(FrontendSemantics.TYPESCRIPT_AUTHORING),
+            FrontendSemantics.CachePolicy.REUSABLE);
+    registrar.registerFrontend("example:js", "1", "javascript", Set.of(".js"),
+            (file, source, options) -> ScriptCompileResult.codeOnly(source), semantics);
+}
 ```
 
+In `nekojs/config/engine.toml`, set `frontend = "example:js"` in the existing `[languagePipelines.".js"]` table. Restart the host. Other extensions retain their own choices, including `.mjs` and `.cjs`. Missing settings for the seven standard extensions select the bundled IDs. Only extensions without a configured or default ID use automatic matching.
+
+- `IScriptCompiler.compile(Path, String, CompileOptions)` returns `ScriptCompileResult`. The old two-argument compiler contract and `compileDetailed` have been removed. Rebuild Java addons that implement this interface.
+- Inspect `options.jsxRuntime()`, `modulesAllowed()`, `purpose()` and `checkTypes()`. User modules, bundled resources and MixinJS workspace declarations share the selected frontends. A compiler may run concurrently. Offline Mixin tools use the bundled plugins unless given a selection.
+- Return v3 maps and non-blocking findings in the result. `ScriptCompileResult.Position` uses zero-based UTF-16 coordinates. Reject a file with `NekoCompileException` using one-based line and column.
+- The three-argument `FrontendSemantics` constructor defaults to `PER_GENERATION`. Opt into `REUSABLE` only if the transformation depends solely on path, source, options and revision. Never retain guest resources. Preflight still runs per generation.
+- Declare an accurate source dialect. The default JavaScript preflight checks a compatible source first, otherwise compatible JavaScript output. Explicit stage lists override these defaults.
 - Use a unique lowercase `namespace:path` ID and bump `implementationRevision` when pipeline-visible behavior changes (`NEKO-1026` on invalid registration, `NEKO-1027` on unknown ID or unsupported extension).
 - Built-in IDs: `nekojs:javascript` (`.js`, `.mjs`, `.cjs`), `nekojs:typescript` (`.ts`), `nekojs:jsx` (`.jsx`), `nekojs:tsx` (`.tsx`), `nekojs:python` (`.py`).
 - Probe backends referenced from `engine.toml` must share an authoring capability via `ProbeBackend.authoringCapabilities()` (built-ins: `nekojs:typescript-authoring/v1`, `nekojs:python-authoring/v1`).

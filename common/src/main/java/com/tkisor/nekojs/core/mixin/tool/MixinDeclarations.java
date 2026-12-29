@@ -1,19 +1,21 @@
 package com.tkisor.nekojs.core.mixin.tool;
 
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.core.mixin.MixinPlan;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
 import com.tkisor.nekojs.core.module.esm.*;
 import graal.graalvm.polyglot.*;
 import graal.graalvm.polyglot.io.IOAccess;
 import graal.graalvm.polyglot.proxy.*;
+
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
-import java.nio.charset.StandardCharsets;
 
 /** Isolated declaration evaluator with no Java lookup, filesystem, process or network access. */
 final class MixinDeclarations implements AutoCloseable {
     private final Path root;
+    private final LanguagePipelineSelection pipelines;
     private final Context context;
     private final Map<Path, Value> modules = new LinkedHashMap<>();
     private final Set<Path> visiting = new HashSet<>();
@@ -21,7 +23,8 @@ final class MixinDeclarations implements AutoCloseable {
     final List<MixinPlan.Hook> hooks = new ArrayList<>();
     private final Value api;
 
-    MixinDeclarations(Path root) throws Exception {
+    MixinDeclarations(Path root, LanguagePipelineSelection pipelines) throws Exception {
+        this.pipelines = Objects.requireNonNull(pipelines);
         this.root = root.toRealPath();
         context = Context.newBuilder("js").allowHostAccess(HostAccess.NONE).allowHostClassLookup(name -> false)
                 .allowIO(IOAccess.NONE).allowCreateThread(false).allowNativeAccess(false)
@@ -210,8 +213,8 @@ final class MixinDeclarations implements AutoCloseable {
             byte[] bytes = Files.readAllBytes(path);
             sources.put(root.relativize(path).toString().replace((char) 92, (char) 47), bytes);
             String code = new String(bytes, StandardCharsets.UTF_8);
-            if (path.toString().endsWith(".ts")) code = BuiltinFrontend.TYPESCRIPT.compile(path, code,
-                    CompileOptions.builtin(CompileOptions.Purpose.MIXIN_DECLARATION)).artifact().code();
+            String extension = path.toString().endsWith(".ts") ? ".ts" : ".js";
+            code = pipelines.frontend(extension).compileResource(path, code, CompileOptions.Purpose.MIXIN_DECLARATION);
             var ast = new NekoEsmParser(path, code).parse();
             if (ast.topLevelAwait() || !ast.runtimeExpressions().isEmpty() || !ast.exports().isEmpty()) throw MixinPlan.invalid("Declarations allow static imports, not exports, dynamic imports or top-level await");
             var dependencies = new ArrayList<Value>();

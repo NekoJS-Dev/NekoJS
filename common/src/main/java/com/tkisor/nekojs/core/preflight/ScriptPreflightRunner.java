@@ -51,7 +51,7 @@ public final class ScriptPreflightRunner implements AutoCloseable {
         var positions = request.stage() == Stage.OUTPUT && request.sourceMap() != null
                 && diagnostics.stream().anyMatch(diagnostic -> diagnostic.position() != null)
                 ? sourceMaps.artifactPositions(request.path(), request.sourceMap()) : null;
-        return diagnostics.stream().map(diagnostic -> new Report(id, descriptor.revision(), request.stage(),
+        return diagnostics.stream().map(diagnostic -> new Report(Origin.PREFLIGHT, id, descriptor.revision(), request.stage(),
                 request.scope(), diagnostic, authoredPosition(request, diagnostic.position(), positions))).toList();
     }
 
@@ -127,8 +127,10 @@ public final class ScriptPreflightRunner implements AutoCloseable {
     /** Authored location, absent when the current artifact cannot map a generated position. */
     public record AuthoredPosition(String path, Position position) {}
 
-    /** A single preflight diagnostic paired with its provider metadata and optional authored source position. */
-    public record Report(String providerId, String providerRevision, Stage stage, Scope scope,
+    public enum Origin { PREFLIGHT, COMPILER }
+
+    /// A finding paired with its provider metadata and optional authored source position.
+    public record Report(Origin origin, String providerId, String providerRevision, Stage stage, Scope scope,
                          Diagnostic diagnostic, AuthoredPosition authoredPosition) {}
 
     /** Provider failure, separate from normal findings and frontend compilation errors. */

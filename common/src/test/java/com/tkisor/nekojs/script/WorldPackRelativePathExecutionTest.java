@@ -14,6 +14,7 @@ import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -163,10 +164,10 @@ class WorldPackRelativePathExecutionTest {
         SandboxConfig config = SandboxConfig.defaultConfig();
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         StubPluginRuntime pluginRuntime = new StubPluginRuntime(recorder);
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
         NekoModulePipelineCache cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
-        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
+        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, pluginRuntime, cache);
         ScriptEnvironmentFactory environmentFactory = new ScriptEnvironmentFactory(
                 ScriptEventBridge.EMPTY, pluginRuntime, sandboxFactory,
                 new GlobalStateStores());

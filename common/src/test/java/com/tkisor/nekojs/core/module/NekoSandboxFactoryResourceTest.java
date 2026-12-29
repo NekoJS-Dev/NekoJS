@@ -1,7 +1,10 @@
 package com.tkisor.nekojs.core.module;
 
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.plugin.OwnedPlugin;
+import com.tkisor.nekojs.api.plugin.PluginIdentity;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.NekoSharedEngine;
@@ -12,10 +15,9 @@ import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
-import com.tkisor.nekojs.core.plugin.NodeModulesPoint;
 import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
-import com.tkisor.nekojs.api.plugin.OwnedPlugin;
-import com.tkisor.nekojs.api.plugin.PluginIdentity;
+import com.tkisor.nekojs.core.plugin.NodeModulesPoint;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.Test;
@@ -32,7 +34,7 @@ class NekoSandboxFactoryResourceTest {
         TestPlatformInit.ensureInitialized();
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = SandboxConfig.defaultConfig();
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         SourceMapRegistry sourceMaps = new SourceMapRegistry(paths.root());
         NekoEsmVirtualModuleRegistry virtualModules = new NekoEsmVirtualModuleRegistry(paths.root());
         NekoModulePipelineCache owner = new NekoModulePipelineCache(
@@ -44,7 +46,7 @@ class NekoSandboxFactoryResourceTest {
                 new ScriptPropertyRegistry.Impl());
         NekoSandboxFactory factory = new NekoSandboxFactory(
                 new NekoCoreContext(NekoSharedEngine.get(), config, ClassFilter.INSTANCE, tracker),
-                paths, compilers, NekoPluginRuntime.current(), owner);
+                paths, NekoPluginRuntime.current(), owner);
 
         try {
             assertThrows(RuntimeException.class, () -> factory.build(ScriptType.SERVER, session),
@@ -54,7 +56,7 @@ class NekoSandboxFactoryResourceTest {
         } finally {
             session.closeSession();
             owner.close();
-            NekoPluginRuntime.bootstrapOwned(List.of(), new ScriptPropertyRegistry.Impl());
+            NekoModuleTestFixtures.restoreBundledPlugins();
         }
     }
 

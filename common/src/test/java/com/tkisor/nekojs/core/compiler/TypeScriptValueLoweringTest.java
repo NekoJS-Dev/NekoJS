@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
@@ -10,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TypeScriptValueLoweringTest {
 
     private static String emit(String source) {
-        return BuiltinFrontend.TYPESCRIPT.compile(Path.of("values.ts"), source);
+        return EcmaDialect.TYPESCRIPT.compile(Path.of("values.ts"), source, CompileOptions.DEFAULT).code();
     }
 
     @Test

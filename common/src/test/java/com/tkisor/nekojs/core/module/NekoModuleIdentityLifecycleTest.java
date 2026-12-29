@@ -1,14 +1,16 @@
 package com.tkisor.nekojs.core.module;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.PolyglotException;
@@ -71,9 +73,9 @@ class NekoModuleIdentityLifecycleTest {
         TestPlatformInit.ensureInitialized(gameDir);
         paths = pathsFor(gameDir);
         Files.createDirectories(paths.serverScripts().resolve("src"));
-        compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        BuiltinFrontend.TYPESCRIPT.register(compilers);
-        BuiltinFrontend.JSX.register(compilers);
+        compilers = ScriptCompilersPoint.createBundledRegistry();
+
+
         cache = new NekoModulePipelineCache(new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
@@ -325,25 +327,26 @@ class NekoModuleIdentityLifecycleTest {
 
     @Test
     void changedLanguageIdentityInvalidatesCjsExportsWithoutExplicitInvalidate() throws Exception {
-        Path entry = paths.serverScripts().resolve("src/language-identity.js");
+        compilers.registerLanguage("javascript", Set.of(".identity"), compilers.capture(".js").compiler());
+        Path entry = paths.serverScripts().resolve("src/language-identity.identity");
         Files.writeString(entry, "module.exports = 'native';\n");
 
-        Value first = asValue(host.loadEntry("./server_scripts/src/language-identity.js"));
+        Value first = asValue(host.loadEntry("./server_scripts/src/language-identity.identity"));
         assertEquals("native", first.asString());
 
-        compilers.registerLanguage("legacy-language-identity", Set.of(".js"), new IScriptCompiler() {
+        compilers.registerLanguage("legacy-language-identity", Set.of(".identity"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
                 return ".js".equalsIgnoreCase(extension);
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return "module.exports = 'legacy';\n";
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly("module.exports = 'legacy';\n");
             }
         });
 
-        Value second = asValue(host.loadEntry("./server_scripts/src/language-identity.js"));
+        Value second = asValue(host.loadEntry("./server_scripts/src/language-identity.identity"));
         assertEquals("legacy", second.asString(),
                 "a changed language identity must not return the old CJS exports cache");
     }
@@ -498,7 +501,7 @@ class NekoModuleIdentityLifecycleTest {
     @Test
     void separateHostsKeepVirtualSourcesAndSourceMapsPrivate() throws Exception {
         NekoModulePipelineCache otherCache = new NekoModulePipelineCache(
-                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilersPoint.createBundledRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
         try (Context otherContext = Context.newBuilder("js").allowAllAccess(true).build()) {

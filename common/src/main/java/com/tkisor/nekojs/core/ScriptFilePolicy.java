@@ -1,14 +1,15 @@
 package com.tkisor.nekojs.core;
 
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
-import java.util.LinkedHashSet;
-import java.util.Locale;
 import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 public final class ScriptFilePolicy {
     private final ScriptCompilerRegistry compilers;
@@ -46,6 +47,6 @@ public final class ScriptFilePolicy {
     }
 
     public static ScriptFilePolicy legacyRuntime() {
-        return new ScriptFilePolicy(ScriptCompilerRegistry.current());
+        return new ScriptFilePolicy(NekoPluginRuntime.activeScriptCompilers());
     }
 }

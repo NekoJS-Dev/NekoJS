@@ -28,7 +28,7 @@ ServerEvents.recipes(add_recipes)
 从游戏启动到配方生效，依次经过：
 
 1. **插件发现**：加载器入口发现符合条件的插件，包括标有 `@RegisterNekoJSPlugin` 的内置 `PythonTranspilerPlugin`。
-2. **插件运行时**由 `NekoPluginBootstrap` 逐个扩展点收集插件贡献，得到不可变的 `NekoPluginRuntime`。`PythonTranspilerPlugin` 通过 `ScriptCompilersPoint` 注册处理 `.py` 的 `BuiltinFrontend.PYTHON`。这一步也收集 `ServerEvents` 事件组和各种绑定。
+2. **插件运行时**由 `NekoPluginBootstrap` 逐个扩展点收集插件贡献，得到不可变的 `NekoPluginRuntime`。`PythonTranspilerPlugin` 通过 `ScriptCompilersPoint` 注册处理 `.py` 的 `nekojs:python`。这一步也收集 `ServerEvents` 事件组和各种绑定。
 3. **运行时根**：`NekoRuntimeRoot` 为每个 Script Type 建一个 `ScriptManager`，并持有共享的 Graal `Engine`、沙盒工厂和模块缓存。
 4. **编译**时，`ScriptManager` 发现 `recipes.py`，模块管线按扩展名选中 Python 前端，得到 JavaScript 和源码映射。
 5. **执行**：沙盒里的 GraalJS Context 执行这段代码。`ServerEvents.recipes` 是一个 `EventBusJS`，调用它只是登记回调。
@@ -93,7 +93,10 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 
     @Override
     public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
-        BuiltinFrontend.PYTHON.register(registrar);
+        var source = new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "nekojs:python");
+        var semantics = new FrontendSemantics(source, FrontendSemantics.JAVASCRIPT_OUTPUT,
+                Set.of(FrontendSemantics.PYTHON_AUTHORING), FrontendSemantics.CachePolicy.REUSABLE);
+        registrar.registerFrontend("nekojs:python", "2", "python", Set.of(".py"), PythonToJsCompiler::compile, semantics);
     }
 }
 ```
@@ -150,16 +153,16 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
 <a id="wiki-section-9"></a>
 ## 编译前端与模块
 
-插件通过 `nekojs:script_compilers` 扩展点注册 `IScriptCompiler`。`ScriptCompilerRegistry.capture` 一次选定语言、编译器和注册表版本。指定前端名称时，只接受该前端声明的扩展名。自动选择时，最后一个匹配的注册项生效。只有未声明扩展名的注册项才通过 `canCompile` 动态匹配。
+插件通过 `nekojs:script_compilers` 扩展点注册 `IScriptCompiler`。`NekoCommonBuiltinPlugin` 注册 JS、TS、JSX 和 TSX，`PythonTranspilerPlugin` 注册 Python。注册表从空表开始，插件收集结束后冻结。`LanguagePipelineSelection` 在发现脚本前，按 `engine.toml` 逐个解析扩展名。标准扩展名默认选择下表中的 ID。其他扩展名未指定 ID 时使用最后一个匹配项。指定的 ID 必须存在并声明该扩展名。
 
-`BuiltinFrontend` 集中定义内置语言的扩展名、实现版本和语义能力。每次编译的 JSX 模式、模块限制和局部类型检查策略由 `CompileOptions` 传入。
+`ScriptCompilerRegistry.capture` 一次取得语言、编译器和注册表版本。用户模块、内置 Node 脚本、UI 和 MixinJS 工作区共用这份选择。`CompileOptions` 向所有前端提供 JSX 模式、模块限制、编译用途和类型检查开关。`ModuleTransformCache` 只跨重载复用明确声明 `REUSABLE` 的编译结果，预检仍读取当前脚本代的绑定。
 
 | 语言 | 内置前端 | 做什么 |
 |---|---|---|
-| JavaScript | `BuiltinFrontend.JAVASCRIPT` | 没有插件匹配时，直接使用 `.js`、`.mjs` 和 `.cjs` 的原文 |
-| TypeScript | `BuiltinFrontend.TYPESCRIPT` | 解析声明和表达式，区分值与类型绑定，生成枚举、命名空间和参数属性，提供局部提示和显式 Schema |
-| JSX / TSX | `BuiltinFrontend.JSX` / `BuiltinFrontend.TSX` | 在同一份原文上解析 JSX、表达式和 TSX 类型，生成 classic 工厂调用或自动导入 `nekojs/jsx-runtime` |
-| Python | `BuiltinFrontend.PYTHON` | `PythonToJsCompiler` 依次完成解析、名称绑定和代码生成，按需引入 `PythonRuntime` 中的辅助函数 |
+| JavaScript | `nekojs:javascript` | 直接使用 `.js`、`.mjs` 和 `.cjs` 的原文 |
+| TypeScript | `nekojs:typescript` | 解析声明和表达式，区分值与类型绑定，生成枚举、命名空间和参数属性，提供局部提示和显式 Schema |
+| JSX / TSX | `nekojs:jsx` / `nekojs:tsx` | 在同一份原文上解析 JSX、表达式和 TSX 类型，生成 classic 工厂调用或自动导入 `nekojs/jsx-runtime` |
+| Python | `nekojs:python` | `PythonToJsCompiler` 依次完成解析、名称绑定和代码生成，按需引入 `PythonRuntime` 中的辅助函数 |
 
 `EcmaDialect` 为 TypeScript、JSX 和 TSX 选择语法规则，三者共用 `EcmaParser`。Python 使用独立的解析器。两条编译路径都用 `MappedWriter` 同步写入 JavaScript 和 Source Map v3。
 

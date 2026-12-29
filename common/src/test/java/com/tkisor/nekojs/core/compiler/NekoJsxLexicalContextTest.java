@@ -1,7 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import org.junit.jupiter.api.Test;
 
@@ -22,8 +24,8 @@ class NekoJsxLexicalContextTest {
             boolean auto = options.jsxRuntime() == CompileOptions.JsxRuntime.AUTOMATIC;
             String expected = "const view = " + (auto ? automatic : classic) + ";";
             for (String code : new String[] {
-                    BuiltinFrontend.JSX.compile(FILE, source, options).artifact().code(),
-                    BuiltinFrontend.TSX.compile(Path.of("expression.tsx"), source, options).artifact().code() }) {
+                    EcmaDialect.JSX.compile(FILE, source, options).code(),
+                    EcmaDialect.TSX.compile(Path.of("expression.tsx"), source, options).code() }) {
                 assertEquals(expected, auto ? code.substring(code.indexOf('\n') + 1) : code);
             }
         }
@@ -52,8 +54,8 @@ class NekoJsxLexicalContextTest {
                 "`<i/> \\j \\u0061 \\${<Raw/>} ${globalThis.__nekoJsxFactory(Icon, null)} ${`${globalThis.__nekoJsxFactory('b', null)}`}`",
                 "`<i/> \\j \\u0061 \\${<Raw/>} ${jsx(Icon, null)} ${`${jsx('b', null)}`}`");
         String plain = "const label = `<p/> ${10 / 2} ${/[}]/.test('}')} \\${<i/>}`;";
-        assertEquals(plain, BuiltinFrontend.JSX.compile(FILE, plain,
-                CompileOptions.AUTOMATIC_JSX).artifact().code());
+        assertEquals(plain, EcmaDialect.JSX.compile(FILE, plain,
+                CompileOptions.AUTOMATIC_JSX).code());
     }
 
     @Test
@@ -77,9 +79,9 @@ class NekoJsxLexicalContextTest {
     void generatedHelpersDoNotShadowOrCaptureUserBindings() {
         String source = "const jsx = 1, jsx$1 = 2, Fragment = 3; function draw(jsxs) { return <><Icon key/>{jsx}</>; }";
         for (String out : new String[] {
-                BuiltinFrontend.JSX.compile(FILE, source, CompileOptions.AUTOMATIC_JSX).artifact().code(),
-                BuiltinFrontend.TSX.compile(Path.of("helpers.tsx"), source,
-                        CompileOptions.AUTOMATIC_JSX).artifact().code() }) {
+                EcmaDialect.JSX.compile(FILE, source, CompileOptions.AUTOMATIC_JSX).code(),
+                EcmaDialect.TSX.compile(Path.of("helpers.tsx"), source,
+                        CompileOptions.AUTOMATIC_JSX).code() }) {
             assertTrue(out.contains("import { jsx as jsx$2, jsxs as jsxs$1, Fragment as Fragment$1 }"), out);
             assertTrue(out.contains("jsxs$1(Fragment$1, {children: [jsx$2(Icon, null, true), (jsx)]})"), out);
         }
@@ -115,7 +117,7 @@ class NekoJsxLexicalContextTest {
                 "<Box label={/* empty */}/>", "<Box {.../* empty */}/>", "<Box>{...}</Box>",
                 "<Box a='one' a='two'/>", "<Box key={a} key={b}/>" }) {
             for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
-                assertThrows(NekoCompileException.class, () -> BuiltinFrontend.JSX.compile(FILE, source, options), source);
+                assertThrows(NekoCompileException.class, () -> EcmaDialect.JSX.compile(FILE, source, options), source);
             }
         }
     }
@@ -124,7 +126,7 @@ class NekoJsxLexicalContextTest {
     void nestedTagsReportTheOriginalPosition() {
         String source = "const value = (\n  <Box\n    icon={\n      <Icon></Wrong>\n    }/>);";
         NekoCompileException error = assertThrows(NekoCompileException.class,
-                () -> BuiltinFrontend.JSX.compileDetailed(FILE, source));
+                () -> EcmaDialect.JSX.compile(FILE, source, CompileOptions.DEFAULT));
         assertEquals(4, error.line());
         assertEquals(13, error.column());
     }
@@ -132,15 +134,15 @@ class NekoJsxLexicalContextTest {
     @Test
     void genericArrowsWithTupleReturnTypesAreNotElements() {
         String source = "const pair = <T,>(x:T): [T, T] => [x,x];";
-        String out = BuiltinFrontend.TSX.compile(Path.of("pair.tsx"), source,
-                CompileOptions.AUTOMATIC_JSX).artifact().code();
+        String out = EcmaDialect.TSX.compile(Path.of("pair.tsx"), source,
+                CompileOptions.AUTOMATIC_JSX).code();
         assertEquals("constpair=(x)=>[x,x];", out.replaceAll("\\s+", ""));
     }
 
     @Test
     void genericComponentCanAcceptAFunctionType() {
-        String out = BuiltinFrontend.TSX.compile(Path.of("component.tsx"),
-                "const view = <View<() => number> value={cb} />;");
+        String out = EcmaDialect.TSX.compile(Path.of("component.tsx"),
+                "const view = <View<() => number> value={cb} />;", CompileOptions.DEFAULT).code();
         assertTrue(out.contains("__nekoJsxFactory(View, {value: (cb)})"), out);
         assertFalse(out.contains("=>"), out);
     }
@@ -158,7 +160,7 @@ class NekoJsxLexicalContextTest {
                 >child</Panel>;
                 """;
         for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
-            ScriptCompileResult result = BuiltinFrontend.JSX.compile(FILE, source, options).artifact();
+            ScriptCompileResult result = EcmaDialect.JSX.compile(FILE, source, options);
             SourceMapRegistry registry = new SourceMapRegistry(Path.of("."));
             registry.register(FILE.toString(), result.sourceMap());
             assertMappedLine(result, registry, "formatTitle", 3);

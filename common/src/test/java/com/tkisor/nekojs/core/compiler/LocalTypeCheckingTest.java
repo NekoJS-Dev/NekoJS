@@ -1,8 +1,10 @@
 package com.tkisor.nekojs.core.compiler;
 
-import com.tkisor.nekojs.core.compiler.frontend.Compilation;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions.JsxRuntime;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions.JsxRuntime;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -11,19 +13,19 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalTypeCheckingTest {
-    private static Compilation compile(String source, boolean tsx, boolean checks) {
+    private static ScriptCompileResult compile(String source, boolean tsx, boolean checks) {
         var options = new CompileOptions(tsx ? JsxRuntime.AUTOMATIC : JsxRuntime.CLASSIC,
                 true, CompileOptions.Purpose.USER_MODULE, checks);
-        var compiler = tsx ? BuiltinFrontend.TSX : BuiltinFrontend.TYPESCRIPT;
+        var compiler = tsx ? EcmaDialect.TSX : EcmaDialect.TYPESCRIPT;
         return compiler.compile(Path.of(tsx ? "test.tsx" : "test.ts"), source, options);
     }
 
-    private static List<Compilation.Finding> check(String source, boolean tsx) {
+    private static List<ScriptCompileResult.Finding> check(String source, boolean tsx) {
         var checked = compile(source, tsx, true);
         var off = compile(source, tsx, false);
         assertTrue(off.findings().isEmpty());
-        assertEquals(off.artifact().code(), checked.artifact().code());
-        assertEquals(off.artifact().sourceMap(), checked.artifact().sourceMap());
+        assertEquals(off.code(), checked.code());
+        assertEquals(off.sourceMap(), checked.sourceMap());
         return checked.findings();
     }
 
@@ -122,7 +124,7 @@ class LocalTypeCheckingTest {
                 const Schema = {of<T>() {return 7}}
                 const data = Schema.of<Data>()
                 """;
-        assertFalse(compile(local, false, true).artifact().code().contains("fromDescriptor"));
+        assertFalse(compile(local, false, true).code().contains("fromDescriptor"));
         String source = """
                 import { Schema as S } from "nekojs:types"
                 interface Data { count: number }
@@ -130,7 +132,7 @@ class LocalTypeCheckingTest {
                 export const data = S.of<Data>()
                 """;
         assertTrue(check(source, false).isEmpty());
-        String code = compile(source, false, true).artifact().code();
+        String code = compile(source, false, true).code();
         assertTrue(code.contains("S.of"), code);
         assertEquals(1, code.split("fromDescriptor", -1).length - 1, code);
         assertTrue(code.contains("\"count\""), code);
@@ -226,7 +228,7 @@ class LocalTypeCheckingTest {
                 import {Schema} from 'nekojs:types'
                 type Item = { price: number, amount: number, aliases: [string, string], tags: string[] }
                 const schema = Schema.of<Item>()
-                """, false, true).artifact().code();
+                """, false, true).code();
         assertEquals(1, item.split("\"kind\":\"number\"", -1).length - 1, item);
         assertEquals(1, item.split("\"kind\":\"string\"", -1).length - 1, item);
         var source = "import {Schema} from 'nekojs:types'\ntype Label = '" + "x".repeat(65536) + "'\n"

@@ -1,17 +1,19 @@
 package com.tkisor.nekojs.core.plugin;
 
 import com.tkisor.nekojs.api.JSTypeAdapter;
-import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
-import com.tkisor.nekojs.api.catalog.ClassDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.BeanAliasExclusionCatalogEntry;
 import com.tkisor.nekojs.api.catalog.BeanMethodProjectionCatalogEntry;
+import com.tkisor.nekojs.api.catalog.ClassDeclarationCatalogEntry;
+import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.RegistryBuilderSurfaceEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.api.data.Binding;
+import com.tkisor.nekojs.api.data.ModuleBinding;
 import com.tkisor.nekojs.api.event.ContractEvent;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.ManagedCallbackSchemaRegistry;
+import com.tkisor.nekojs.api.event.ModuleEventGroup;
 import com.tkisor.nekojs.api.plugin.BootstrapRollback;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
@@ -21,31 +23,29 @@ import com.tkisor.nekojs.api.recipe.RecipeNamespaceEntry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinition;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionRegistry;
 import com.tkisor.nekojs.api.recipe.definition.RecipeTypeDefinitionStorage;
-import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.surface.ApiEnvironmentSnapshot;
 import com.tkisor.nekojs.api.surface.ApiRuntimeProvider;
 import com.tkisor.nekojs.api.surface.ApiRuntimeView;
 import com.tkisor.nekojs.api.surface.ApiSurfaceSnapshot;
-import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.api.surface.ApiSymbolId;
+import com.tkisor.nekojs.api.surface.EnvironmentKey;
 import com.tkisor.nekojs.core.api.CoreManagedApiBootstrap;
 import com.tkisor.nekojs.core.api.EventContractReflector;
+import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.platform.Platform;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
+import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import com.tkisor.nekojs.api.data.ModuleBinding;
-import com.tkisor.nekojs.api.event.ModuleEventGroup;
-import com.tkisor.nekojs.script.ScriptTypeEnv;
-import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.util.HashMap;
 
 /// Exposes typed views of extension point results collected by [NekoPluginBootstrap].
 /// Construction publishes recipe schema overrides; runtime publication installs the
@@ -138,15 +138,18 @@ public final class NekoPluginRuntime implements IPluginRuntime {
 
     private static void publish(NekoPluginRuntime runtime) {
         var previous = current;
-        var compilers = ScriptCompilerRegistry.current();
         BootstrapRollback.onFailure(() -> {
             if (current == runtime) current = previous;
-            if (ScriptCompilerRegistry.current() == runtime.scriptCompilers()) ScriptCompilerRegistry.useRuntime(compilers);
         });
         current = runtime;
         NekoRuntimeAccess.set(runtime);
-        ScriptCompilerRegistry.useRuntime(runtime.scriptCompilers());
         installManagedCallbackSchemas(runtime);
+    }
+
+    /// Before bootstrap, file discovery uses only the bundled plugin contributions.
+    public static ScriptCompilerRegistry activeScriptCompilers() {
+        var runtime = current;
+        return runtime == null ? ScriptCompilersPoint.bundled() : runtime.scriptCompilers();
     }
 
     public static NekoPluginRuntime current() {

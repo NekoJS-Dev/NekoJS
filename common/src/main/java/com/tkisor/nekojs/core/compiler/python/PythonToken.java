@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.compiler.python;
 
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult.Position;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 
 import java.util.NavigableMap;
@@ -24,7 +25,7 @@ record PythonToken(Type type, String text, int line, int col, int start, int end
             if (deltas.lastEntry().getValue() != delta) deltas.put(decoded, delta);
         }
 
-        SourceText.Position at(int decoded) {
+        Position at(int decoded) {
             return source.at(decoded + deltas.floorEntry(decoded).getValue());
         }
     }

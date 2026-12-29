@@ -2,13 +2,13 @@ package com.tkisor.nekojs.core.pack.sync;
 
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.pack.LoadedModPackSource;
 import com.tkisor.nekojs.core.pack.ScriptPackState;
 import com.tkisor.nekojs.core.pack.tool.PackTools;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -104,7 +104,7 @@ class PackToolsTest {
                 {"formatVersion":1,"id":"custom","version":"1.0.0","entries":{"server":["main.fixture"]}}
                 """);
         var registry = ScriptCompilerRegistry.createRuntimeRegistry();
-        registry.registerLanguage("fixture", Set.of(".fixture"), BuiltinFrontend.JAVASCRIPT);
+        registry.registerLanguage("fixture", Set.of(".fixture"), ScriptCompilersPoint.bundled().capture(".js").compiler());
         registry.freeze();
         var host = new ScriptFilePolicy(registry);
         String hash = PackTools.validate(pack, host).hash();

@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -9,11 +12,11 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/// Checks that [BuiltinFrontend#TYPESCRIPT] is idempotent on erasure-only
+/// Checks that [EcmaDialect#TYPESCRIPT] is idempotent on erasure-only
 /// inputs, preserves line counts and produces executable JavaScript. Transformations
 /// such as enum and namespace lowering belong in [TypeScriptFrontendTest].
 ///
-/// Also checks [BuiltinFrontend#JSX] output and source maps, and TSX output.
+/// Also checks [EcmaDialect#JSX] output and source maps, and TSX output.
 class NekoCompilerGoldenTest {
 
     static Stream<String> typeErasureCorpus() {
@@ -34,8 +37,8 @@ class NekoCompilerGoldenTest {
     @ParameterizedTest
     @MethodSource("typeErasureCorpus")
     void erasureIsAFixpoint(String src) {
-        String once = BuiltinFrontend.TYPESCRIPT.compile(Path.of("golden.ts"), src);
-        String twice = BuiltinFrontend.TYPESCRIPT.compile(Path.of("golden.ts"), once);
+        String once = EcmaDialect.TYPESCRIPT.compile(Path.of("golden.ts"), src, CompileOptions.DEFAULT).code();
+        String twice = EcmaDialect.TYPESCRIPT.compile(Path.of("golden.ts"), once, CompileOptions.DEFAULT).code();
         assertEquals(once, twice, "erase(erase(src)) must equal erase(src)\n--- once ---\n" + once);
     }
 
@@ -43,14 +46,14 @@ class NekoCompilerGoldenTest {
     @MethodSource("typeErasureCorpus")
     void typeErasurePreservesLineCount(String src) {
         // Erasure replaces type spans with spaces (same length), so the line count is unchanged.
-        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("golden.ts"), src);
+        String out = EcmaDialect.TYPESCRIPT.compile(Path.of("golden.ts"), src, CompileOptions.DEFAULT).code();
         assertEquals(countLines(src), countLines(out), "line count must be preserved\n--- out ---\n" + out);
     }
 
     @Test
     void noTypeInputPassesThroughStructurallyIntact() {
         String src = "let x = 1\nconst y = x + 2\nconst z = y * 3";
-        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("plain.ts"), src);
+        String out = EcmaDialect.TYPESCRIPT.compile(Path.of("plain.ts"), src, CompileOptions.DEFAULT).code();
         assertEquals(countLines(src), countLines(out));
         // value expressions survive untouched
         assertTrue(out.contains("let x = 1"));
@@ -61,7 +64,7 @@ class NekoCompilerGoldenTest {
     @Test
     void erasedOutputRunsAsJavaScript() {
         String src = "const id = <T>(x: T): T => x\nid(41) + 1";
-        String out = BuiltinFrontend.TYPESCRIPT.compile(Path.of("run.ts"), src);
+        String out = EcmaDialect.TYPESCRIPT.compile(Path.of("run.ts"), src, CompileOptions.DEFAULT).code();
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(out)) {
             assertEquals(42, eval.value().asInt(), "erased output must execute and produce 42\n" + out);
         }
@@ -69,7 +72,7 @@ class NekoCompilerGoldenTest {
 
     @Test
     void jsxCompileProducesCodeAndSourceMap() {
-        var result = BuiltinFrontend.JSX.compileDetailed(Path.of("node.jsx"), "const n = <div id='x'>hi</div>");
+        var result = EcmaDialect.JSX.compile(Path.of("node.jsx"), "const n = <div id='x'>hi</div>", CompileOptions.DEFAULT);
         assertNotNull(result.code());
         assertFalse(result.code().isBlank(), "JSX lowering must produce code");
         assertNotNull(result.sourceMap(), "JSX lowering must produce a source map");
@@ -78,8 +81,8 @@ class NekoCompilerGoldenTest {
     @Test
     void tsxRoundTripsThroughJsxAndEraser() {
         // compileTsx lowers JSX then erases TS types; output must be non-empty runnable JS.
-        var result = BuiltinFrontend.TSX.compileDetailed(Path.of("node.tsx"),
-                "const n: unknown = <div>{1 + 2}</div>");
+        var result = EcmaDialect.TSX.compile(Path.of("node.tsx"),
+                "const n: unknown = <div>{1 + 2}</div>", CompileOptions.DEFAULT);
         assertNotNull(result.code());
         assertFalse(result.code().isBlank(), "TSX must lower + erase to non-empty JS");
     }

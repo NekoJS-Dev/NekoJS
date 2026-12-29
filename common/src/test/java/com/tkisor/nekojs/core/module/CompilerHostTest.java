@@ -1,11 +1,15 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
+import com.tkisor.nekojs.core.NekoSharedHostAccess;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.SandboxConfig;
+import com.tkisor.nekojs.core.config.SandboxConfigLoader;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
@@ -14,8 +18,12 @@ import com.tkisor.nekojs.core.fs.SandboxPolicy;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
+import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
+import com.tkisor.nekojs.testfixture.I18nTestFacade;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
+import graal.graalvm.polyglot.Engine;
 import graal.graalvm.polyglot.Value;
 import graal.graalvm.polyglot.io.IOAccess;
 import org.junit.jupiter.api.AfterEach;
@@ -60,12 +68,17 @@ class CompilerHostTest {
     }
 
     private class Generation implements AutoCloseable {
-        final NekoModulePipelineCache cache = root.openSession(ScriptType.TEST, view);
+        final NekoModulePipelineCache cache;
         final Context context;
         final NekoNodeRuntime runtime;
         final NekoScriptModuleLoaderHost host;
 
         Generation() {
+            this(root, registry, config);
+        }
+
+        Generation(NekoModulePipelineCache owner, ScriptCompilerRegistry registry, SandboxConfig config) {
+            cache = owner.openSession(ScriptType.TEST, view);
             IOAccess io = IOAccess.newBuilder().fileSystem(new NekoJSFileSystem(paths.root(),
                     new SandboxPolicy(config, paths), paths, cache)).build();
             context = Context.newBuilder("js").allowAllAccess(true).allowIO(io).build();
@@ -93,6 +106,56 @@ class CompilerHostTest {
         Value tree = module.getMember("tree");
         assertEquals("panel", tree.getMember("type").asString());
         return tree.getMember("children").getArrayElement(0).getMember("props").getMember("text").asString();
+    }
+
+    @Test void thirdPartyFrontendsReceiveUserNodeAndUiOptionsAndDefaultToFreshTransforms() throws Exception {
+        record Call(String file, CompileOptions options) {}
+        var calls = new ArrayList<Call>();
+        var plugins = ScriptCompilersPoint.createBundledRegistry();
+        for (String extension : List.of(".ts", ".tsx", ".cjs")) {
+            var delegate = plugins.capture(extension);
+            var semantics = delegate.frontend().semantics();
+            plugins.registerFrontend("fixture:" + extension.substring(1), "1", delegate.language().id(),
+                    delegate.language().extensions(), (file, source, options) -> {
+                        calls.add(new Call(file.getFileName().toString(), options));
+                        return delegate.compiler().compile(file, source, options);
+                    }, new FrontendSemantics(semantics.source(), semantics.output(), semantics.capabilities()));
+        }
+        plugins.freeze();
+        var settings = new SandboxConfigLoader().load(Files.writeString(paths.engineConfig(), """
+                jsxAutomaticRuntime = true
+                typeChecking.mode = "off"
+                [languagePipelines.".ts"]
+                frontend = "fixture:ts"
+                [languagePipelines.".tsx"]
+                frontend = "fixture:tsx"
+                [languagePipelines.".cjs"]
+                frontend = "fixture:cjs"
+                """), false);
+        var pipelines = LanguagePipelineSelection.standalone(plugins, settings);
+        assertEquals("nekojs:javascript", pipelines.frontend(".js").frontend().id());
+        assertEquals("nekojs:javascript", pipelines.frontend(".mjs").frontend().id());
+        var entry = write("entry.cjs", "module.exports = 42;");
+        var typed = write("user.ts", "const x: number = 42;");
+        try (var owner = new NekoModulePipelineCache(new NekoModulePipeline(pipelines),
+                new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local());
+             var engine = Engine.create("js");
+             var ui = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(), pipelines)) {
+            for (int generation = 0; generation < 2; generation++) {
+                calls.clear();
+                try (var scripts = new Generation(owner, plugins, settings); var session = ui.open(Runnable::run)) {
+                    assertTrue(session.errorDashboardFactory(new I18nTestFacade((key, args) -> key)).canExecute());
+                    assertEquals("module.exports = 42;", scripts.cache.prepare(entry).code());
+                    assertFalse(scripts.cache.prepare(typed).code().contains(": number"));
+                    assertTrue(calls.contains(new Call("entry.cjs", new CompileOptions(CompileOptions.JsxRuntime.AUTOMATIC,
+                            false, CompileOptions.Purpose.USER_MODULE, false))));
+                    assertTrue(calls.contains(new Call("user.ts", CompileOptions.AUTOMATIC_JSX)));
+                    assertTrue(calls.contains(new Call("jsx-runtime.ts", CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_NODE))));
+                    assertTrue(calls.contains(new Call("jsx-runtime.ts", CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_UI))));
+                    assertTrue(calls.contains(new Call("error-dashboard.tsx", CompileOptions.builtin(CompileOptions.Purpose.BUILTIN_UI))));
+                }
+            }
+        }
     }
 
     @Test void mixedModulesReloadInFreshGenerationsAndRetainTheLastGoodValue() throws Exception {

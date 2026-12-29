@@ -2,8 +2,10 @@ package com.tkisor.nekojs.core.lifecycle;
 
 import com.tkisor.nekojs.api.NekoJSPlugin;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
 import com.tkisor.nekojs.api.data.BindingRegistry;
 import com.tkisor.nekojs.api.plugin.NekoRuntimeAccess;
@@ -14,15 +16,15 @@ import com.tkisor.nekojs.api.preflight.ScriptPreflightRegistry;
 import com.tkisor.nekojs.api.testing.TestRunReport;
 import com.tkisor.nekojs.bindings.static_access.TestJS;
 import com.tkisor.nekojs.core.ScriptEventBridge;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.EngineConfigException;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.core.plugin.NekoPluginRuntime;
 import com.tkisor.nekojs.core.preflight.ScriptPreflightRunner.ProviderFailure;
-import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.probe.ProbeBackendRegistry;
+import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.proxy.ProxyExecutable;
 import org.junit.jupiter.api.Test;
@@ -145,13 +147,30 @@ class NekoRuntimePipelineLifecycleTest {
 
         private static void assertWiringRetry(PipelineFixture plugin) throws Exception {
             var properties = new ScriptPropertyRegistry.Impl();
-            var plugins = List.of(owned("nekojs", new NekoCommonBuiltinPlugin()), owned("fixture", plugin));
-            var before = ScriptCompilerRegistry.current();
+            var plugins = List.of(owned("nekojs", new NekoCommonBuiltinPlugin()),
+                    owned("nekojs", new PythonTranspilerPlugin()), owned("fixture", plugin));
+            var before = NekoPluginRuntime.activeScriptCompilers();
             var originalConfig = ClassFilter.INSTANCE.config();
             var published = new ArrayList<NekoPluginRuntime>();
+            Files.writeString(NekoJSPaths.get().engineConfig(), settings(ORIGINAL_FRONTEND, "[]"));
+            var restart = new IllegalStateException("workspace restart");
+            assertSame(restart, assertThrows(IllegalStateException.class, () ->
+                    NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, properties, plugins, pipelines -> {
+                        assertEquals(ORIGINAL_FRONTEND, pipelines.frontend(EXTENSION).frontend().id());
+                        assertEquals(0, plugin.initCalls);
+                        throw restart;
+                    }, published::add)));
+            assertEquals(0, plugin.initCalls);
+            assertTrue(published.isEmpty());
+            assertThrows(IllegalStateException.class, NekoPluginRuntime::current);
+            assertThrows(IllegalStateException.class, NekoRuntimeAccess::get);
+            assertSame(before, NekoPluginRuntime.activeScriptCompilers());
+            assertSame(originalConfig, ClassFilter.INSTANCE.config());
+            assertTrue(properties.view().isEmpty());
+
             var rejection = new IllegalStateException("wiring fixture");
             var failure = assertThrows(IllegalStateException.class, () ->
-                    NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, properties, plugins, runtime -> {
+                    NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, properties, plugins, ignored -> {}, runtime -> {
                         assertSame(runtime, NekoPluginRuntime.current());
                         assertSame(runtime, NekoRuntimeAccess.get());
                         published.add(runtime);
@@ -161,15 +180,16 @@ class NekoRuntimePipelineLifecycleTest {
             assertThrows(IllegalStateException.class, NekoPluginRuntime::current);
             assertThrows(IllegalStateException.class, NekoRuntimeAccess::get);
             assertThrows(IllegalStateException.class, ProbeBackendRegistry::get);
-            assertSame(before, ScriptCompilerRegistry.current());
+            assertSame(before, NekoPluginRuntime.activeScriptCompilers());
             assertSame(originalConfig, ClassFilter.INSTANCE.config());
             assertTrue(properties.view().isEmpty());
-            try (var root = NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, properties, plugins, published::add).root()) {
+            try (var root = NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, properties, plugins,
+                    ignored -> {}, published::add).root()) {
                 assertEquals(2, published.size());
                 var active = published.getLast();
                 assertSame(active, NekoPluginRuntime.current());
                 assertSame(active, NekoRuntimeAccess.get());
-                assertSame(active.scriptCompilers(), ScriptCompilerRegistry.current());
+                assertSame(active.scriptCompilers(), NekoPluginRuntime.activeScriptCompilers());
                 assertFalse(properties.view().isEmpty());
                 assertThrows(IllegalStateException.class, () -> properties.register(properties.view().values().iterator().next()));
                 assertTrue(root.reload(ScriptType.SERVER).success());
@@ -178,10 +198,10 @@ class NekoRuntimePipelineLifecycleTest {
                 var activeConfig = ClassFilter.INSTANCE.config();
                 var next = new ScriptPropertyRegistry.Impl();
                 assertSame(rejection, assertThrows(IllegalStateException.class, () ->
-                        NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, next, plugins, runtime -> { throw rejection; })));
+                        NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, next, plugins, ignored -> {}, runtime -> { throw rejection; })));
                 assertSame(active, NekoPluginRuntime.current());
                 assertSame(active, NekoRuntimeAccess.get());
-                assertSame(active.scriptCompilers(), ScriptCompilerRegistry.current());
+                assertSame(active.scriptCompilers(), NekoPluginRuntime.activeScriptCompilers());
                 assertSame(backends, ProbeBackendRegistry.get());
                 assertSame(activeConfig, ClassFilter.INSTANCE.config());
                 assertTrue(next.view().isEmpty());
@@ -350,7 +370,9 @@ class NekoRuntimePipelineLifecycleTest {
 
         private static NekoRuntimeRoot assemble(PipelineFixture plugin) throws Exception {
             return NekoRuntimeAssembly.assemble(ScriptEventBridge.EMPTY, new ScriptPropertyRegistry.Impl(),
-                    List.of(owned("nekojs", new NekoCommonBuiltinPlugin()), owned("fixture", plugin)), ignored -> {}).root();
+                    List.of(owned("nekojs", new NekoCommonBuiltinPlugin()),
+                            owned("nekojs", new PythonTranspilerPlugin()), owned("fixture", plugin)),
+                    ignored -> {}, ignored -> {}).root();
         }
 
         private static OwnedPlugin owned(String owner, NekoJSPlugin plugin) throws Exception {
@@ -400,9 +422,9 @@ class NekoRuntimePipelineLifecycleTest {
         private static void registerFrontend(ScriptCompilerRegistrar registry, String id, String marker) {
             IScriptCompiler compiler = new IScriptCompiler() {
                 @Override public boolean canCompile(String extension) { return EXTENSION.equals(extension); }
-                @Override public String compile(Path file, String source) {
-                    return "globalThis.pipelineMarker = '" + marker + ":" + source.strip() + "';"
-                            + " recordPipeline(globalThis.pipelineMarker);";
+                @Override public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
+                    return ScriptCompileResult.codeOnly("globalThis.pipelineMarker = '" + marker + ":" + source.strip() + "';"
+                            + " recordPipeline(globalThis.pipelineMarker);");
                 }
             };
             registry.registerFrontend(id, "1", "lifecycle-fixture", Set.of(EXTENSION), compiler,

@@ -1,25 +1,56 @@
 package com.tkisor.nekojs.core.mixin.tool;
 
-import com.tkisor.nekojs.core.mixin.MixinPlan;
+import com.google.gson.JsonParser;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.FrontendSemantics;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.config.SandboxConfigLoader;
 import com.tkisor.nekojs.core.mixin.MixinLibrarySelection;
+import com.tkisor.nekojs.core.mixin.MixinPlan;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassWriter;
+
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
-import com.google.gson.JsonParser;
-import java.nio.charset.StandardCharsets;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.objectweb.asm.Opcodes.*;
 
 class MixinPreparationTest {
     @TempDir Path game;
+    private static final LanguagePipelineSelection BUNDLED = LanguagePipelineSelection.bundled();
     private static final MixinPlan.Profile PROFILE = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.71", "runtime", "client");
     private static final String SOURCE = "import {Mixin} from 'nekojs/mixin'; Mixin.target('demo.Target', target => { target.inject('health()F', 'demo:health', build => { build.at = 'RETURN'; }); });";
+
+    @Test void managedDeclarationsUseTheConfiguredFrontendBeforePublishingACarrier() throws Exception {
+        var calls = new ArrayList<CompileOptions>();
+        var registry = ScriptCompilersPoint.createBundledRegistry();
+        registry.registerFrontend("example:mixin", "1", "typescript", Set.of(".ts"), (path, text, options) -> {
+            assertEquals("demo.mixin.ts", path.getFileName().toString());
+            assertEquals("custom declaration", text);
+            calls.add(options);
+            return ScriptCompileResult.codeOnly(SOURCE);
+        }, new FrontendSemantics(FrontendSemantics.JAVASCRIPT_SOURCE, FrontendSemantics.JAVASCRIPT_OUTPUT, Set.of()));
+        registry.freeze();
+        var config = new SandboxConfigLoader().load(Files.writeString(game.resolve("engine.toml"), """
+                [languagePipelines.".ts"]
+                frontend = "example:mixin"
+                """), false);
+        var pipelines = LanguagePipelineSelection.standalone(registry, config);
+        var source = Files.createDirectories(game.resolve("nekojs/mixins")).resolve("demo.mixin.ts");
+        Files.writeString(source, "custom declaration");
+        assertTrue(MixinPreparation.prepare(game, PROFILE, true, List.of(), name -> target(), pipelines));
+        assertEquals(List.of(CompileOptions.builtin(CompileOptions.Purpose.MIXIN_DECLARATION)), calls);
+        assertEquals("demo:health", cached().hooks().getFirst().id());
+    }
 
     @Test void firstLaunchRestartAdmissionUpdateAndRemovalAreSeparate() throws Exception {
         assertFalse(prepare(List.of()));
@@ -50,7 +81,7 @@ class MixinPreparationTest {
         var manual = new MixinPlan(first.abi(), first.profile(), "a".repeat(64), first.hooks());
         assertThrows(IllegalArgumentException.class, () -> prepare(List.of(manual)));
         assertArrayEquals(original, Files.readAllBytes(cache()));
-        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, PROFILE, false, List.of(first), name -> target()));
+        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, PROFILE, false, List.of(first), name -> target(), BUNDLED));
         assertArrayEquals(original, Files.readAllBytes(cache()));
     }
 
@@ -88,9 +119,9 @@ class MixinPreparationTest {
     @Test void profileChangePublishesANewSelectionBeforeRuntimeAdmission() throws Exception {
         source(SOURCE); assertTrue(prepare(List.of())); var first = cached();
         var changed = new MixinPlan.Profile("26.1.2", "neoforge", "26.1.2.72", "runtime", "client");
-        assertTrue(MixinPreparation.prepare(game, changed, true, List.of(first), name -> target()));
+        assertTrue(MixinPreparation.prepare(game, changed, true, List.of(first), name -> target(), BUNDLED));
         var next = cached(); assertNotEquals(first.hash(), next.hash());
-        assertFalse(MixinPreparation.prepare(game, changed, true, List.of(next), name -> target()));
+        assertFalse(MixinPreparation.prepare(game, changed, true, List.of(next), name -> target(), BUNDLED));
     }
 
     @Test void nativeModernNeoForgeIdentitiesUseGameLibrariesWithoutNormalizingTheExactProfile() throws Exception {
@@ -104,7 +135,7 @@ class MixinPreparationTest {
             Path decl = isolated.resolve("nekojs/mixins/demo.mixin.js");
             Files.createDirectories(decl.getParent());
             Files.writeString(decl, SOURCE);
-            assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target()));
+            assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target(), BUNDLED));
             Path jarPath = MixinPreparation.cache(isolated, MixinLibrarySelection.selected(isolated));
             try (var archive = new JarFile(jarPath.toFile());
                  var input = archive.getInputStream(archive.getJarEntry("META-INF/nekojs/mixin-plan.json"))) {
@@ -119,9 +150,9 @@ class MixinPreparationTest {
 
     @Test void onlySupportedModernProfilesCanPrepareAutomatically() {
         var legacyNeoForge = new MixinPlan.Profile("1.21.1", "neoforge", "21.1.227", "runtime", "client");
-        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, legacyNeoForge, true, List.of(), name -> target()));
+        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, legacyNeoForge, true, List.of(), name -> target(), BUNDLED));
         var legacyFabric = new MixinPlan.Profile("1.21.1", "fabric", "0.19.3", "runtime", "client");
-        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, legacyFabric, true, List.of(), name -> target()));
+        assertThrows(IllegalArgumentException.class, () -> MixinPreparation.prepare(game, legacyFabric, true, List.of(), name -> target(), BUNDLED));
     }
 
     @Test void fabricModernProfilesPrepareAdmitUpgradeAndRetireCleanly() throws Exception {
@@ -135,7 +166,7 @@ class MixinPreparationTest {
             Files.createDirectories(decl.getParent());
             Files.writeString(decl, SOURCE);
 
-            assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target()));
+            assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target(), BUNDLED));
             String firstHash = MixinLibrarySelection.selected(isolated);
             assertNotNull(firstHash);
             Path firstJar = MixinPreparation.cache(isolated, firstHash);
@@ -162,11 +193,11 @@ class MixinPreparationTest {
             }
             assertEquals(MixinPlan.ABI, firstPlan.abi());
             assertEquals(profile, firstPlan.profile());
-            assertFalse(MixinPreparation.prepare(isolated, profile, true, List.of(firstPlan), name -> target()));
+            assertFalse(MixinPreparation.prepare(isolated, profile, true, List.of(firstPlan), name -> target(), BUNDLED));
 
             // Loader version upgrade publishes a new auto-jar while keeping the old archive intact.
             var upgraded = new MixinPlan.Profile(profile.minecraft(), "fabric", "0.19.4", "runtime", profile.side());
-            assertTrue(MixinPreparation.prepare(isolated, upgraded, true, List.of(firstPlan), name -> target()));
+            assertTrue(MixinPreparation.prepare(isolated, upgraded, true, List.of(firstPlan), name -> target(), BUNDLED));
             String secondHash = MixinLibrarySelection.selected(isolated);
             assertNotEquals(firstHash, secondHash);
             assertTrue(Files.exists(firstJar));
@@ -179,22 +210,22 @@ class MixinPreparationTest {
                 secondPlan = MixinCarrierWriter.JSON.fromJson(
                         new String(input.readAllBytes(), StandardCharsets.UTF_8), MixinPlan.class);
             }
-            assertTrue(MixinPreparation.prepare(isolated, upgraded, true, List.of(secondPlan), name -> target()));
+            assertTrue(MixinPreparation.prepare(isolated, upgraded, true, List.of(secondPlan), name -> target(), BUNDLED));
             assertNull(MixinLibrarySelection.selected(isolated));
             assertTrue(Files.exists(MixinPreparation.cache(isolated, secondHash)));
-            assertFalse(MixinPreparation.prepare(isolated, upgraded, true, List.of(), name -> target()));
+            assertFalse(MixinPreparation.prepare(isolated, upgraded, true, List.of(), name -> target(), BUNDLED));
         }
     }
 
     @Test void fabricOwnershipCheckRejectsManualCarrierCopiedIntoCachePath() throws Exception {
         var profile = new MixinPlan.Profile("26.1.2", "fabric", "0.19.3", "runtime", "client");
         source(SOURCE);
-        var compiled = MixinCompiler.compile(game.resolve("nekojs/mixins"), profile, name -> target());
+        var compiled = MixinCompiler.compile(game.resolve("nekojs/mixins"), profile, name -> target(), BUNDLED);
         Path manualCache = MixinPreparation.cache(game, compiled.plan().hash());
         MixinCarrierWriter.write(manualCache, compiled.plan(), compiled.sources(), false);
         MixinLibrarySelection.select(game, compiled.plan().hash());
         assertThrows(IllegalArgumentException.class,
-                () -> MixinPreparation.prepare(game, profile, true, List.of(), name -> target()));
+                () -> MixinPreparation.prepare(game, profile, true, List.of(), name -> target(), BUNDLED));
     }
 
     @Test void abi3HooksPrepareAndSerializeCleanly() throws Exception {
@@ -214,7 +245,7 @@ class MixinPreparationTest {
                     });
                 });
                 """);
-        assertTrue(MixinPreparation.prepare(game, PROFILE, true, List.of(), name -> richTarget()));
+        assertTrue(MixinPreparation.prepare(game, PROFILE, true, List.of(), name -> richTarget(), BUNDLED));
         var plan = cached();
         assertEquals(3, plan.abi());
         assertEquals(3, plan.hooks().size());
@@ -246,7 +277,7 @@ class MixinPreparationTest {
                 Path decl = isolated.resolve("nekojs/mixins/demo.mixin.js");
                 Files.createDirectories(decl.getParent());
                 Files.writeString(decl, SOURCE);
-                assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target()));
+                assertTrue(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target(), BUNDLED));
                 String upgradedHash = MixinLibrarySelection.selected(isolated);
                 assertNotNull(upgradedHash);
                 assertNotEquals(legacyHash, upgradedHash);
@@ -259,7 +290,7 @@ class MixinPreparationTest {
                 // With declarations removed, preparation retires a selected legacy archive cleanly.
                 Files.delete(decl);
                 MixinLibrarySelection.select(isolated, legacyHash);
-                assertFalse(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target()));
+                assertFalse(MixinPreparation.prepare(isolated, profile, true, List.of(), name -> target(), BUNDLED));
                 assertNull(MixinLibrarySelection.selected(isolated));
                 assertTrue(Files.exists(legacyJar));
             }
@@ -271,12 +302,12 @@ class MixinPreparationTest {
         writeLegacyManagedJar(unknownRoot, PROFILE, unknownHash, "1", 1);
         MixinLibrarySelection.select(unknownRoot, unknownHash);
         assertThrows(IllegalArgumentException.class,
-                () -> MixinPreparation.prepare(unknownRoot, PROFILE, true, List.of(), name -> target()));
+                () -> MixinPreparation.prepare(unknownRoot, PROFILE, true, List.of(), name -> target(), BUNDLED));
     }
 
     @Test void publishArchiveNeverOverwritesExistingUnownedOrConflictingTarget() throws Exception {
         source(SOURCE);
-        var compiled = MixinCompiler.compile(game.resolve("nekojs/mixins"), PROFILE, name -> target());
+        var compiled = MixinCompiler.compile(game.resolve("nekojs/mixins"), PROFILE, name -> target(), BUNDLED);
         Path output = MixinPreparation.cache(game, compiled.plan().hash());
         Files.createDirectories(output.getParent());
 
@@ -346,7 +377,7 @@ class MixinPreparationTest {
     }
 
     private boolean prepare(List<MixinPlan> admitted) throws Exception {
-        return MixinPreparation.prepare(game, PROFILE, true, admitted, name -> target());
+        return MixinPreparation.prepare(game, PROFILE, true, admitted, name -> target(), BUNDLED);
     }
     private Path cache() throws Exception { return MixinPreparation.cache(game, MixinLibrarySelection.selected(game)); }
     private void source(String text) throws Exception {

@@ -71,6 +71,11 @@ class Ticket08ExternalAddonChainTest {
         TestPlatformInit.ensureInitialized();
     }
 
+    @org.junit.jupiter.api.AfterAll
+    static void restoreRegistry() {
+        NekoModuleTestFixtures.restoreBundledPlugins();
+    }
+
     // JAR and Fabric metadata discovery
 
     @Test
@@ -341,13 +346,13 @@ class Ticket08ExternalAddonChainTest {
             // Direct manager assembly must run the initialization step normally handled by NekoRuntimeAssembly.
             runtime.fireInit();
 
-            ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
             SandboxConfig config = new SandboxConfig(false, false, false, false, true, true,
                     false, true);
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
             NekoModulePipelineCache cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
-            NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, runtime, cache);
+            NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, runtime, cache);
             ScriptEnvironmentFactory environmentFactory = new ScriptEnvironmentFactory(
                     ScriptEventBridge.EMPTY, runtime, sandboxFactory,
                     new GlobalStateStores());

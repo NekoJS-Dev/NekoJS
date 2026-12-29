@@ -1,10 +1,10 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -69,18 +69,15 @@ class BuiltinModuleReuseTest {
     @Test
     void customDelegatingCompilerWithBuiltinIdStillRunsEachGeneration() throws Exception {
         AtomicInteger calls = new AtomicInteger();
-        compilers.registerLanguage("javascript", Set.of(".js"), new IScriptCompiler() {
-            @Override public boolean canCompile(String extension) { return ".js".equals(extension); }
-            @Override public String compile(Path file, String source) throws Exception {
+        var delegate = compilers.capture(".js", "nekojs:javascript").compiler();
+        compilers.registerLanguage("javascript", Set.of(".custom"), new IScriptCompiler() {
+            @Override public boolean canCompile(String extension) { return ".custom".equals(extension); }
+            @Override public ScriptCompileResult compile(Path file, String source, CompileOptions options) throws Exception {
                 calls.incrementAndGet();
-                return BuiltinFrontend.JAVASCRIPT.compile(file, source);
-            }
-            @Override public ScriptCompileResult compileDetailed(Path file, String source) throws Exception {
-                calls.incrementAndGet();
-                return BuiltinFrontend.JAVASCRIPT.compileDetailed(file, source);
+                return delegate.compile(file, source, options);
             }
         });
-        Path file = write("custom-plugin.js", "const value = 1;\n");
+        Path file = write("custom-plugin.custom", "const value = 1;\n");
         try (NekoModulePipelineCache owner = owner(NekoTrustContext.local())) {
             prepare(owner, file);
             prepare(owner, file);
@@ -105,13 +102,13 @@ class BuiltinModuleReuseTest {
     @Test
     void customCompilerRunsForEveryNewGenerationEvenWithBuiltinLanguageId() throws Exception {
         AtomicInteger calls = new AtomicInteger();
-        compilers.registerLanguage("javascript", Set.of(".js"), new IScriptCompiler() {
-            @Override public boolean canCompile(String extension) { return ".js".equals(extension); }
-            @Override public String compile(Path file, String source) {
-                return "const revision = " + calls.incrementAndGet() + ";\n";
+        compilers.registerLanguage("javascript", Set.of(".custom"), new IScriptCompiler() {
+            @Override public boolean canCompile(String extension) { return ".custom".equals(extension); }
+            @Override public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
+                return ScriptCompileResult.codeOnly("const revision = " + calls.incrementAndGet() + ";\n");
             }
         });
-        Path file = write("custom.js", "const value = 1;\n");
+        Path file = write("custom.custom", "const value = 1;\n");
         try (NekoModulePipelineCache owner = owner(NekoTrustContext.local())) {
             assertTrue(prepare(owner, file).code().contains("revision = 1"));
             assertTrue(prepare(owner, file).code().contains("revision = 2"));

@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.compiler.source;
 
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult.Position;
 
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -37,8 +38,6 @@ public final class SourceText {
         return Arrays.copyOf(buffer, count);
     }
 
-    public record Position(int line, int column, int offset) {}
-
     public Position at(int offset) {
         if (offset < 0 || offset > text.length()) throw new IndexOutOfBoundsException(offset);
         int index = Arrays.binarySearch(lines, offset);
@@ -56,7 +55,7 @@ public final class SourceText {
 
     public NekoCompileException error(int offset, String code, String detail) {
         Position p = at(offset);
-        return new NekoCompileException("[" + code + "] " + name() + ":" + (p.line + 1) + ":" + (p.column + 1)
-                + ": " + detail, p.line + 1, p.column + 1);
+        return new NekoCompileException("[" + code + "] " + name() + ":" + (p.line() + 1) + ":" + (p.column() + 1)
+                + ": " + detail, p.line() + 1, p.column() + 1);
     }
 }

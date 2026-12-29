@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler.ecma;
 
 import com.tkisor.nekojs.core.compiler.MappedWriter;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions.JsxRuntime;
+import com.tkisor.nekojs.api.compiler.CompileOptions.JsxRuntime;
 import com.tkisor.nekojs.core.compiler.js.JsCode;
 
 import java.util.ArrayList;

@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.core.ScriptFilePolicy;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.io.TempDir;
@@ -294,7 +295,7 @@ class NekoModuleResolverTest {
     }
 
     private static NekoModuleResolver resolverFor(Path gameDir) throws Exception {
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         Path root = gameDir.resolve("nekojs");
         return new NekoModuleResolver(gameDir, root, root.resolve("node_modules"),
                 new ScriptFilePolicy(compilers));

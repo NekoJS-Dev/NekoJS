@@ -2,8 +2,10 @@ package com.tkisor.nekojs.core.mixin.tool;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
-import com.tkisor.nekojs.core.mixin.MixinPlan;
 import com.tkisor.nekojs.core.mixin.MixinLibrarySelection;
+import com.tkisor.nekojs.core.mixin.MixinPlan;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -32,7 +34,8 @@ public final class MixinPreparation {
 
     /// Returns `true` when this launch must stop before callbacks may be installed.
     public static boolean prepare(Path gameDirectory, MixinPlan.Profile profile, boolean development,
-                                  List<MixinPlan> admitted, MixinCompiler.TargetBytes targets) throws Exception {
+                                  List<MixinPlan> admitted, MixinCompiler.TargetBytes targets,
+                                  LanguagePipelineSelection pipelines) throws Exception {
         if (!MixinCarrierWriter.supportsAutoPreparation(profile)) {
             throw MixinPlan.invalid("Automatic preparation requires a supported modern NeoForge or Fabric profile");
         }
@@ -61,7 +64,7 @@ public final class MixinPreparation {
                 throw MixinPlan.invalid("Remove manually installed MixinJS artifacts before using automatic workspace preparation");
             }
         }
-        var compiled = MixinCompiler.compile(source, profile, targets);
+        var compiled = MixinCompiler.compile(source, profile, targets, pipelines);
         if (previous != null && previous.isCurrent() && previous.currentPlan().equals(compiled.plan())) {
             if (admitted.stream().noneMatch(plan -> plan.equals(previous.currentPlan()))) {
                 throw MixinPlan.invalid("The managed mixin library was not admitted by the loader; verify the mods directory and restart");

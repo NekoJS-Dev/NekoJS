@@ -1,20 +1,22 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/// Checks runtime results by executing JavaScript emitted by [BuiltinFrontend#PYTHON] in GraalJS.
+/// Checks runtime results by executing JavaScript emitted by [PythonToJsCompiler] in GraalJS.
 /// @see PythonToJsCompilerTest
 class PythonGoldenTest {
 
-    private final BuiltinFrontend compiler = BuiltinFrontend.PYTHON;
 
     /// Strip the trailing module export because [CompilerExecutionAssertions#eval] runs in script mode.
     private String py(String src) throws Exception {
-        return compiler.compile(Path.of("test.py"), src).replaceFirst("\\nexport \\{[^}]*\\};\\s*$", "");
+        return PythonToJsCompiler.compile(Path.of("test.py"), src, CompileOptions.DEFAULT).code().replaceFirst("\\nexport \\{[^}]*\\};\\s*$", "");
     }
 
     // ----------------------------------------------------------------------

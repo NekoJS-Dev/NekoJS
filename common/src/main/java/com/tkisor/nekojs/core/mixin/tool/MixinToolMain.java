@@ -1,6 +1,8 @@
 package com.tkisor.nekojs.core.mixin.tool;
 
 import com.tkisor.nekojs.core.mixin.MixinPlan;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
+
 import java.nio.file.*;
 import java.util.*;
 import java.util.jar.JarFile;
@@ -17,7 +19,8 @@ public final class MixinToolMain {
         for (String name : List.of("--source", "--classes", "--minecraft", "--loader", "--loader-version", "--side")) if (!options.containsKey(name)) throw MixinPlan.invalid("Missing " + name);
         var profile = new MixinPlan.Profile(options.get("--minecraft"), options.get("--loader"), options.get("--loader-version"), "runtime", options.get("--side"));
         Path classes = Path.of(options.get("--classes")).toRealPath();
-        var compilation = MixinCompiler.compile(Path.of(options.get("--source")), profile, name -> target(classes, name));
+        var compilation = MixinCompiler.compile(Path.of(options.get("--source")), profile,
+                name -> target(classes, name), LanguagePipelineSelection.bundled());
         var plan = compilation.plan();
         System.out.println("Experimental runtime-namespace injection plan: " + plan.hash() + " hooks=" + plan.hooks().size());
         if (args[0].equals("build")) {

@@ -20,6 +20,7 @@ import com.tkisor.nekojs.core.DefaultScriptEventBridge;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
@@ -174,9 +175,9 @@ class FabricClientRenderingAndPostEffectTest {
             SandboxConfig config = new SandboxConfig(false, false, false, false, true, true, false, true);
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-            ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.bundled();
             var cache = com.tkisor.nekojs.testfixture.NekoModuleTestFixtures.newCache(paths, compilers, config);
-            var sandboxFactory = new NekoSandboxFactory(core, paths, compilers, runtime, cache);
+            var sandboxFactory = new NekoSandboxFactory(core, paths, runtime, cache);
             NekoRuntimeRoot root = new NekoRuntimeRoot(core, runtime, bridge, newPropertyRegistry(), sandboxFactory, cache);
             try {
                 NekoJSFabricClient.registerClientDomainCollectors(root);

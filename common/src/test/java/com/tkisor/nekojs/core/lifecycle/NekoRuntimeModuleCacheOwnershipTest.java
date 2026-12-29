@@ -12,12 +12,13 @@ import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
-import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
 import com.tkisor.nekojs.core.module.NekoModulePipeline;
-import com.tkisor.nekojs.core.module.NekoTrustContext;
+import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.module.NekoScriptModuleLoaderHost;
-import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
+import com.tkisor.nekojs.core.module.NekoTrustContext;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeAll;
@@ -99,14 +100,14 @@ class NekoRuntimeModuleCacheOwnershipTest {
     void factoryRootManagerAndHostAllUseTheSameCacheIdentity() throws Exception {
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = SandboxConfig.defaultConfig();
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoModulePipelineCache cache = newCache(compilers);
         NekoCoreContext core = new NekoCoreContext(
                 NekoSharedEngine.get(), config, ClassFilter.INSTANCE, new DefaultErrorTracker(paths, config));
         IPluginRuntime plugins = (IPluginRuntime) Proxy.newProxyInstance(
                 NekoRuntimeModuleCacheOwnershipTest.class.getClassLoader(),
                 new Class<?>[]{IPluginRuntime.class}, new NullPluginRuntime());
-        NekoSandboxFactory factory = new NekoSandboxFactory(core, paths, compilers, plugins, cache);
+        NekoSandboxFactory factory = new NekoSandboxFactory(core, paths, plugins, cache);
         NekoRuntimeRoot root = new NekoRuntimeRoot(core, plugins, ScriptEventBridge.EMPTY,
                 new ScriptPropertyRegistry.Impl(), factory, cache);
         try {
@@ -150,9 +151,9 @@ class NekoRuntimeModuleCacheOwnershipTest {
                 NekoRuntimeModuleCacheOwnershipTest.class.getClassLoader(),
                 new Class<?>[]{IPluginRuntime.class},
                 new NullPluginRuntime());
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
-                core, paths, compilers, plugins, cache);
+                core, paths, plugins, cache);
         return new NekoRuntimeRoot(core, plugins, ScriptEventBridge.EMPTY,
                 new ScriptPropertyRegistry.Impl(), sandboxFactory, cache);
     }
@@ -160,7 +161,7 @@ class NekoRuntimeModuleCacheOwnershipTest {
     private static NekoModulePipelineCache newCache() {
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = SandboxConfig.defaultConfig();
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         return newCache(paths, config, compilers);
     }
 

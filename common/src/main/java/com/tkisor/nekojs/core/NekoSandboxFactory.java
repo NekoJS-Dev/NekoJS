@@ -1,28 +1,25 @@
 package com.tkisor.nekojs.core;
 
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.core.config.SandboxConfig;
-import com.tkisor.nekojs.core.NekoCoreContext;
+import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSFileSystem;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.fs.SandboxPolicy;
-import com.tkisor.nekojs.core.fs.ClassFilter;
-import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.core.log.LoggerStream;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
-import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
+import com.tkisor.nekojs.script.ScriptTypeEnv;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.io.IOAccess;
 import org.slf4j.Logger;
 
 import java.util.LinkedHashSet;
 import java.util.Set;
-import com.tkisor.nekojs.core.ui.BuiltinUiRuntime;
-import com.tkisor.nekojs.script.ScriptTypeEnv;
 
 /// Builds a sandboxed GraalVM [Context] for a [ScriptType] and its generation's module session.
 public final class NekoSandboxFactory {
@@ -59,16 +56,14 @@ public final class NekoSandboxFactory {
 
     private final NekoCoreContext core;
     private final NekoJSPaths paths;
-    private final ScriptCompilerRegistry compilers;
     private final NekoSharedHostAccess hostAccess;
-    /** Prepared pipeline cache, injected explicitly and shared with the runtime root. */
+    /// The runtime root owns this cache and its resolved frontends.
     private final NekoModulePipelineCache preparationCache;
 
-    public NekoSandboxFactory(NekoCoreContext core, NekoJSPaths paths, ScriptCompilerRegistry compilers,
-                              IPluginRuntime pluginRuntime, NekoModulePipelineCache preparationCache) {
+    public NekoSandboxFactory(NekoCoreContext core, NekoJSPaths paths, IPluginRuntime pluginRuntime,
+                              NekoModulePipelineCache preparationCache) {
         this.core = core;
         this.paths = paths;
-        this.compilers = compilers;
         this.hostAccess = new NekoSharedHostAccess(pluginRuntime.adapters());
         this.preparationCache = preparationCache;
     }
@@ -77,13 +72,9 @@ public final class NekoSandboxFactory {
         return core;
     }
 
-    public ScriptCompilerRegistry compilers() {
-        return compilers;
-    }
-
     /** Shared engines require the exact host-access configuration for every Context. */
     public BuiltinUiRuntime createBuiltinUiRuntime() {
-        return new BuiltinUiRuntime(core.engine(), hostAccess.get());
+        return new BuiltinUiRuntime(core.engine(), hostAccess.get(), preparationCache.languagePipelines());
     }
 
     /** Construction guard for the runtime root: the factory and root must share one cache. */

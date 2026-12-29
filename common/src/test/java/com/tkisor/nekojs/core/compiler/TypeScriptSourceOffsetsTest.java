@@ -1,7 +1,10 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import com.google.gson.JsonParser;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -21,7 +24,7 @@ class TypeScriptSourceOffsetsTest {
             String prefix = "enum First { A }" + lineBreak + "enum Second { B = ";
             for (String tail : new String[]{"", " // " + "padding.".repeat(20)}) {
                 NekoCompileException error = assertThrows(NekoCompileException.class,
-                        () -> BuiltinFrontend.TYPESCRIPT.compile(FILE, prefix + "1e+ }" + tail));
+                        () -> EcmaDialect.TYPESCRIPT.compile(FILE, prefix + "1e+ }" + tail, CompileOptions.DEFAULT).code());
                 assertPosition(error, 2, 19);
             }
         }
@@ -33,7 +36,7 @@ class TypeScriptSourceOffsetsTest {
         for (String prefix : new String[]{"enum First { A }", "namespace N { export const v = 1; }",
                 "class Prev { constructor(public y: number) {} }"}) {
             NekoCompileException error = assertThrows(NekoCompileException.class,
-                    () -> BuiltinFrontend.TYPESCRIPT.compile(FILE, prefix + "\n" + bad));
+                    () -> EcmaDialect.TYPESCRIPT.compile(FILE, prefix + "\n" + bad, CompileOptions.DEFAULT).code());
             assertPosition(error, 2, bad.indexOf("{}") + 1);
         }
     }
@@ -43,12 +46,12 @@ class TypeScriptSourceOffsetsTest {
         String source = "const el = <p/>; enum E { B = 1e+ }";
         for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
             NekoCompileException error = assertThrows(NekoCompileException.class,
-                    () -> BuiltinFrontend.TSX.compile(TSX, source, options));
+                    () -> EcmaDialect.TSX.compile(TSX, source, options));
             assertPosition(error, 1, source.indexOf("1e+") + 1);
 
             for (String decorated : new String[]{"const v = <div/>; @d class Foo {}", "const view = <div/>;\n@d class Foo {}"}) {
                 NekoCompileException decorator = assertThrows(NekoCompileException.class,
-                        () -> BuiltinFrontend.TSX.compile(TSX, decorated, options));
+                        () -> EcmaDialect.TSX.compile(TSX, decorated, options));
                 int[] pos = NekoSourceLexerBase.lineColumn(decorated, decorated.indexOf('@'));
                 assertPosition(decorator, pos[0], pos[1]);
                 assertTrue(decorator.getMessage().contains("at " + pos[0] + ":" + pos[1] + "."), decorator.getMessage());
@@ -62,7 +65,7 @@ class TypeScriptSourceOffsetsTest {
                 "enum E {\n  A,\n  B\n}\ntouch();",
                 "class C { constructor(\n  public x: number\n) {} }\ntouch();",
                 "enum A { X } /* 🍊 */ enum B { Y } touch();"}) {
-            var emitted = BuiltinFrontend.TYPESCRIPT.compileDetailed(FILE, source);
+            var emitted = EcmaDialect.TYPESCRIPT.compile(FILE, source, CompileOptions.DEFAULT);
             assertTouch(source, emitted.code(), emitted.sourceMap());
         }
     }
@@ -71,7 +74,7 @@ class TypeScriptSourceOffsetsTest {
     void tsxMapFollowsNamespaceExpansionWithoutMappingSyntheticImport() {
         String source = "namespace N { export const v = 1; }\nconst el = <p/>;\ntouch();";
         for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
-            var emitted = BuiltinFrontend.TSX.compile(TSX, source, options).artifact();
+            var emitted = EcmaDialect.TSX.compile(TSX, source, options);
             assertTouch(source, emitted.code(), emitted.sourceMap());
             assertEquals(options.jsxRuntime() == CompileOptions.JsxRuntime.AUTOMATIC,
                     mappings(emitted.sourceMap()).startsWith(";"));

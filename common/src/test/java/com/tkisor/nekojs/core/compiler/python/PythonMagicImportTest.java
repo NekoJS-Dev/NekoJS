@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler.python;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PythonMagicImportTest {
 
     private String compile(String src) throws Exception {
-        ScriptCompileResult r = BuiltinFrontend.PYTHON.compileDetailed(Path.of("t.py"), src);
+        ScriptCompileResult r = PythonToJsCompiler.compile(Path.of("t.py"), src, CompileOptions.DEFAULT);
         return r.code();
     }
 

@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -10,10 +13,10 @@ class NekoJsxAttributesTest {
 
     @Test
     void evaluatesBooleanExpressionAndSpreadAttributesInSourceOrder() {
-        String out = BuiltinFrontend.JSX.compile(Path.of("attributes.jsx"), """
+        String out = EcmaDialect.JSX.compile(Path.of("attributes.jsx"), """
             const base = { first: 1, overridden: 'base' };
             globalThis.result = <Widget enabled value={1 + 2} {...base} overridden="explicit"/>;
-            """);
+            """, CompileOptions.DEFAULT).code();
         String runtime = "globalThis.Widget = 'Widget';\n"
             + "globalThis.__nekoJsxFactory = (type, props) => ({ type, props });\n";
 
@@ -28,12 +31,12 @@ class NekoJsxAttributesTest {
 
     @Test
     void evaluatesInterleavedAttributesAndSpreadsFromLeftToRight() {
-        String out = BuiltinFrontend.JSX.compile(Path.of("attribute-order.jsx"), """
+        String out = EcmaDialect.JSX.compile(Path.of("attribute-order.jsx"), """
             const trace = [];
             const mark = (name, value) => { trace.push(name); return value; };
             globalThis.result = <Widget x={mark('first', 'explicit')} {...mark('spread-one', { x: 'one', y: 1 })} y={mark('middle', 2)} {...mark('spread-two', { y: 3, z: 4 })}/>;
             globalThis.trace = trace.join(',');
-            """);
+            """, CompileOptions.DEFAULT).code();
         String runtime = "globalThis.Widget = 'Widget';\n"
             + "globalThis.__nekoJsxFactory = (type, props) => ({ type, props });\n";
 
@@ -48,8 +51,8 @@ class NekoJsxAttributesTest {
 
     @Test
     void lowersNestedJsxInsideAttributeExpression() {
-        String out = BuiltinFrontend.JSX.compile(Path.of("nested-attribute.jsx"),
-            "globalThis.result = <Wrapper child={<span>text</span>}/>;");
+        String out = EcmaDialect.JSX.compile(Path.of("nested-attribute.jsx"),
+            "globalThis.result = <Wrapper child={<span>text</span>}/>;", CompileOptions.DEFAULT).code();
         String runtime = "globalThis.Wrapper = 'Wrapper';\n"
             + "globalThis.__nekoJsxFactory = (type, props, ...children) => ({ type, props, children });\n";
 

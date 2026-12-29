@@ -11,6 +11,7 @@ import com.tkisor.nekojs.client.posteffect.PostEffectManager;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
@@ -104,9 +105,9 @@ class NekoJSClientSetupTest {
         DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
         engine = Engine.newBuilder().build();
         NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.bundled();
         var cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
-        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
+        NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths, pluginRuntime, cache);
 
         owner = new PostEffectDomainOwner();
         root = new NekoRuntimeRoot(core, pluginRuntime, bridge, newPropertyRegistry(), sandboxFactory, cache);

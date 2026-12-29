@@ -15,6 +15,7 @@ import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.network.NekoScriptPayload;
 import com.tkisor.nekojs.network.NetworkMessageHandler;
 import com.tkisor.nekojs.script.ScriptEnvironmentFactory;
@@ -315,12 +316,12 @@ class DataSyncGenerationBoundaryTest {
             StubPluginRuntime pluginRuntime = new StubPluginRuntime(recorder, pdata);
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-            ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.bundled();
             NekoModulePipelineCache cache =
                     NekoModuleTestFixtures.newCache(paths,
                             compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(core, paths,
-                    compilers, pluginRuntime, cache);
+                    pluginRuntime, cache);
             ScriptEnvironmentFactory environmentFactory =
                     new ScriptEnvironmentFactory(bridge, pluginRuntime, sandboxFactory,
                             new GlobalStateStores());

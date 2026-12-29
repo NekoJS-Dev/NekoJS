@@ -3,7 +3,7 @@ package com.tkisor.nekojs.core.compiler.ecma;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.ecma.LocalTypes.Use;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 import com.tkisor.nekojs.core.types.TypeRef;

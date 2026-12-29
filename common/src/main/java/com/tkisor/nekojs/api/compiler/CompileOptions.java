@@ -1,4 +1,4 @@
-package com.tkisor.nekojs.core.compiler.frontend;
+package com.tkisor.nekojs.api.compiler;
 
 import java.util.Objects;
 

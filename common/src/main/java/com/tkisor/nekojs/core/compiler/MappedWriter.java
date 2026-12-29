@@ -3,6 +3,8 @@ package com.tkisor.nekojs.core.compiler;
 import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 
+import java.util.List;
+
 /// Streams generated text and flat v3 segments together. Synthetic regions deliberately have no origin.
 public final class MappedWriter {
     private final SourceText source;
@@ -22,9 +24,9 @@ public final class MappedWriter {
         mappings = new StringBuilder(capacity + 32);
     }
 
-    public ScriptCompileResult finish() {
+    public ScriptCompileResult finish(List<ScriptCompileResult.Finding> findings) {
         return new ScriptCompileResult(code.toString(),
-                NekoSourceMapBuilder.buildV3Json(source.name(), source.text(), mappings.toString(), false));
+                NekoSourceMapBuilder.buildV3Json(source.name(), source.text(), mappings.toString(), false), findings);
     }
 
     public void synthetic(String text) {

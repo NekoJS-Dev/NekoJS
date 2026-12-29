@@ -1,12 +1,12 @@
 package com.tkisor.nekojs.core.modification;
 
+import com.tkisor.nekojs.api.JSTypeAdapter;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.data.Binding;
-import com.tkisor.nekojs.api.JSTypeAdapter;
+import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.event.EventGroup;
 import com.tkisor.nekojs.api.event.EventGroupRegistry;
 import com.tkisor.nekojs.api.event.ModuleEventGroup;
-import com.tkisor.nekojs.api.event.EventBusJS;
 import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.core.DefaultScriptEventBridge;
 import com.tkisor.nekojs.core.NekoCoreContext;
@@ -21,6 +21,7 @@ import com.tkisor.nekojs.core.lifecycle.NekoReloadException;
 import com.tkisor.nekojs.core.lifecycle.NekoRuntimeRoot;
 import com.tkisor.nekojs.core.lifecycle.ReloadPhase;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
 import com.tkisor.nekojs.script.ScriptEnvironmentFactory;
 import com.tkisor.nekojs.script.ScriptTypeEnv;
@@ -247,11 +248,11 @@ class Ticket39DomainCollectionTest {
             SandboxConfig config = testConfig();
             DefaultErrorTracker tracker = new DefaultErrorTracker(paths, config);
             NekoCoreContext core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-            ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
             NekoModulePipelineCache cache = NekoModuleTestFixtures
                     .newCache(paths, compilers, config);
             NekoSandboxFactory sandboxFactory = new NekoSandboxFactory(
-                    core, paths, compilers, pluginRuntime, cache);
+                    core, paths, pluginRuntime, cache);
             root = new NekoRuntimeRoot(core, pluginRuntime, bridge,
                     newPropertyRegistry(), sandboxFactory, cache);
             root.registerDomainCollector(collector);

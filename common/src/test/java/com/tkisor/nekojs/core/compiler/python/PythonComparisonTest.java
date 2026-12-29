@@ -1,6 +1,6 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.core.compiler.python.ast.PythonNode;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 import org.junit.jupiter.api.Test;
@@ -18,7 +18,7 @@ class PythonComparisonTest {
     }
 
     private static String compile(String source) throws Exception {
-        return BuiltinFrontend.PYTHON.compile(Path.of("compare.py"), source);
+        return PythonToJsCompiler.compile(Path.of("compare.py"), source, CompileOptions.DEFAULT).code();
     }
 
     @Test

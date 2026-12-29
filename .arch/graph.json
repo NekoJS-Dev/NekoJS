@@ -1,5 +1,5 @@
 {
-  "step": 267,
+  "step": 269,
   "topology": "star",
   "nodes": [
     {
@@ -301,11 +301,18 @@
           "status": "solid",
           "type": "service",
           "stage": "",
-          "spec": "BuiltinFrontend declares native JavaScript, TypeScript, JSX, TSX and Python alongside plugin compilers. The ECMAScript dialects share a parser. Python binds its own syntax tree. Both paths emit JavaScript with v3 source maps. Typed modules support local warnings and explicit schemas.",
+          "spec": "Plugins register all script frontends with ScriptCompilerRegistrar. LanguagePipelineSelection resolves engine.toml against a frozen registry per extension. All providers receive CompileOptions and return JavaScript, optional v3 maps and diagnostics. The bundled ECMAScript parser supports typed modules and explicit schemas. Python binds its own syntax tree.",
           "file_path": [
-            "common/src/main/java/com/tkisor/nekojs/core/compiler/BuiltinFrontend.java",
+            "common/src/main/java/com/tkisor/nekojs/api/compiler/IScriptCompiler.java",
+            "common/src/main/java/com/tkisor/nekojs/api/compiler/CompileOptions.java",
+            "common/src/main/java/com/tkisor/nekojs/api/compiler/ScriptCompileResult.java",
+            "common/src/main/java/com/tkisor/nekojs/api/compiler/FrontendSemantics.java",
+            "common/src/main/java/com/tkisor/nekojs/core/plugin/ScriptCompilersPoint.java",
+            "common/src/main/java/com/tkisor/nekojs/core/plugin/NekoCommonBuiltinPlugin.java",
+            "common/src/main/java/com/tkisor/nekojs/core/compiler/python/PythonTranspilerPlugin.java",
             "common/src/main/java/com/tkisor/nekojs/core/compiler/ScriptCompilerRegistry.java",
-            "common/src/main/java/com/tkisor/nekojs/core/compiler/frontend/CompileOptions.java",
+            "common/src/main/java/com/tkisor/nekojs/core/config/SandboxConfigLoader.java",
+            "common/src/main/java/com/tkisor/nekojs/core/module/LanguagePipelineSelection.java",
             "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/EcmaParser.java",
             "common/src/main/java/com/tkisor/nekojs/core/compiler/ecma/JsxParser.java",
             "common/src/main/java/com/tkisor/nekojs/core/compiler/python/PythonToJsCompiler.java",
@@ -315,8 +322,8 @@
           "role": "entry",
           "impl": "built",
           "verify": {
-            "level": "unit",
-            "date": "2026-12-28"
+            "level": "api",
+            "date": "2026-12-29"
           }
         },
         {

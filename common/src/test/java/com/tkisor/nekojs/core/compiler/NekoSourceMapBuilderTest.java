@@ -1,8 +1,10 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import org.junit.jupiter.api.Test;
@@ -59,7 +61,7 @@ class NekoSourceMapBuilderTest {
             var out = new MappedWriter(new SourceText(Path.of("large.jsx"), source, false));
             out.synthetic("// runtime\n");
             out.copy(0, source.length());
-            return out.finish();
+            return out.finish(List.of());
         });
 
         assertEquals("// runtime\n" + source, artifact.code());
@@ -93,7 +95,7 @@ class NekoSourceMapBuilderTest {
         out.copy(0, 5);
         out.synthetic(":tail\nhelper\n");
         out.copy(6, 7);
-        var artifact = out.finish();
+        var artifact = out.finish(List.of());
         String rewritten = "pre:alias\npart:tail\nruntime\nc";
         String map = NekoSourceMapBuilder.composeRewritten(artifact.sourceMap(), artifact.code(), rewritten,
                 List.of(new NekoSourceMapBuilder.RewriteSpan(4, 9, 4, 14),
@@ -114,7 +116,7 @@ class NekoSourceMapBuilderTest {
                 + "const tree = <panel title={`🍊 ${UI.n as number}`}>{fail(3 as number)}</panel>";
         var file = Path.of("view.tsx");
         for (var options : List.of(CompileOptions.DEFAULT, CompileOptions.AUTOMATIC_JSX)) {
-            var result = BuiltinFrontend.TSX.compile(file, source, options).artifact();
+            var result = EcmaDialect.TSX.compile(file, source, options);
             var generated = new SourceText(file, result.code(), false);
             var original = new SourceText(file, source, false);
             var positions = new SourceMapRegistry(Path.of(".")).artifactPositions(file, result.sourceMap());

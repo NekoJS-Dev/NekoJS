@@ -25,8 +25,9 @@ import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
-import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.ScriptContextRegistry;
+import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.io.IOAccess;
@@ -97,7 +98,7 @@ class ScriptEventsMinimalExampleTest {
 
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = SandboxConfig.defaultConfig();
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
         Files.createDirectories(paths.startupScripts());
         scriptDir = Files.createTempDirectory(paths.startupScripts(), "script-events-example-");

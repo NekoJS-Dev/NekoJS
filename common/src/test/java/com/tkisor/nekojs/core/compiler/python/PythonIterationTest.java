@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -9,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PythonIterationTest {
     private static String compile(String source) throws Exception {
-        return BuiltinFrontend.PYTHON.compileDetailed(Path.of("iteration.py"), source).code();
+        return PythonToJsCompiler.compile(Path.of("iteration.py"), source, CompileOptions.DEFAULT).code();
     }
 
     @Test

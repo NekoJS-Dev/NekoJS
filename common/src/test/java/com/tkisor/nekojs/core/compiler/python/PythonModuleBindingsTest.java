@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PythonModuleBindingsTest {
     private static String compile(String file, String source) throws Exception {
-        return BuiltinFrontend.PYTHON.compileDetailed(Path.of(file), source).code();
+        return PythonToJsCompiler.compile(Path.of(file), source, CompileOptions.DEFAULT).code();
     }
 
     private static String py(String source) throws Exception {

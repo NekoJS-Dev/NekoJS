@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.module;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
@@ -166,11 +169,12 @@ class NekoTypeScriptJsxPrepareTest {
         assertTrue(afterContent.code().contains("BBBB"), afterContent.code());
         assertNotEquals(beforeContent.cacheKey(), afterContent.cacheKey(), "tsx content change must invalidate");
 
-        Path ts = write("prepare/stale.ts", "const value: number = 1;\nmodule.exports = value;\n");
+        compilers.registerLanguage("typescript", Set.of(".tsalt"), compilers.capture(".ts").compiler());
+        Path ts = write("prepare/stale.tsalt", "const value: number = 1;\nmodule.exports = value;\n");
         NekoPreparedModule beforeLanguage = cache.prepare(ts);
         assertEquals("typescript", beforeLanguage.languageId());
-        compilers.registerLanguage("typescript-replacement", Set.of(".ts"),
-                prefixingCompiler(".ts", "// replacement\n"));
+        compilers.registerLanguage("typescript-replacement", Set.of(".tsalt"),
+                prefixingCompiler(".tsalt", "// replacement\n"));
         NekoPreparedModule afterLanguage = cache.prepare(ts);
         assertEquals("typescript-replacement", afterLanguage.languageId());
         assertNotEquals(beforeLanguage.cacheKey(), afterLanguage.cacheKey(),
@@ -184,11 +188,12 @@ class NekoTypeScriptJsxPrepareTest {
         assertEquals(NekoModuleMode.COMMONJS, cjs.mode());
         assertNotEquals(esm.cacheKey(), cjs.cacheKey(), "ts mode change must invalidate the prepared entry");
 
-        Path jsx = write("prepare/mode.jsx", "module.exports = <p>jsx</p>;\n");
+        compilers.registerLanguage("jsx", Set.of(".jsxalt"), compilers.capture(".jsx").compiler());
+        Path jsx = write("prepare/mode.jsxalt", "module.exports = <p>jsx</p>;\n");
         NekoPreparedModule beforeJsxLanguage = cache.prepare(jsx);
         assertEquals("jsx", beforeJsxLanguage.languageId());
-        compilers.registerLanguage("jsx-replacement", Set.of(".jsx"),
-                prefixingCompiler(".jsx", "// jsx-replacement\n"));
+        compilers.registerLanguage("jsx-replacement", Set.of(".jsxalt"),
+                prefixingCompiler(".jsxalt", "// jsx-replacement\n"));
         NekoPreparedModule afterJsxLanguage = cache.prepare(jsx);
         assertEquals("jsx-replacement", afterJsxLanguage.languageId());
         assertNotEquals(beforeJsxLanguage.cacheKey(), afterJsxLanguage.cacheKey(),
@@ -240,8 +245,8 @@ class NekoTypeScriptJsxPrepareTest {
         }
 
         // The host must still skip ESM analysis when a third-party frontend supplies arbitrary CJS.
-        compilers.replaceLanguage("typescript", Set.of(".ts"), prefixingCompiler(".ts", ""));
-        var unchecked = cjsPipeline.prepare(invalidFile, invalid);
+        compilers.registerLanguage("typescript", Set.of(".tsalt"), prefixingCompiler(".tsalt", ""));
+        var unchecked = cjsPipeline.prepare(write("prepare/cjs-invalid.tsalt", invalid), invalid);
         assertEquals(NekoModuleMode.COMMONJS, unchecked.mode());
         assertNull(unchecked.esmAst());
     }
@@ -254,8 +259,8 @@ class NekoTypeScriptJsxPrepareTest {
             }
 
             @Override
-            public String compile(Path file, String sourceCode) {
-                return prefix + sourceCode;
+            public ScriptCompileResult compile(Path file, String sourceCode, CompileOptions options) {
+                return ScriptCompileResult.codeOnly(prefix + sourceCode);
             }
         };
     }

@@ -1,14 +1,17 @@
 package com.tkisor.nekojs.core.module;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.api.event.ScriptBindingSchema;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,7 +40,7 @@ class NekoModulePipelineCacheSessionTest {
     void discardedCandidateKeepsActivePreparedMapAndVirtualSource() throws Exception {
         TestPlatformInit.ensureInitialized(gameDir);
         NekoJSPaths paths = NekoJSPaths.fromGameDir(gameDir);
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoModulePipelineCache owner = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
@@ -165,12 +168,12 @@ class NekoModulePipelineCacheSessionTest {
         AtomicInteger compilations = new AtomicInteger();
         AtomicInteger activeDiagnostics = new AtomicInteger();
         AtomicInteger candidateDiagnostics = new AtomicInteger();
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         compilers.registerLanguage("javascript", Set.of(".custom"), new IScriptCompiler() {
             public boolean canCompile(String extension) { return ".custom".equals(extension); }
-            public String compile(Path file, String source) {
+            public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
                 compilations.incrementAndGet();
-                return "SessionFixture.missing();";
+                return ScriptCompileResult.codeOnly("SessionFixture.missing();");
             }
         });
         Path entry = paths.serverScripts().resolve("transpiled.custom");
@@ -206,9 +209,9 @@ class NekoModulePipelineCacheSessionTest {
             assertEquals(3, compilations.get(), "source changes invalidate prepared output");
             compilers.registerLanguage("javascript", Set.of(".custom"), new IScriptCompiler() {
                 public boolean canCompile(String extension) { return ".custom".equals(extension); }
-                public String compile(Path file, String source) {
+                public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
                     compilations.incrementAndGet();
-                    return "SessionFixture.valid();";
+                    return ScriptCompileResult.codeOnly("SessionFixture.valid();");
                 }
             });
             candidate.installBindingSchemaView(denied);
@@ -224,7 +227,7 @@ class NekoModulePipelineCacheSessionTest {
         NekoJSPaths paths = NekoJSPaths.fromGameDir(gameDir);
         SandboxConfig disabled = new SandboxConfig(false, false, false, false, true, true, false, false);
         try (var owner = new NekoModulePipelineCache(
-                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), disabled),
+                new NekoModulePipeline(ScriptCompilersPoint.createBundledRegistry(), disabled),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()), NekoTrustContext.local())) {
             var session = owner.openSession();
             Path missing = paths.serverScripts().resolve("not-present.custom");
@@ -278,7 +281,7 @@ class NekoModulePipelineCacheSessionTest {
 
     private static NekoModulePipelineCache newCache(NekoJSPaths paths) {
         return new NekoModulePipelineCache(
-                new NekoModulePipeline(ScriptCompilerRegistry.createRuntimeRegistry(), SandboxConfig.defaultConfig()),
+                new NekoModulePipeline(ScriptCompilersPoint.createBundledRegistry(), SandboxConfig.defaultConfig()),
                 new SourceMapRegistry(paths.root()), new NekoEsmVirtualModuleRegistry(paths.root()),
                 NekoTrustContext.local());
     }

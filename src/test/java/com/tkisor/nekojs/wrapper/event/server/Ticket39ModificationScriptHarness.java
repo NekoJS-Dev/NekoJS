@@ -7,12 +7,12 @@ import com.tkisor.nekojs.api.plugin.IPluginRuntime;
 import com.tkisor.nekojs.bindings.event.ItemEvents;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.lifecycle.ResourceTracker;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
 import com.tkisor.nekojs.script.ScriptContainer;
 import com.tkisor.nekojs.script.ScriptEnvironmentFactory;
@@ -79,9 +79,9 @@ final class Ticket39ModificationScriptHarness implements AutoCloseable {
             var config = new SandboxConfig(false, false, false, false, true, true, false, true);
             var tracker = new DefaultErrorTracker(paths, config);
             var core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-            var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+            var compilers = ScriptCompilersPoint.bundled();
             var cache = resources.track("module cache", NekoModuleTestFixtures.newCache(paths, compilers, config));
-            var sandbox = new NekoSandboxFactory(core, paths, compilers, pluginRuntime, cache);
+            var sandbox = new NekoSandboxFactory(core, paths, pluginRuntime, cache);
             var environments = new ScriptEnvironmentFactory(bridge, pluginRuntime, sandbox, globals);
             var properties = newPropertyRegistry();
 

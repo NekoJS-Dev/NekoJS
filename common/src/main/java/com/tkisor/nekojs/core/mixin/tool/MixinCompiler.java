@@ -1,12 +1,14 @@
 package com.tkisor.nekojs.core.mixin.tool;
 
 import com.tkisor.nekojs.core.mixin.MixinPlan;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
+
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.*;
-import java.nio.charset.StandardCharsets;
 
-/** Compiles declarations against exact target bytes without loading target classes. */
+/// Compiles declarations against exact target bytes without loading target classes.
 public final class MixinCompiler {
     private MixinCompiler() {}
 
@@ -19,8 +21,9 @@ public final class MixinCompiler {
 
     private record ReplacementSite(String target, String selector, int insnIndex) {}
 
-    public static Compilation compile(Path source, MixinPlan.Profile profile, TargetBytes targets) throws Exception {
-        try (var declarations = new MixinDeclarations(source)) {
+    public static Compilation compile(Path source, MixinPlan.Profile profile, TargetBytes targets,
+                                      LanguagePipelineSelection pipelines) throws Exception {
+        try (var declarations = new MixinDeclarations(source, pipelines)) {
             declarations.loadAll();
             declarations.hooks.sort(Comparator.comparing(MixinPlan.Hook::id));
             var replacementSites = new HashMap<ReplacementSite, String>();

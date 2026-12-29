@@ -54,13 +54,63 @@ class SandboxConfigLoaderTest {
         assertFalse(loaded.jsxAutomaticRuntime());
         assertTrue(loaded.scriptMemberValidation());
         assertFalse(loaded.mixinJsEnabled());
-        assertTrue(loaded.languagePipelines().isEmpty());
+        assertEquals(SandboxConfig.defaultConfig().languagePipelines(), loaded.languagePipelines());
         assertFalse(Files.exists(paths.legacyEngineConfig()));
         String generated = Files.readString(engineConfig, StandardCharsets.UTF_8);
         assertNoRetiredKeys(generated);
         assertTrue(generated.contains("built-in 'nekojs/jsx-runtime'"));
         assertFalse(generated.contains("node_modules/nekojs/jsx-runtime.js"));
         assertFalse(generated.contains("Fragment()"));
+    }
+
+    @Test
+    void frontendDefaultsAreVisibleAndStableAcrossWritableAndReadOnlyLoads() throws Exception {
+        Path file = tempDir.resolve("engine.toml");
+        var loader = new SandboxConfigLoader();
+        var defaults = loader.load(file, false);
+        assertFalse(Files.exists(file));
+        var expected = Map.of(".js", "nekojs:javascript", ".mjs", "nekojs:javascript",
+                ".cjs", "nekojs:javascript", ".ts", "nekojs:typescript", ".jsx", "nekojs:jsx",
+                ".tsx", "nekojs:tsx", ".py", "nekojs:python");
+        assertEquals(expected, SandboxConfig.DEFAULT_FRONTENDS);
+        assertEquals(defaults, loader.load(file));
+        var bytes = Files.readAllBytes(file);
+        var raw = Files.readString(file);
+        assertEquals(7, raw.lines().filter(line -> line.stripLeading().startsWith("frontend = ")).count(), raw);
+        expected.forEach((extension, id) -> {
+            assertEquals(id, defaults.languagePipelines().get(extension).frontend());
+            assertTrue(raw.contains("\"" + extension + "\""), raw);
+            assertTrue(raw.contains("frontend = \"" + id + "\""), raw);
+        });
+        assertEquals(defaults, loader.load(file));
+        assertArrayEquals(bytes, Files.readAllBytes(file));
+    }
+
+    @Test
+    void partialTablesPreserveUserChoicesAndDoNotDuplicateNormalizedKeys() throws Exception {
+        Path file = writeEngineConfig("""
+                [languagePipelines.TS]
+                outputChecks = []
+                [languagePipelines.".JsX"]
+                frontend = "exampleaddon:jsx"
+                sourceChecks = []
+                [languagePipelines.".coffee"]
+                frontend = "vendor:coffee"
+                """);
+        var loader = new SandboxConfigLoader();
+        byte[] original = Files.readAllBytes(file);
+        var readOnly = loader.load(file, false);
+        assertArrayEquals(original, Files.readAllBytes(file));
+        var selected = readOnly.languagePipelines();
+        assertEquals(8, selected.size());
+        assertEquals(new SandboxConfig.LanguagePipeline("nekojs:typescript", null, List.of()), selected.get(".ts"));
+        assertEquals(new SandboxConfig.LanguagePipeline("exampleaddon:jsx", List.of(), null), selected.get(".jsx"));
+        assertEquals("nekojs:tsx", selected.get(".tsx").frontend());
+        assertEquals("vendor:coffee", selected.get(".coffee").frontend());
+        assertEquals(readOnly, loader.load(file));
+        var saved = Files.readAllBytes(file);
+        assertEquals(readOnly, loader.load(file));
+        assertArrayEquals(saved, Files.readAllBytes(file));
     }
 
     @Test
@@ -146,12 +196,13 @@ class SandboxConfigLoaderTest {
                 sourceChecks = []
                 """);
         var loader = new SandboxConfigLoader();
-        var expected = Map.of(
+        var expected = new java.util.LinkedHashMap<>(SandboxConfig.defaultConfig().languagePipelines());
+        expected.putAll(Map.of(
                 ".js", new SandboxConfig.LanguagePipeline("example:native",
                         List.of("example:second", "example:first"), List.of(),
                         new SandboxConfig.ProbeReference("typescript", "builtin")),
-                ".mjs", new SandboxConfig.LanguagePipeline(null, List.of("example:first"), List.of("example:first")),
-                ".cjs", new SandboxConfig.LanguagePipeline(null, List.of(), null));
+                ".mjs", new SandboxConfig.LanguagePipeline("nekojs:javascript", List.of("example:first"), List.of("example:first")),
+                ".cjs", new SandboxConfig.LanguagePipeline("nekojs:javascript", List.of(), null)));
 
         var loaded = loader.load(canonical).languagePipelines();
         assertEquals(expected, loaded);
@@ -249,7 +300,7 @@ class SandboxConfigLoaderTest {
             var canonicalSettings = ClassFilter.loadEngineSettings(paths);
             assertEquals(canonical, canonicalSettings.path());
             assertFalse(canonicalSettings.config().allowThreads());
-            assertTrue(canonicalSettings.config().languagePipelines().isEmpty());
+            assertEquals(SandboxConfig.defaultConfig().languagePipelines(), canonicalSettings.config().languagePipelines());
             assertSame(canonicalSettings.config(), ClassFilter.INSTANCE.config());
             assertArrayEquals(legacyBytes, Files.readAllBytes(legacy));
         } finally {
@@ -338,9 +389,9 @@ class SandboxConfigLoaderTest {
                 SandboxConfig.PACK_SYNC_ALL, true);
         var fullConfig = new SandboxConfig(false, false, false, false, true, true, false, true,
                 SandboxConfig.PACK_SYNC_ALL, true, true);
-        assertTrue(shortConfig.languagePipelines().isEmpty());
-        assertTrue(originalConfig.languagePipelines().isEmpty());
-        assertTrue(fullConfig.languagePipelines().isEmpty());
+        assertEquals(SandboxConfig.defaultConfig().languagePipelines(), shortConfig.languagePipelines());
+        assertEquals(SandboxConfig.defaultConfig().languagePipelines(), originalConfig.languagePipelines());
+        assertEquals(SandboxConfig.defaultConfig().languagePipelines(), fullConfig.languagePipelines());
         assertTrue(fullConfig.mixinJsEnabled());
         assertFalse(shortConfig.mixinJsEnabled());
         assertFalse(originalConfig.mixinJsEnabled());

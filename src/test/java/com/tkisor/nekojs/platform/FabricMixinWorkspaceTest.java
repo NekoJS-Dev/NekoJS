@@ -86,10 +86,13 @@ class FabricMixinWorkspaceTest {
                 root.resolve("src/fabric/java/com/tkisor/nekojs/fabric/NekoJSFabricMod.java"),
                 StandardCharsets.UTF_8);
         int workspaceInit = modSource.indexOf("initializeWorkspace();");
-        int mixinPrepare = modSource.indexOf("MixinWorkspace.prepare();");
-        int scriptInit = modSource.indexOf("initializeScripts();");
-        assertTrue(workspaceInit > 0 && mixinPrepare > workspaceInit && scriptInit > mixinPrepare,
-                "NekoJSFabricMod must call MixinWorkspace.prepare() after initializeWorkspace() and before initializeScripts()");
+        int discovery = modSource.indexOf("FabricPluginLoader.loadPlugins();");
+        int assembly = modSource.indexOf("NekoRuntimeAssembly.assemble(");
+        int mixinPrepare = modSource.indexOf("MixinWorkspace::prepare");
+        int wiring = modSource.indexOf("this.scriptEventsRegistrar.bindRuntime(");
+        assertTrue(workspaceInit > 0 && discovery > workspaceInit && assembly > discovery
+                        && mixinPrepare > assembly && wiring > mixinPrepare,
+                "Fabric must supply MixinJS preparation to assembly after plugin discovery and before event wiring");
 
         String guardSource = Files.readString(
                 root.resolve("src/fabric/java/com/tkisor/nekojs/mixinjs/MixinBootstrapGuard.java"),

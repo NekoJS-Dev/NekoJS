@@ -1,5 +1,8 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -319,7 +322,7 @@ class TypeScriptErasureParseCorpusTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("corpus")
     void erasedOutputParsesAndKeepsLineCount(CorpusCase c) {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("corpus-" + c.name() + ".ts"), c.source());
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("corpus-" + c.name() + ".ts"), c.source(), CompileOptions.DEFAULT).code();
         if (c.module()) {
             CompilerExecutionAssertions.parseModule(erased);
         } else {
@@ -334,7 +337,7 @@ class TypeScriptErasureParseCorpusTest {
     /** Confirms switch case bodies and labels retain their behavior after erasure. */
     @Test
     void switchAndLabelSurviveBehaviorally() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("behavior.ts"), """
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("behavior.ts"), """
             var n = 1;
             var picked = '';
             switch (n) { case 1: picked = 'one'; break; default: picked = 'other'; break; }
@@ -346,7 +349,7 @@ class TypeScriptErasureParseCorpusTest {
               }
             }
             picked + ':' + count
-            """);
+            """, CompileOptions.DEFAULT).code();
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("one:3", eval.value().asString(),
                     "case body must run (picked=one) and continue outer must skip j>=1 for each i (count=3)");
@@ -356,8 +359,8 @@ class TypeScriptErasureParseCorpusTest {
     /** Confirms floating-point enum values are not truncated during lowering. */
     @Test
     void enumFloatValueSurvivesBehaviorally() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("enum.ts"),
-                "enum Mode { Half = 0.5, Next }\n[Mode.Half, Mode.Next]");
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("enum.ts"),
+                "enum Mode { Half = 0.5, Next }\n[Mode.Half, Mode.Next]", CompileOptions.DEFAULT).code();
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals(0.5, eval.value().getArrayElement(0).asDouble(), "Half must stay 0.5");
             assertEquals(1.5, eval.value().getArrayElement(1).asDouble(), "Next must auto-increment from 0.5");
@@ -366,13 +369,13 @@ class TypeScriptErasureParseCorpusTest {
 
     @Test
     void callbackAndObjectTypeErasurePreserveValues() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("typed-values.ts"), """
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("typed-values.ts"), """
             function apply(value: number, transform: (input: number) => number): number {
               return transform(value);
             }
             const config: { scale: number; label: string } = { scale: 3, label: 'three' };
             config.label + ':' + apply(config.scale, value => value * 2)
-            """);
+            """, CompileOptions.DEFAULT).code();
 
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("three:6", eval.value().asString(), "type erasure must preserve callback and object values");
@@ -381,11 +384,11 @@ class TypeScriptErasureParseCorpusTest {
 
     @Test
     void indexedAccessAfterTypeAssertionPreservesValue() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("assertion-indexed-access.ts"), """
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("assertion-indexed-access.ts"), """
             const read = (target: { value: string }, key: string) =>
               (target as unknown as Record<string | symbol, unknown>)[key];
             read({ value: 'stone' }, 'value')
-            """);
+            """, CompileOptions.DEFAULT).code();
 
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("stone", eval.value().asString(), "type assertions must end before the runtime member access");
@@ -394,7 +397,7 @@ class TypeScriptErasureParseCorpusTest {
 
     @Test
     void classMethodOverloadSignaturesPreserveImplementation() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("method-overload.ts"), """
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("method-overload.ts"), """
             class Formatter {
               field = Number('8');
               format(value: number): string;
@@ -403,7 +406,7 @@ class TypeScriptErasureParseCorpusTest {
             }
             const formatter = new Formatter();
             formatter.format(7) + ':' + formatter.field
-            """);
+            """, CompileOptions.DEFAULT).code();
 
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("7:8", eval.value().asString(), "overload signatures must disappear while calls and field initializers remain");
@@ -412,12 +415,12 @@ class TypeScriptErasureParseCorpusTest {
 
     @Test
     void thisParameterErasurePreservesCallBehavior() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("this-parameter.ts"), """
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("this-parameter.ts"), """
             function describe(this: { prefix: string }, value: string): string {
               return this.prefix + value;
             }
             describe.call({ prefix: 'item:' }, 'stone')
-            """);
+            """, CompileOptions.DEFAULT).code();
 
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("item:stone", eval.value().asString(), "the TypeScript-only this parameter must not affect calls");
@@ -426,7 +429,7 @@ class TypeScriptErasureParseCorpusTest {
 
     @Test
     void nestedNamespaceExportsRemainAccessible() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("nested-namespace.ts"), """
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("nested-namespace.ts"), """
             namespace Outer {
               export namespace Inner {
                 export const value: number = 4;
@@ -434,7 +437,7 @@ class TypeScriptErasureParseCorpusTest {
               export const offset: number = 2;
             }
             Outer.Inner.value + Outer.offset
-            """);
+            """, CompileOptions.DEFAULT).code();
 
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals(6, eval.value().asInt(), "nested namespace values must be attached to their parent namespace");
@@ -443,12 +446,12 @@ class TypeScriptErasureParseCorpusTest {
 
     @Test
     void namespaceRegexTextIsNotTreatedAsAnExport() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("namespace-regex.ts"), """
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("namespace-regex.ts"), """
             namespace RegexHolder {
               export const pattern = /export namespace Ghost/;
             }
             RegexHolder.pattern.source
-            """);
+            """, CompileOptions.DEFAULT).code();
 
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("export namespace Ghost", eval.value().asString(), "namespace lowering must leave regex contents unchanged");
@@ -467,7 +470,7 @@ class TypeScriptErasureParseCorpusTest {
             const box = new Box<string>('stone');
             box instanceof Base && box.base === box.value && box.value === 'stone'
             """;
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("generic-class-heritage.ts"), source);
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("generic-class-heritage.ts"), source, CompileOptions.DEFAULT).code();
         assertEquals(lineCount(source), lineCount(erased), erased);
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertTrue(eval.value().asBoolean(), erased);
@@ -483,7 +486,7 @@ class TypeScriptErasureParseCorpusTest {
             const read: (value: string) /* ) ; */ => string = value => value;
             read(use(value => value.text)) + ':' + config.text
             """;
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("callback-type-comments.ts"), source);
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("callback-type-comments.ts"), source, CompileOptions.DEFAULT).code();
         assertEquals(lineCount(source), lineCount(erased), erased);
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("stone:stone", eval.value().asString(), erased);
@@ -508,7 +511,7 @@ class TypeScriptErasureParseCorpusTest {
             }
             identity(new Parser().pick(new Parser().parse('stone'))) + ':' + new Parser().parse(4)
             """;
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("semicolon-free-overloads.ts"), source);
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("semicolon-free-overloads.ts"), source, CompileOptions.DEFAULT).code();
         assertEquals(lineCount(source), lineCount(erased), erased);
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("stone:4", eval.value().asString(), erased);
@@ -532,7 +535,7 @@ class TypeScriptErasureParseCorpusTest {
             }
             index(-2) + index(3) + new Value().value
             """;
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("ternary-call-newline.ts"), source);
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("ternary-call-newline.ts"), source, CompileOptions.DEFAULT).code();
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals(8, eval.value().asInt(), erased);
         }
@@ -549,7 +552,7 @@ class TypeScriptErasureParseCorpusTest {
             }
             Text.real + ':' + Text.plain + ':' + Text.escaped + ':' + Text.nested
             """;
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("namespace-template.ts"), source);
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("namespace-template.ts"), source, CompileOptions.DEFAULT).code();
         assertTrue(!erased.contains("Text.ghost = ghost"), erased);
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals("2:export const ghost = 1;:`export const escapedGhost = 1;:export const nestedGhost = 1;",
@@ -559,11 +562,11 @@ class TypeScriptErasureParseCorpusTest {
 
     @Test
     void typedForOfIterablePreservesIteration() {
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("typed-for-of.ts"), """
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("typed-for-of.ts"), """
             let total = 0;
             for (const item of [1, 2, 3] as number[]) total += item;
             total
-            """);
+            """, CompileOptions.DEFAULT).code();
 
         try (CompilerExecutionAssertions.Evaluation eval = CompilerExecutionAssertions.eval(erased)) {
             assertEquals(6, eval.value().asInt(), "erasing the iterable assertion must preserve the for-of expression");

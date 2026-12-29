@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.compiler.python;
 
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult.Position;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 
 import java.util.ArrayDeque;
@@ -283,7 +284,7 @@ final class PythonLexer {
             sb.append(c);
             advance();
         }
-        SourceText.Position start = source.at(tokenStart);
+        Position start = source.at(tokenStart);
         tokens.add(new PythonToken(formatted ? PythonToken.Type.FSTRING : PythonToken.Type.STRING, sb.toString(),
                 start.line() + 1, start.column() + 1, tokenStart, pos, content));
     }

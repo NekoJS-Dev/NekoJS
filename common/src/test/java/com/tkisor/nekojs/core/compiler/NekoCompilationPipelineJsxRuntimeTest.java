@@ -1,6 +1,6 @@
 package com.tkisor.nekojs.core.compiler;
 
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
 import com.tkisor.nekojs.core.module.NekoEsmVirtualModuleRegistry;
@@ -9,6 +9,7 @@ import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoPreparedModule;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,15 +24,15 @@ class NekoCompilationPipelineJsxRuntimeTest {
 
     @Test
     void sharedJsxLanguagesUseTheRuntimeRequestedForEachCompilation() throws Exception {
-        NekoScriptLanguage jsx = BuiltinFrontend.JSX.language();
-        NekoScriptLanguage tsx = BuiltinFrontend.TSX.language();
+        var jsx = ScriptCompilersPoint.bundled().capture(".jsx").compiler();
+        var tsx = ScriptCompilersPoint.bundled().capture(".tsx").compiler();
 
         String classicBefore = jsx.compile(
-                Path.of("classic-before.jsx"), "const node = <div/>", CompileOptions.DEFAULT).artifact().code();
+                Path.of("classic-before.jsx"), "const node = <div/>", CompileOptions.DEFAULT).code();
         String automaticTsx = tsx.compile(
-                Path.of("automatic.tsx"), "const node: unknown = <div/>", CompileOptions.AUTOMATIC_JSX).artifact().code();
+                Path.of("automatic.tsx"), "const node: unknown = <div/>", CompileOptions.AUTOMATIC_JSX).code();
         String classicAfter = jsx.compile(
-                Path.of("classic-after.jsx"), "const node = <div/>", CompileOptions.DEFAULT).artifact().code();
+                Path.of("classic-after.jsx"), "const node = <div/>", CompileOptions.DEFAULT).code();
 
         assertClassic(classicBefore);
         assertAutomatic(automaticTsx);

@@ -1,12 +1,13 @@
 package com.tkisor.nekojs.script;
 
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.data.ScriptId;
 import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
-import com.tkisor.nekojs.core.compiler.NekoCompileException;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
@@ -19,6 +20,7 @@ import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
 import com.tkisor.nekojs.testfixture.NekoModuleTestFixtures;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
@@ -65,9 +67,9 @@ class ScriptExecutorPreflightTest {
         TestPlatformInit.ensureInitialized(GAME_DIR);
         paths = NekoJSPaths.fromGameDir(GAME_DIR);
         Files.createDirectories(paths.serverScripts());
-        compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-        BuiltinFrontend.TYPESCRIPT.register(compilers);
-        BuiltinFrontend.PYTHON.register(compilers);
+        compilers = ScriptCompilersPoint.createBundledRegistry();
+
+
         tracker = new DefaultErrorTracker(paths, config);
         cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
         IOAccess ioAccess = IOAccess.newBuilder()
@@ -143,20 +145,20 @@ class ScriptExecutorPreflightTest {
     void legacyCompilerOverridingJsChecksGeneratedMembersAndCompilesOnlyOnce() throws Exception {
         AtomicInteger compilations = new AtomicInteger();
         context.eval("js", "PreflightFixture.missing = () => {};");
-        compilers.registerLanguage("entry-override", Set.of(".js"), new IScriptCompiler() {
+        compilers.registerLanguage("entry-override", Set.of(".entry"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
-                return ".js".equals(extension) || "js".equals(extension);
+                return ".entry".equals(extension) || "entry".equals(extension);
             }
 
             @Override
-            public String compile(Path file, String source) {
+            public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
                 compilations.incrementAndGet();
-                return "PreflightFixture.missing(); PreflightFixture.capture(11);";
+                return ScriptCompileResult.codeOnly("PreflightFixture.missing(); PreflightFixture.capture(11);");
             }
         });
 
-        ScriptContainer script = execute("overridden-entry.js", "authoredOnly();", nodeRuntime);
+        ScriptContainer script = execute("overridden-entry.entry", "authoredOnly();", nodeRuntime);
 
         assertFalse(script.disabled, () -> "Overridden entry failed: " + script.lastError);
         assertNull(script.lastError);
@@ -199,7 +201,7 @@ class ScriptExecutorPreflightTest {
         context.eval("js", "globalThis.__loaderCalls = 0;"
                 + " globalThis.__nekoScriptLoader.loadEntry = () => { globalThis.__loaderCalls++; };");
 
-        ScriptContainer script = execute("rejected-entry.js", "PreflightFixture.capture(99);", null);
+        ScriptContainer script = execute("rejected-entry.entry", "PreflightFixture.capture(99);", null);
 
         assertEquals(1, compilations.get());
         assertEquals(0, context.getBindings("js").getMember("__loaderCalls").asInt(),
@@ -214,20 +216,20 @@ class ScriptExecutorPreflightTest {
         createEnvironment(new SandboxConfig(false, false, false, false, true, true, false, false));
         AtomicInteger compilations = new AtomicInteger();
         context.eval("js", "PreflightFixture.missing = () => {};");
-        compilers.registerLanguage("disabled-entry", Set.of(".js"), new IScriptCompiler() {
+        compilers.registerLanguage("disabled-entry", Set.of(".entry"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
-                return ".js".equals(extension) || "js".equals(extension);
+                return ".entry".equals(extension) || "entry".equals(extension);
             }
 
             @Override
-            public String compile(Path file, String source) {
+            public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
                 compilations.incrementAndGet();
-                return "PreflightFixture.missing(); PreflightFixture.capture(13);";
+                return ScriptCompileResult.codeOnly("PreflightFixture.missing(); PreflightFixture.capture(13);");
             }
         });
 
-        ScriptContainer successful = execute("disabled-validation.js", "authoredOnly();", nodeRuntime);
+        ScriptContainer successful = execute("disabled-validation.entry", "authoredOnly();", nodeRuntime);
 
         assertFalse(successful.disabled, () -> "Disabled-validation entry failed: " + successful.lastError);
         assertEquals(13, context.getBindings("js").getMember("__entryResult").asInt());
@@ -236,7 +238,7 @@ class ScriptExecutorPreflightTest {
 
         NekoCompileException failure = new NekoCompileException("Disabled preflight does not disable compilation", 2, 3);
         registerFailingCompiler(compilations, failure);
-        ScriptContainer rejected = execute("disabled-rejected.js", "PreflightFixture.capture(99);", nodeRuntime);
+        ScriptContainer rejected = execute("disabled-rejected.entry", "PreflightFixture.capture(99);", nodeRuntime);
 
         assertEquals(2, compilations.get());
         assertEquals(13, context.getBindings("js").getMember("__entryResult").asInt());
@@ -247,16 +249,16 @@ class ScriptExecutorPreflightTest {
     void compilerErrorStopsEntryWithoutRetryingOrInvokingFallbackLoader() throws Exception {
         AtomicInteger compilations = new AtomicInteger();
         AssertionError failure = new AssertionError("Frontend crashed before producing JavaScript");
-        compilers.registerLanguage("stateful-error-entry", Set.of(".js"), new IScriptCompiler() {
+        compilers.registerLanguage("stateful-error-entry", Set.of(".entry"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
-                return ".js".equals(extension) || "js".equals(extension);
+                return ".entry".equals(extension) || "entry".equals(extension);
             }
 
             @Override
-            public String compile(Path file, String source) {
+            public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
                 if (compilations.incrementAndGet() == 1) throw failure;
-                return "PreflightFixture.capture(17);";
+                return ScriptCompileResult.codeOnly("PreflightFixture.capture(17);");
             }
         });
         context.eval("js", "globalThis.__loaderCalls = 0;"
@@ -265,7 +267,7 @@ class ScriptExecutorPreflightTest {
                 + " loader.loadEntry = function(path) { globalThis.__loaderCalls++;"
                 + " return originalLoadEntry.call(this, path); };");
 
-        ScriptContainer script = execute("compiler-error-entry.js", "PreflightFixture.capture(99);", null);
+        ScriptContainer script = execute("compiler-error-entry.entry", "PreflightFixture.capture(99);", null);
 
         assertTrue(script.disabled, "A frontend Error must fail the entry rather than retry compilation");
         assertSame(failure, script.lastError);
@@ -288,14 +290,14 @@ class ScriptExecutorPreflightTest {
     }
 
     private void registerFailingCompiler(AtomicInteger compilations, NekoCompileException failure) {
-        compilers.registerLanguage("rejected-entry", Set.of(".js"), new IScriptCompiler() {
+        compilers.registerLanguage("rejected-entry", Set.of(".entry"), new IScriptCompiler() {
             @Override
             public boolean canCompile(String extension) {
-                return ".js".equals(extension) || "js".equals(extension);
+                return ".entry".equals(extension) || "entry".equals(extension);
             }
 
             @Override
-            public String compile(Path file, String source) {
+            public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
                 compilations.incrementAndGet();
                 throw failure;
             }

@@ -4,7 +4,9 @@ import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.api.catalog.ManualDeclarationCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -16,6 +18,7 @@ import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.module.NekoTrustContext;
 import com.tkisor.nekojs.core.node.NekoNodeModuleInstaller;
 import com.tkisor.nekojs.core.node.NekoNodeRuntime;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import graal.graalvm.polyglot.Context;
 import graal.graalvm.polyglot.Value;
@@ -72,7 +75,7 @@ class NodeModuleTypeDocsTest {
     @Test
     void erasedAssertExportsItsActualCallableAndBooleanHelper() throws Exception {
         String source = readResource("nekojs/node/modules/assert.ts");
-        String erased = BuiltinFrontend.TYPESCRIPT.compile(Path.of("assert.ts"), source);
+        String erased = EcmaDialect.TYPESCRIPT.compile(Path.of("assert.ts"), source, CompileOptions.DEFAULT).code();
         try (Context context = Context.newBuilder("js")
                 .allowHostClassLookup(name -> false).allowCreateProcess(false).allowCreateThread(false).build()) {
             context.eval("js", "globalThis.modules = {}; globalThis.__nekoNodeDefine = "
@@ -109,7 +112,7 @@ class NodeModuleTypeDocsTest {
                   globalThis.__nekoNodeDefine(['sample', 'node:sample'], sample)
                 })()
                 """;
-        String js = BuiltinFrontend.TYPESCRIPT.compile(Path.of("sample.ts"), src);
+        String js = EcmaDialect.TYPESCRIPT.compile(Path.of("sample.ts"), src, CompileOptions.DEFAULT).code();
         assertFalse(js.contains("interface SampleInfo"), "interface must be erased:\n" + js);
         assertFalse(js.contains("type Status"), "type alias must be erased:\n" + js);
         assertFalse(js.contains(": number"), "parameter type annotation must be erased:\n" + js);
@@ -189,7 +192,7 @@ class NodeModuleTypeDocsTest {
     private static Map<String, RuntimeExports> inspectInstalledBuiltinModules() {
         NekoJSPaths paths = NekoJSPaths.get();
         SandboxConfig config = SandboxConfig.defaultConfig();
-        ScriptCompilerRegistry compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        ScriptCompilerRegistry compilers = ScriptCompilersPoint.createBundledRegistry();
         NekoModulePipelineCache cache = new NekoModulePipelineCache(
                 new NekoModulePipeline(compilers, config),
                 new SourceMapRegistry(paths.root()),

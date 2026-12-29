@@ -260,6 +260,22 @@ public final class SandboxConfigLoader {
 
         changed |= setupConfigEntry(config, "mixinjs.enabled", false,
                 " Enables native MixinJS startup integration. Disabled by default; changes require a full process restart. Does not enable script reflection or ASM access.");
+        // TOML extension keys are literal segments. Reuse the spelling of existing tables,
+        // including aliases such as TS and ".Ts", to avoid creating duplicate normalized keys.
+        Map<String, String> keys = new LinkedHashMap<>();
+        if (config.get("languagePipelines") instanceof UnmodifiableConfig tables) {
+            for (var entry : tables.entrySet()) {
+                keys.put(NekoScriptLanguage.normalizeExtension(entry.getKey()), entry.getKey());
+            }
+        }
+        for (var entry : SandboxConfig.DEFAULT_FRONTENDS.entrySet()) {
+            String extension = entry.getKey();
+            var key = List.of("languagePipelines", keys.getOrDefault(extension, extension), "frontend");
+            if (config.contains(key)) continue;
+            config.set(key, entry.getValue());
+            config.setComment(key, " Frontend ID registered by a plugin for " + extension + " files. Restart after changing it.");
+            changed = true;
+        }
         return changed;
     }
 

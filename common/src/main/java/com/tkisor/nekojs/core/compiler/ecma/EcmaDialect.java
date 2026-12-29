@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler.ecma;
 
-import com.tkisor.nekojs.core.compiler.frontend.Compilation;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 
 import java.nio.file.Path;
@@ -18,7 +18,7 @@ public enum EcmaDialect {
         this.tags = tags;
     }
 
-    public Compilation compile(Path file, String source, CompileOptions options) {
+    public ScriptCompileResult compile(Path file, String source, CompileOptions options) {
         return new EcmaParser(new SourceText(file, source, false), this, options).compile();
     }
 }

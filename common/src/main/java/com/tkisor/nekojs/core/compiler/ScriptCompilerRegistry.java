@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.compiler.FrontendSemantics;
 import com.tkisor.nekojs.api.compiler.IScriptCompiler;
 import com.tkisor.nekojs.api.compiler.ScriptCompilerRegistrar;
@@ -18,18 +19,8 @@ import static com.tkisor.nekojs.core.compiler.NekoScriptLanguage.normalizeExtens
 /// Registry mapping file extensions and language IDs to [IScriptCompiler] frontends.
 public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
     private static final Pattern FRONTEND_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
-    private static final Entry NATIVE_FALLBACK = new Entry(
-            BuiltinFrontend.JAVASCRIPT.language(), BuiltinFrontend.JAVASCRIPT.descriptor());
-    private static final Set<String> NATIVE_EXTENSIONS = NATIVE_FALLBACK.language().extensions();
-
-    public static final ScriptCompilerRegistry INSTANCE = createRuntimeRegistry();
-
-    private static volatile ScriptCompilerRegistry current = INSTANCE;
-
     private final List<Entry> registrations = new ArrayList<>();
-    // The native fallback remains outside the automatic registration order.
-    private final Map<String, Entry> frontends = new LinkedHashMap<>(
-            Map.of(NATIVE_FALLBACK.frontend().id(), NATIVE_FALLBACK));
+    private final Map<String, Entry> frontends = new LinkedHashMap<>();
     private final Set<String> extraExtensions = new LinkedHashSet<>();
     private boolean frozen;
     private long revision;
@@ -38,14 +29,6 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
 
     public static ScriptCompilerRegistry createRuntimeRegistry() {
         return new ScriptCompilerRegistry();
-    }
-
-    public static ScriptCompilerRegistry current() {
-        return current;
-    }
-
-    public static void useRuntime(ScriptCompilerRegistry registry) {
-        current = registry == null ? INSTANCE : registry;
     }
 
     @Override
@@ -140,7 +123,6 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
     }
 
     /// Captures the most recently registered match and the registry revision under one lock.
-    /// Native JavaScript runs only when no plugin handles the extension.
     /// Preparation must never pair a compiler read from one registry state with a revision
     /// from a later replacement of that compiler.
     public synchronized Capture capture(String extension) {
@@ -163,7 +145,6 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
             return selected.capture(dotted, revision);
         }
         Entry entry = findAutomatic(dotted);
-        if (entry == null && NATIVE_EXTENSIONS.contains(dotted)) entry = NATIVE_FALLBACK;
         return entry == null ? new Capture(null, revision, null) : entry.capture(dotted, revision);
     }
 
@@ -193,8 +174,7 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
 
     public synchronized boolean isSupportedScriptExtension(String extension) {
         String normalized = normalizeExtension(extension);
-        return NATIVE_EXTENSIONS.contains(normalized)
-                || findAutomatic(normalized) != null
+        return findAutomatic(normalized) != null
                 || registeredExtensionsInOrder().contains(normalized);
     }
 
@@ -221,7 +201,7 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
     }
 
     private List<String> registeredExtensionsInOrder() {
-        LinkedHashSet<String> extensions = new LinkedHashSet<>(NATIVE_EXTENSIONS);
+        LinkedHashSet<String> extensions = new LinkedHashSet<>();
         extensions.addAll(extraExtensions);
         for (Entry entry : registrations) {
             if (entry.language() != null) extensions.addAll(entry.language().extensions());
@@ -258,6 +238,27 @@ public final class ScriptCompilerRegistry implements ScriptCompilerRegistrar {
 
     /// A resolved binding and its registry revision. Unknown extensions have no language.
     public record Capture(NekoScriptLanguage language, long revision, FrontendDescriptor frontend) {
+        public boolean reusable() {
+            return frontend != null && frontend.semantics().cachePolicy() == FrontendSemantics.CachePolicy.REUSABLE;
+        }
+
+        /// Host resources use the same options contract and compiler as their selected extension.
+        public String compileResource(Path file, String source, CompileOptions.Purpose purpose) {
+            if (language == null) {
+                throw new IllegalStateException("[NEKO-1033] No frontend selected for " + file);
+            }
+            if (purpose == CompileOptions.Purpose.USER_MODULE) {
+                throw new IllegalArgumentException("User modules require the preparation pipeline");
+            }
+            try {
+                return compiler().compile(file, source, CompileOptions.builtin(purpose)).code();
+            } catch (Exception failure) {
+                String id = frontend == null ? language.id() : frontend.id();
+                throw new IllegalStateException("[NEKO-1033] " + id + " failed to compile " + file
+                        + " for " + purpose + ": " + failure.getMessage(), failure);
+            }
+        }
+
         public IScriptCompiler compiler() {
             return language == null ? null : language.compiler();
         }

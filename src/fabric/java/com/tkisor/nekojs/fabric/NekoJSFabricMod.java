@@ -105,7 +105,6 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
         FabricArgumentTypes.register();
         FabricNekoJSCommands.registerCallback(NekoJSFabricMod::runtimeRootOrNull);
         initializeWorkspace();
-        MixinWorkspace.prepare();
         try {
             initializeScripts();
         } catch (EngineConfigException failure) {
@@ -135,6 +134,7 @@ public final class NekoJSFabricMod extends NekoJS implements ModInitializer {
                 this.scriptEventBridge,
                 this.scriptProperties,
                 NekoJSBasePluginManager.getOwnedPlugins(),
+                MixinWorkspace::prepare,
                 pluginRuntime -> {
                     ((DefaultScriptEventBridge) this.scriptEventBridge).setPluginRuntime(pluginRuntime);
                     this.scriptEventsRegistrar.bindRuntime(pluginRuntime);

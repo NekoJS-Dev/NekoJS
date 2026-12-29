@@ -4,8 +4,16 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Declares a frontend's source and generated representations and additional semantic capabilities. */
-public record FrontendSemantics(Input source, Input output, Set<String> capabilities) {
+/// Declares the inputs, outputs, authoring capabilities and reuse policy of one frontend.
+public record FrontendSemantics(Input source, Input output, Set<String> capabilities, CachePolicy cachePolicy) {
+    /// A reusable compiler must depend only on the path, source text, options and registered revision.
+    /// Use PER_GENERATION when a compiler reads external files, configuration or mutable plugin state.
+    public enum CachePolicy { PER_GENERATION, REUSABLE }
+
+    public FrontendSemantics(Input source, Input output, Set<String> capabilities) {
+        this(source, output, capabilities, CachePolicy.PER_GENERATION);
+    }
+
     private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 
     public static final String SOURCE_TEXT = "nekojs:source-text";
@@ -20,11 +28,12 @@ public record FrontendSemantics(Input source, Input output, Set<String> capabili
     public FrontendSemantics {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(output, "output");
+        Objects.requireNonNull(cachePolicy, "cachePolicy");
         capabilities = Set.copyOf(capabilities);
         for (String capability : capabilities) requireId(capability);
     }
 
-    /** The representation and dialect a consumer must understand to handle this input. */
+    /// The representation and dialect a consumer must understand to handle this input.
     public record Input(String representation, String dialect) {
         public Input {
             requireId(representation);

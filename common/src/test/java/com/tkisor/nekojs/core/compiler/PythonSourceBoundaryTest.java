@@ -1,5 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.python.PythonToJsCompiler;
+
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
@@ -14,14 +18,13 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PythonSourceBoundaryTest {
-    private final BuiltinFrontend compiler = BuiltinFrontend.PYTHON;
     private final Path file = Path.of("boundary.py");
 
     @ParameterizedTest
     @ValueSource(strings = {"\n", "\r\n", "\r"})
     void physicalLinesPreserveStatementsAndAuthoredSource(String nl) throws Exception {
         String source = String.join(nl, "a = 1 # inline", "# comment", "b = \\", "    2", "c = '''C", "D'''", "d = 4");
-        var result = compiler.compileDetailed(file, source);
+        var result = PythonToJsCompiler.compile(file, source, CompileOptions.DEFAULT);
         assertTrue(result.code().contains("b = 2;"), result.code());
         assertTrue(result.code().contains("\"C\\nD\""), result.code());
         assertEquals(List.of(1, 3, 5, 7), originalLines(result.sourceMap()));
@@ -35,7 +38,7 @@ class PythonSourceBoundaryTest {
     @Test
     void inlineSuitesAndSemicolonStatementsMapToTheirOwnFirstToken() throws Exception {
         String source = "def f(x): return x\nif True: a = 1; b = 2\nx = (\n    1\n); y = 2\n";
-        assertEquals(List.of(1, 1, 2, 2, 2, 3, 5), originalLines(compiler.compileDetailed(file, source).sourceMap()));
+        assertEquals(List.of(1, 1, 2, 2, 2, 3, 5), originalLines(PythonToJsCompiler.compile(file, source, CompileOptions.DEFAULT).sourceMap()));
     }
 
     private static List<Integer> originalLines(String sourceMap) {
@@ -58,14 +61,14 @@ class PythonSourceBoundaryTest {
 
     @Test
     void interpolationConsumesTupleAndRetainsFormatBoundaries() throws Exception {
-        String pair = compiler.compile(file, "s = f'{one(), two()}'");
+        String pair = PythonToJsCompiler.compile(file, "s = f'{one(), two()}'", CompileOptions.DEFAULT).code();
         assertTrue(pair.contains("[one(), two()]"), pair);
-        assertEquals(compiler.compile(file, "s = f'{(one(), two())}'"), pair);
-        String formatted = compiler.compile(file, "s = f'{{ok}} {a != b} {value!r:05}'");
+        assertEquals(PythonToJsCompiler.compile(file, "s = f'{(one(), two())}'", CompileOptions.DEFAULT).code(), pair);
+        String formatted = PythonToJsCompiler.compile(file, "s = f'{{ok}} {a != b} {value!r:05}'", CompileOptions.DEFAULT).code();
         assertTrue(formatted.contains("{ok} "), formatted);
         assertTrue(formatted.contains("!__nekoEqual(a, b)"), formatted);
         assertTrue(formatted.contains("__nekoFmt(value, \"05\", \"r\")"), formatted);
-        String commented = compiler.compile(file, "s = f'''{one() # } ignored\n}'''");
+        String commented = PythonToJsCompiler.compile(file, "s = f'''{one() # } ignored\n}'''", CompileOptions.DEFAULT).code();
         assertTrue(commented.contains("one()"), commented);
         assertFalse(commented.contains("ignored"), commented);
     }
@@ -100,7 +103,7 @@ class PythonSourceBoundaryTest {
     @Test
     void nestedCallsAndOperatorsRetainDistinctPhysicalOrigins() throws Exception {
         String source = "x = (\r\n    foo(7) +\r\n    bar(6 / 2))\r\ns = f'🍊\\t{foo(5 / 1)}'";
-        var artifact = compiler.compileDetailed(file, source);
+        var artifact = PythonToJsCompiler.compile(file, source, CompileOptions.DEFAULT);
         var generated = new SourceText(file, artifact.code(), false);
         var original = new SourceText(file, source, true);
         var positions = new SourceMapRegistry(Path.of(".")).artifactPositions(file, artifact.sourceMap());
@@ -126,7 +129,7 @@ class PythonSourceBoundaryTest {
     }
 
     private void errorAt(String source, int line, int column) {
-        var failure = assertThrows(IllegalArgumentException.class, () -> compiler.compile(file, source), source);
+        var failure = assertThrows(IllegalArgumentException.class, () -> PythonToJsCompiler.compile(file, source, CompileOptions.DEFAULT).code(), source);
         assertTrue(failure.getMessage().contains("boundary.py"), failure::getMessage);
         var error = assertInstanceOf(NekoCompileException.class, failure.getCause());
         assertEquals(line, error.line(), failure::getMessage);

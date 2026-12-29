@@ -2,7 +2,8 @@
 package com.tkisor.nekojs.client.ui;
 
 import com.tkisor.nekojs.api.ScriptType;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
 import com.tkisor.nekojs.core.state.GenerationGlobals;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
 import com.tkisor.nekojs.script.ScriptManager;
@@ -143,16 +144,31 @@ final class NativeUiScreenFixture implements AutoCloseable {
         field.set(screen, value);
     }
 
-    void installRuntime() throws Exception {
-        try (var input = getClass().getResourceAsStream("/nekojs/node/modules/jsx-runtime.ts")) {
-            if (input == null) throw new IllegalStateException("Canonical UI runtime is absent");
-            String source = new String(input.readAllBytes(), StandardCharsets.UTF_8);
-            String runtime = BuiltinFrontend.TYPESCRIPT.compile(
-                    Path.of("jsx-runtime.ts"), source);
-            context.eval("js", "globalThis.__nekoNodeDefine = (ids, exports) => { globalThis.UI = exports.UI }");
-            context.eval("js", runtime);
-            context.getBindings("js").putMember("host", adapter);
+    private String compileUiModule(String file) throws Exception {
+        try (var input = getClass().getResourceAsStream("/nekojs/node/modules/" + file)) {
+            if (input == null) throw new IllegalStateException("Missing UI module " + file);
+            var source = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            return LanguagePipelineSelection.bundled().frontend(".ts")
+                    .compileResource(Path.of(file), source, CompileOptions.Purpose.BUILTIN_UI);
         }
+    }
+
+    void installRuntime() throws Exception {
+        context.eval("js", "globalThis.__nekoNodeDefine = (ids, exports) => { globalThis.UI = exports.UI }");
+        context.eval("js", compileUiModule("jsx-runtime.ts"));
+        context.getBindings("js").putMember("host", adapter);
+    }
+
+    void installWorkspace(int width, int height) throws Exception {
+        installRuntime();
+        adapter.resize(width, height);
+        context.eval("js", """
+                globalThis.__nekoNodeBuiltins = {'nekojs/jsx-runtime': {UI}};
+                globalThis.__nekoNodeDefine = (ids, exports) => {
+                  for (const id of ids) globalThis.__nekoNodeBuiltins[id] = exports;
+                };
+                """);
+        context.eval("js", compileUiModule("jsx-workspace.ts"));
     }
 
     void commitLabel(Map<String, Object> props, int width, int height) {

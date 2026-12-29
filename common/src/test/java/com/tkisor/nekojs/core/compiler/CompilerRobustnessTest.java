@@ -1,8 +1,11 @@
 package com.tkisor.nekojs.core.compiler;
 
-import com.tkisor.nekojs.core.compiler.frontend.Compilation;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions.JsxRuntime;
-import com.tkisor.nekojs.core.compiler.frontend.CompileOptions;
+import com.tkisor.nekojs.api.compiler.CompileOptions.JsxRuntime;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -21,12 +24,12 @@ class CompilerRobustnessTest {
             """;
 
     private static String ts(String input) {
-        return BuiltinFrontend.TYPESCRIPT.compile(Path.of("input.ts"), input);
+        return EcmaDialect.TYPESCRIPT.compile(Path.of("input.ts"), input, CompileOptions.DEFAULT).code();
     }
 
     private static String tsx(String input, boolean auto) {
         var options = auto ? CompileOptions.AUTOMATIC_JSX : CompileOptions.DEFAULT;
-        return BuiltinFrontend.TSX.compile(Path.of("input.tsx"), input, options).artifact().code();
+        return EcmaDialect.TSX.compile(Path.of("input.tsx"), input, options).code();
     }
 
     @Test void comparisonsInstantiationAndOptionalCallsStayDistinct() {
@@ -140,27 +143,30 @@ class CompilerRobustnessTest {
         });
     }
 
-    private record Sample(BuiltinFrontend compiler, String path, String text, boolean automatic) {
-        Compilation compile() {
+    private record Sample(String extension, String path, String text, boolean automatic) {
+        ScriptCompileResult compile() {
             var runtime = automatic ? JsxRuntime.AUTOMATIC : JsxRuntime.CLASSIC;
             var options = new CompileOptions(runtime, true, CompileOptions.Purpose.USER_MODULE, true);
-            return compiler.compile(Path.of(path), text, options);
+            try {
+                return ScriptCompilersPoint.bundled().capture(extension).compiler().compile(Path.of(path), text, options);
+            } catch (Exception failure) {
+                throw new AssertionError(path, failure);
+            }
         }
     }
 
     @Test void concurrentSessionsCannotShareNamesTypesOrHelperRequests() throws Exception {
-        var py = BuiltinFrontend.PYTHON;
         var samples = List.of(
-                new Sample(BuiltinFrontend.TYPESCRIPT, "first.ts", "const v: number = 'x'", false),
-                new Sample(BuiltinFrontend.TYPESCRIPT, "second.ts", "namespace N { export let v = 1 }", false),
-                new Sample(BuiltinFrontend.TSX, "a.tsx", "const view = (jsx, orderedElement) => <p key={0}>{jsx}</p>", true),
-                new Sample(BuiltinFrontend.TSX, "b.tsx", "const view = <T,>(x:T) => <p>{x}</p>", false),
-                new Sample(BuiltinFrontend.JSX, "c.jsx", "const view = <><a/><b/></>", true),
-                new Sample(py, "a.py", "result = any(x for x in range(3))", false),
-                new Sample(py, "b.py", "__nekoLen = 5\nresult = len('🍊') + __nekoLen", false));
+                new Sample(".ts", "first.ts", "const v: number = 'x'", false),
+                new Sample(".ts", "second.ts", "namespace N { export let v = 1 }", false),
+                new Sample(".tsx", "a.tsx", "const view = (jsx, orderedElement) => <p key={0}>{jsx}</p>", true),
+                new Sample(".tsx", "b.tsx", "const view = <T,>(x:T) => <p>{x}</p>", false),
+                new Sample(".jsx", "c.jsx", "const view = <><a/><b/></>", true),
+                new Sample(".py", "a.py", "result = any(x for x in range(3))", false),
+                new Sample(".py", "b.py", "__nekoLen = 5\nresult = len('🍊') + __nekoLen", false));
         var expected = samples.stream().map(Sample::compile).toList();
         try (var pool = Executors.newFixedThreadPool(8)) {
-            var futures = new ArrayList<java.util.concurrent.Future<Compilation>>();
+            var futures = new ArrayList<java.util.concurrent.Future<ScriptCompileResult>>();
             for (int i = 0; i < 224; i++) futures.add(pool.submit(samples.get(i % samples.size())::compile));
             for (int i = 0; i < futures.size(); i++) {
                 assertEquals(expected.get(i % samples.size()), futures.get(i).get());

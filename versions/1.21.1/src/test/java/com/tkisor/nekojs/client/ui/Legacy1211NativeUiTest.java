@@ -8,6 +8,7 @@ import com.tkisor.nekojs.client.gui.AbstractErrorDashboardScreen;
 import com.tkisor.nekojs.client.gui.ErrorDashboardScreens;
 import com.tkisor.nekojs.client.gui.NekoErrorDashboardScreen;
 import com.tkisor.nekojs.core.NekoSharedHostAccess;
+import com.tkisor.nekojs.core.module.LanguagePipelineSelection;
 import com.tkisor.nekojs.core.error.ErrorDashboardModel;
 import com.tkisor.nekojs.core.state.GenerationGlobals;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
@@ -167,7 +168,8 @@ class Legacy1211NativeUiTest {
     void builtinErrorDashboardRendersHandlesCompactEscapeAndFallsBackOnFailure() throws Exception {
         try (LegacyFixture fixture = new LegacyFixture();
              Engine engine = Engine.newBuilder("js").option("engine.WarnInterpreterOnly", "false").build();
-             BuiltinUiRuntime runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get())) {
+             BuiltinUiRuntime runtime = new BuiltinUiRuntime(engine, new NekoSharedHostAccess(List.of()).get(),
+                     LanguagePipelineSelection.bundled())) {
             fixture.installDashboardScreens();
             AtomicReference<BuiltinUiRuntime.Session> sessionRef = new AtomicReference<>();
             ErrorDashboardScreens.install(() -> {

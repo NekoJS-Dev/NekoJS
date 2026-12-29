@@ -49,7 +49,8 @@ class ApiSurfaceBootstrapTest {
         inst.set(null, null);
     }
 
-    private static void resetNekoPluginRuntime() throws Exception {
+    @org.junit.jupiter.api.AfterAll
+    static void resetNekoPluginRuntime() throws Exception {
         Field current = NekoPluginRuntime.class.getDeclaredField("current");
         current.setAccessible(true);
         current.set(null, null);

@@ -75,8 +75,8 @@
       "us": "Configuration",
       "translationStatus": "draft",
       "humanReview": "pending",
-      "sourceDigest": "2dfec143621f19cc8e0d3eaf21a2c686383e80f16a6e3f9b475727ea8053371d",
-      "translationDigest": "3359ead992c1e2e5aff76dbbbe6c5bb14592a913828bc0440337c99b1fbde3b1"
+      "sourceDigest": "a8676e81212c98265fd237f175f85c605ed1bad3ba3efbd2a14f6c10bcb49da7",
+      "translationDigest": "5c14f11b684d871ce0679dd90bb35f40d14a95502f0fee2d44b3a4301ce551e9"
     },
     {
       "id": "faq",
@@ -327,8 +327,8 @@
       "us": "Plugin development",
       "legacy": "插件开发.md",
       "legacyDigest": "3b1e293cebb15b3e967150bc4897f4c866cf663a09cdcaef77b8bd20e0795fd7",
-      "sourceDigest": "e3d1044c203a74464fd2dd79954c482a2afce4e737d47d9b3c947e250fdd057f",
-      "translationDigest": "934f650a899e06e63d316c71cfd884d47eeb292c62ab85d72ff0689a616de82f",
+      "sourceDigest": "5db33d930c0b556e438c239b170a0eb1935362545b01c702e1af1c5243a8875c",
+      "translationDigest": "30111aeb39de10ec328ef88fa20b9bddc463a38c819e8a5a690fcf2a170e7106",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -375,8 +375,8 @@
       "us": "Project architecture",
       "legacy": "项目架构.md",
       "legacyDigest": "d80a5b1aa46ea88a728ed973d2e313333c61b639cbb830a5aae90492d365fb6d",
-      "sourceDigest": "21245d132294e50d86fce73c1a5cc4d706dca17acdbff2bc4d661293895cde65",
-      "translationDigest": "1fef02845447ff0b3e0b9fe9b6ae23042bbb1c679d5d457960914da75720a3ca",
+      "sourceDigest": "9196296c783268771ddd418b5b7bba2aef0fb85e3c24f3edfca7b20cae266f69",
+      "translationDigest": "d4e876c039613c85dfc630aabe1a0cdb910960e86ffc7cff8978bec920f7cf21",
       "translationStatus": "draft",
       "humanReview": "pending"
     },

@@ -5,7 +5,6 @@ import com.tkisor.nekojs.api.data.ScriptId;
 import com.tkisor.nekojs.core.NekoCoreContext;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
 import com.tkisor.nekojs.core.ScriptEventBridge;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
 import com.tkisor.nekojs.core.error.DefaultErrorTracker;
 import com.tkisor.nekojs.core.fs.ClassFilter;
@@ -16,6 +15,7 @@ import com.tkisor.nekojs.core.lifecycle.ScriptLifecycleGate.Decision;
 import com.tkisor.nekojs.core.pack.ScriptPack;
 import com.tkisor.nekojs.core.pack.ScriptPackScope;
 import com.tkisor.nekojs.core.plugin.NekoPluginBootstrap;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.core.state.GlobalStateStores;
 import com.tkisor.nekojs.script.prop.ScriptProperty;
 import com.tkisor.nekojs.script.prop.ScriptPropertyRegistry;
@@ -127,9 +127,9 @@ class ScriptReloadCoordinatorTest {
         properties.register(ScriptProperty.PRIORITY);
         var plugins = NekoPluginBootstrap.bootstrap(List.of(), properties);
         var core = new NekoCoreContext(engine, config, new ClassFilter(config), tracker);
-        var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
+        var compilers = ScriptCompilersPoint.createBundledRegistry();
         var cache = NekoModuleTestFixtures.newCache(paths, compilers, config);
-        var sandbox = new NekoSandboxFactory(core, paths, compilers, plugins, cache);
+        var sandbox = new NekoSandboxFactory(core, paths, plugins, cache);
         var factory = new ScriptEnvironmentFactory(ScriptEventBridge.EMPTY, plugins, sandbox, new GlobalStateStores());
         var manager = new ScriptManager(TYPE, ScriptEventBridge.EMPTY, plugins, properties,
                 tracker, paths, config, factory, List.of(), cache);

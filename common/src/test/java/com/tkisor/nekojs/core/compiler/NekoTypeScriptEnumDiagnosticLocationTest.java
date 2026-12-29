@@ -1,5 +1,9 @@
 package com.tkisor.nekojs.core.compiler;
 
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
+
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -26,7 +30,7 @@ class NekoTypeScriptEnumDiagnosticLocationTest {
                 + "}\n";
 
         NekoCompileException failure = assertThrows(NekoCompileException.class,
-                () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("enum-location.ts"), src));
+                () -> EcmaDialect.TYPESCRIPT.compile(Path.of("enum-location.ts"), src, CompileOptions.DEFAULT).code());
 
         assertTrue(failure.getMessage().contains("1e"), failure.getMessage());
         assertEquals(4, failure.line(), "must point at the offending member, not the earlier comment");
@@ -45,7 +49,7 @@ class NekoTypeScriptEnumDiagnosticLocationTest {
                 + "}\n";
 
         NekoCompileException failure = assertThrows(NekoCompileException.class,
-                () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("enum-repeat.ts"), src));
+                () -> EcmaDialect.TYPESCRIPT.compile(Path.of("enum-repeat.ts"), src, CompileOptions.DEFAULT).code());
 
         assertTrue(failure.getMessage().contains("1e+"), failure.getMessage());
         assertEquals(3, failure.line(), "must point at the invalid member, not the valid one above it");
@@ -62,7 +66,7 @@ class NekoTypeScriptEnumDiagnosticLocationTest {
                 + "}\n";
 
         NekoCompileException failure = assertThrows(NekoCompileException.class,
-                () -> BuiltinFrontend.TYPESCRIPT.compile(Path.of("enum-multiline.ts"), src));
+                () -> EcmaDialect.TYPESCRIPT.compile(Path.of("enum-multiline.ts"), src, CompileOptions.DEFAULT).code());
 
         assertEquals(5, failure.line(), failure.getMessage());
         assertEquals(src.indexOf("= 0xG") + 2, offsetOf(src, failure.line(), failure.column()));

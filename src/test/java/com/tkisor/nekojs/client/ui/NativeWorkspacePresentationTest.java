@@ -1,12 +1,9 @@
 //? if >=26 {
 package com.tkisor.nekojs.client.ui;
 
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -16,7 +13,7 @@ class NativeWorkspacePresentationTest {
     @Test
     void taskbarReservesWorkAreaAndRestoresTheRetainedInputThroughNativeClick() throws Exception {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture()) {
-            installWorkspace(fixture, 240, 200);
+            fixture.installWorkspace(240, 200);
             fixture.context.eval("js", """
                     globalThis.text = UI.createSignal('Draft');
                     globalThis.workspace = __nekoNodeBuiltins['nekojs/jsx-workspace'].createWorkspace(host,
@@ -56,7 +53,7 @@ class NativeWorkspacePresentationTest {
     @Test
     void floatingListUsesNativeScrollOpaqueBoundsKeyboardAndGlobalModalPriority() throws Exception {
         try (NativeUiScreenFixture fixture = new NativeUiScreenFixture()) {
-            installWorkspace(fixture, 320, 240);
+            fixture.installWorkspace(320, 240);
             fixture.context.eval("js", """
                     globalThis.backgroundClicks=0; globalThis.modalClicks=0; globalThis.dismissals=0;
                     globalThis.modalOpen=UI.createSignal(false);
@@ -158,22 +155,6 @@ class NativeWorkspacePresentationTest {
             fixture.adapter.dispatchRelease(40, 70, InputConstants.MOUSE_BUTTON_LEFT);
             assertEquals(1, fixture.context.eval("js", "panelClicks").asInt());
             assertEquals(0, fixture.context.eval("js", "windowClicks").asInt());
-        }
-    }
-
-    private void installWorkspace(NativeUiScreenFixture fixture, int width, int height) throws Exception {
-        fixture.installRuntime();
-        fixture.adapter.resize(width, height);
-        fixture.context.eval("js", """
-                globalThis.__nekoNodeBuiltins={'nekojs/jsx-runtime':{UI}};
-                globalThis.__nekoNodeDefine=(ids,exports)=>{
-                  for(const id of ids) globalThis.__nekoNodeBuiltins[id]=exports;
-                };
-                """);
-        try (var source = getClass().getResourceAsStream("/nekojs/node/modules/jsx-workspace.ts")) {
-            assertNotNull(source, "Canonical workspace runtime must be present");
-            fixture.context.eval("js", BuiltinFrontend.TYPESCRIPT.compile(
-                    Path.of("jsx-workspace.ts"), new String(source.readAllBytes(), StandardCharsets.UTF_8)));
         }
     }
 

@@ -1,7 +1,7 @@
 package com.tkisor.nekojs.core.compiler.ecma;
 
 import com.tkisor.nekojs.core.compiler.ecma.LocalTypes.Use;
-import com.tkisor.nekojs.core.compiler.frontend.Compilation.Finding;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult.Finding;
 import com.tkisor.nekojs.core.compiler.source.SourceText;
 import com.tkisor.nekojs.core.types.TypeRef;
 
@@ -64,7 +64,7 @@ final class LocalChecks {
                 // Warnings are advisory. Syntax and explicit schema generation run
                 // outside this boundary and must still fail preparation normally.
                 var position = source.at(query.at());
-                findings.put(query.at(), new Finding("local-type-incomplete", position, position,
+                findings.put(query.at(), new Finding("NEKO-1034", "local-type-incomplete", position, position,
                         "Local type checking stopped after an internal error ("
                                 + failure.getClass().getSimpleName() + "). Check this file with tsc."));
                 break;
@@ -78,7 +78,7 @@ final class LocalChecks {
         Verdict v = compare(target, actual, 0);
         if (v.mismatch()) {
             var pos = source.at(v.declaration);
-            findings.putIfAbsent(v.at, new Finding("local-type", source.at(v.at), pos,
+            findings.putIfAbsent(v.at, new Finding("NEKO-1034", "local-type", source.at(v.at), pos,
                     v.reason + " (declared at " + (pos.line() + 1) + ":" + (pos.column() + 1) + ")"));
         }
     }

@@ -83,18 +83,28 @@ enabled = false
 <a id="wiki-section-5"></a>
 ## 脚本语言流水线
 
-可在 `engine.toml` 中按扩展名单独配置。带点的键加引号；`.js`、`.mjs` 和 `.cjs` 是不同的键。以下仅使用内置前端和检查器：
+在 `nekojs/config/engine.toml` 中，每个扩展名都有独立的 `frontend`。首次运行会写入默认值，已有文件只补缺少的项。修改已有表里的值即可，保存后重启游戏或专用服务器。
+
+例如，安装了注册 `exampleaddon:jsx` 的模组后，可以只切换 JSX。请把示例 ID 改成已安装插件注册的前端 ID。
 
 ```toml
-[languagePipelines.".py"]
-frontend = "nekojs:python"
-sourceChecks = []
-outputChecks = ["nekojs:javascript"]
+[languagePipelines.".ts"]
+frontend = "nekojs:typescript"
+
+[languagePipelines.".jsx"]
+frontend = "exampleaddon:jsx"
+
+[languagePipelines.".tsx"]
+frontend = "nekojs:tsx"
 ```
 
-省略 `frontend` 即沿用自动选择。省略某个检查列表即保留该阶段的默认行为：原生 JavaScript 检查源码，其他前端检查生成的 JavaScript。显式空列表只跳过该阶段。显式列出的检查按顺序执行，且必须支持前端的表示、方言、能力与两种检查范围。普通发现会上报，但不阻止脚本执行。提供者抛出异常属于失败；重载候选失败不会替换当前脚本。
+未指定前端时，`.js`、`.mjs`、`.cjs` 默认使用 `nekojs:javascript`，`.ts` 使用 `nekojs:typescript`，`.jsx` 使用 `nekojs:jsx`，`.tsx` 使用 `nekojs:tsx`，`.py` 使用 `nekojs:python`。安装插件不会改变这些选择。其他扩展名在没有指定 ID 时使用最后一个匹配的注册项。指定的前端缺失或不支持该扩展名时，启动会报告 `NEKO-1030` 和可用前端，修复后再重启。
 
-流水线也可以按目标语言选择 Probe backend。以下沿用 JavaScript 的自动前端选择，同时明确指定内置的 TypeScript 声明 backend：
+引擎自带的 Node 脚本、错误面板和开发环境下的 MixinJS 工作区声明也使用所选前端。更换 JavaScript、TypeScript 或 TSX 前，确认插件支持这些脚本。离线工具默认只加载随包插件。
+
+省略 `sourceChecks` 或 `outputChecks` 时使用该阶段的默认检查。声明 JavaScript 源码的前端默认检查原文，其他生成 JavaScript 的前端默认检查产物。空数组只关闭对应阶段。检查按列表顺序运行，检查器必须支持声明的输入、能力和两种检查范围。普通提示不影响执行。检查器抛出异常时，重载失败并保留原来的脚本。
+
+流水线还能为目标语言指定 Probe 后端。下面的配置保留默认 JavaScript 前端，并指定内置 TypeScript 声明后端。
 
 ```toml
 [languagePipelines.".js"]

@@ -1,5 +1,7 @@
 package com.tkisor.nekojs.core.config;
 
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -23,8 +25,29 @@ public record SandboxConfig(
     public static final String PACK_SYNC_HASH_ONLY = "hashOnly";
     public static final String PACK_SYNC_ALL = "all";
 
+    /// These are configuration choices only. The corresponding providers must be registered by plugins.
+    public static final Map<String, String> DEFAULT_FRONTENDS = defaultFrontends();
+
+    private static Map<String, String> defaultFrontends() {
+        var ids = new LinkedHashMap<String, String>();
+        for (String extension : List.of(".js", ".mjs", ".cjs")) ids.put(extension, "nekojs:javascript");
+        ids.put(".ts", "nekojs:typescript");
+        ids.put(".jsx", "nekojs:jsx");
+        ids.put(".tsx", "nekojs:tsx");
+        ids.put(".py", "nekojs:python");
+        return Collections.unmodifiableMap(ids);
+    }
+
     public SandboxConfig {
-        languagePipelines = Map.copyOf(languagePipelines);
+        var choices = new LinkedHashMap<String, LanguagePipeline>();
+        DEFAULT_FRONTENDS.forEach((extension, id) -> choices.put(extension, new LanguagePipeline(id, null, null)));
+        languagePipelines.forEach((extension, pipeline) -> {
+            var id = DEFAULT_FRONTENDS.get(extension);
+            choices.put(extension, pipeline.frontend() == null && id != null
+                    ? new LanguagePipeline(id, pipeline.sourceChecks(), pipeline.outputChecks(), pipeline.probe())
+                    : pipeline);
+        });
+        languagePipelines = Collections.unmodifiableMap(choices);
     }
 
     public SandboxConfig(
@@ -38,7 +61,7 @@ public record SandboxConfig(
                 packSyncAllowUnsigned, mixinJsEnabled, languagePipelines, true);
     }
 
-    /** A null field leaves the selection unspecified; an empty check list disables that stage. */
+    /// Missing settings inherit the extension defaults. An empty check list disables that stage.
     public record LanguagePipeline(String frontend, List<String> sourceChecks, List<String> outputChecks,
                                    ProbeReference probe) {
         public LanguagePipeline {

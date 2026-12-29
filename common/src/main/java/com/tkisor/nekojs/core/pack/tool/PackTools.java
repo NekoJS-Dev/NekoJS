@@ -2,45 +2,43 @@ package com.tkisor.nekojs.core.pack.tool;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.ScriptType;
 import com.tkisor.nekojs.core.ScriptFilePolicy;
-import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
-import com.tkisor.nekojs.core.compiler.python.PythonTranspilerPlugin;
-import com.tkisor.nekojs.core.plugin.NekoCommonBuiltinPlugin;
 import com.tkisor.nekojs.core.fs.NekoJSPaths;
 import com.tkisor.nekojs.core.pack.PackDescriptor;
+import com.tkisor.nekojs.core.pack.PackVersion;
 import com.tkisor.nekojs.core.pack.ScriptPackManifest;
 import com.tkisor.nekojs.core.pack.sync.PackContentFile;
 import com.tkisor.nekojs.core.pack.sync.PackHasher;
 import com.tkisor.nekojs.core.pack.sync.PackSyncClient;
 import com.tkisor.nekojs.core.pack.sync.ServerPackCache;
+import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.FileVisitResult;
-import java.nio.file.SimpleFileVisitor;
+import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
-import com.google.gson.JsonArray;
-import com.tkisor.nekojs.core.pack.PackVersion;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.util.Comparator;
-import java.util.HashSet;
-import java.util.Set;
 
 /** Author tooling shares the manifest parser, content hash, limits and transactional installer. */
 public final class PackTools {
@@ -89,15 +87,7 @@ public final class PackTools {
 
     /// Offline tooling uses only bundled compiler contributions, never a running host's plugins.
     private static final class Bundled {
-        static final ScriptFilePolicy FILES = files();
-
-        private static ScriptFilePolicy files() {
-            var compilers = ScriptCompilerRegistry.createRuntimeRegistry();
-            new NekoCommonBuiltinPlugin().registerScriptCompilers(compilers);
-            new PythonTranspilerPlugin().registerScriptCompilers(compilers);
-            compilers.freeze();
-            return new ScriptFilePolicy(compilers);
-        }
+        static final ScriptFilePolicy FILES = new ScriptFilePolicy(ScriptCompilersPoint.bundled());
     }
 
     public static Content validate(Path root) throws IOException {

@@ -1,6 +1,6 @@
 # Script language pipelines
 
-NekoJS selects a language frontend and preflight checks automatically by file extension. Override them only when customizing `<gamedir>/nekojs/config/engine.toml`.
+Each extension has an independent frontend in `<gamedir>/nekojs/config/engine.toml`. New files include these defaults. Existing files retain their choices and gain any missing defaults.
 
 | Built-in frontend ID | Extensions |
 |---|---|
@@ -12,17 +12,22 @@ NekoJS selects a language frontend and preflight checks automatically by file ex
 
 ## Configure a pipeline (`nekojs/config/engine.toml`)
 
-Quote the dotted extension key (`.js`, `.mjs`, and `.cjs` are configured separately):
+Edit existing tables. Quote dotted keys. To switch JSX alone, replace `exampleaddon:jsx` with a frontend ID provided by an installed mod.
 
 ```toml
-[languagePipelines.".py"]
-frontend = "nekojs:python"
-sourceChecks = []
-outputChecks = ["nekojs:javascript"]
+[languagePipelines.".ts"]
+frontend = "nekojs:typescript"
+
+[languagePipelines.".jsx"]
+frontend = "exampleaddon:jsx"
+
+[languagePipelines.".tsx"]
+frontend = "nekojs:tsx"
 ```
 
-- **Omitting `frontend`** keeps automatic frontend selection; an unknown ID or unsupported extension fails with `NEKO-1027`.
-- **`sourceChecks` / `outputChecks`**: omitting a list keeps that stage's default check (`nekojs:javascript` runs on native JS source or transpiled JS output, reporting `binding-preflight` and `event-cb-preflight` findings). Setting `[]` disables only that stage.
+- **Omitting `frontend`** keeps the NekoJS default above. Other extensions use the last matching registration. A missing ID or an unsupported extension fails with `NEKO-1027` during configuration validation.
+- The selected frontends also compile bundled Node and UI resources and MixinJS workspace declarations. Offline tools use bundled plugins by default.
+- **`sourceChecks` / `outputChecks`**: omitting a list keeps that stage's default check (`nekojs:javascript` runs on declared JavaScript source or, for other languages, JavaScript output, reporting `binding-preflight` and `event-cb-preflight` findings). Setting `[]` disables only that stage.
 - **Findings vs. errors**: ordinary check findings (`NEKO-1031`) are logged without blocking script load; a check crash (`NEKO-1029`) fails the reload and keeps the last working scripts running.
 - **`scriptMemberValidation = false`** skips preflight checks only (config, compiler, and sandbox checks still run).
 - **Restart required**: restart the game or dedicated server after editing `engine.toml`. Invalid pipeline config prevents NekoJS startup (`NEKO-1030`).

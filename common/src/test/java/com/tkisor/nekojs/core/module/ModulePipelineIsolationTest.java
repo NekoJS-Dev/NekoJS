@@ -1,9 +1,11 @@
 package com.tkisor.nekojs.core.module;
 
 import com.google.gson.JsonParser;
+import com.tkisor.nekojs.api.compiler.CompileOptions;
+import com.tkisor.nekojs.api.compiler.IScriptCompiler;
+import com.tkisor.nekojs.api.compiler.ScriptCompileResult;
 import com.tkisor.nekojs.api.event.ScriptErrorReporter;
 import com.tkisor.nekojs.core.NekoSandboxFactory;
-import com.tkisor.nekojs.core.compiler.BuiltinFrontend;
 import com.tkisor.nekojs.core.compiler.FrontendDescriptor;
 import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.compiler.NekoSourceMapBuilder;
@@ -45,7 +47,11 @@ class ModulePipelineIsolationTest {
     /** Preparation classes: no Context, no HostAccess, no platform import, including fields that hold
     an injected instance. */
     private static final List<String> PREPARATION_FILES = List.of(
-            "core/compiler/BuiltinFrontend.java",
+            "api/compiler/IScriptCompiler.java",
+            "api/compiler/CompileOptions.java",
+            "api/compiler/ScriptCompileResult.java",
+            "core/module/LanguagePipelineSelection.java",
+            "core/module/ModuleTransformCache.java",
             "core/compiler/FrontendDescriptor.java",
             "core/compiler/ScriptCompilerRegistry.java",
             "core/compiler/NekoScriptLanguage.java",
@@ -133,7 +139,8 @@ class ModulePipelineIsolationTest {
         Class<?> contextType = Class.forName("graal.graalvm.polyglot.Context");
         Class<?> hostAccessType = Class.forName("graal.graalvm.polyglot.HostAccess");
         List<Class<?>> pureClasses = List.of(
-                BuiltinFrontend.class, FrontendDescriptor.class, ScriptCompilerRegistry.class,
+                IScriptCompiler.class, CompileOptions.class, ScriptCompileResult.class,
+                LanguagePipelineSelection.class, ModuleTransformCache.class, FrontendDescriptor.class, ScriptCompilerRegistry.class,
                 NekoScriptLanguage.class, NekoSourceMapBuilder.class, NekoPreparedModule.class,
                 NekoModulePipeline.class, NekoModulePipelineCache.class, NekoTrustApprovedSource.class,
                 NekoModuleError.class, NekoModuleResolver.class, NekoModuleDependencyGraph.class,
@@ -226,7 +233,13 @@ class ModulePipelineIsolationTest {
 
     @Test
     void runtimeObjectsHaveNoImplicitPreparationCacheConstructionPath() {
-        assertNoConstructorParameterCount(NekoSandboxFactory.class, 4);
+        for (var constructor : NekoSandboxFactory.class.getDeclaredConstructors()) {
+            var dependencies = List.of(constructor.getParameterTypes());
+            assertTrue(dependencies.contains(NekoModulePipelineCache.class),
+                    "The sandbox must use the root-owned preparation cache");
+            assertTrue(!dependencies.contains(ScriptCompilerRegistry.class),
+                    "The sandbox must use the frontend selection owned by its preparation cache");
+        }
         assertNoConstructorParameterCount(NekoRuntimeRoot.class, 5);
         assertNoConstructorParameterCount(ScriptManager.class, 8);
         assertNoConstructorParameterCount(ScriptManager.class, 9);
