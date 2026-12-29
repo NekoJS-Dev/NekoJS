@@ -39,6 +39,11 @@ const named: string = greet("NekoJS")
 const prefixed: string = prefix(undefined, "NekoJS")
 const required: number = require("math-utils").add(1, 2)
 const corner: GeometryPoint = origin({ corner: make(3) })
+declare const fixture: NekoProbeFixture
+const ambientPoint: GeometryPoint = fixture.point
+const ambientSize: number = fixture.box.size
+// @ts-expect-error The type referenced only from a global augmentation must retain its members.
+const wrongSize: string = fixture.box.size
 const actual: number = getInherited({ inherited: corner.x })
 // @ts-expect-error The Python return type resolves to the originating TypeScript class.
 const wrongPoint: string = make(4).x

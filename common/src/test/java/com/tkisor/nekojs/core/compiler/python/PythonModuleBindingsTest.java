@@ -33,7 +33,7 @@ class PythonModuleBindingsTest {
                 result = remove(lib.case)
                 """);
         assertTrue(provider.contains("export { __neko$case as case, __neko$delete as delete, __neko$default as default, _private };"), provider);
-        assertTrue(consumer.contains("import { case as __neko$case, delete as remove, default as __neko$default } from './lib';"), consumer);
+        assertTrue(consumer.contains("import { case as __nekoImport$case, delete as __nekoImport$remove, default as __nekoImport$default } from './lib';"), consumer);
         assertTrue(consumer.contains("var result = remove(lib.case);"), consumer);
     }
 
@@ -49,7 +49,7 @@ class PythonModuleBindingsTest {
                 """);
         assertTrue(js.contains("[len(xs), print(xs), range(1), str(xs)]"), js);
         assertTrue(js.contains("[t.append(1), t.upper(), t.join(xs), t.replace(1)]"), js);
-        assertTrue(js.contains("return __nekoMethod(t, \"upper\", __nekoMethod_upper)();"), js);
+        assertTrue(js.contains("return __nekoMethod(t, \"upper\", __nekoMethod_upper, 0, 0)();"), js);
         assertFalse(js.contains("__nekoLen") || js.contains("__nekoPyStr") || js.contains("__nekoReplace"), js);
 
         js = py("def len(x):\n    return x\nsize = len(a)\n");
@@ -62,17 +62,17 @@ class PythonModuleBindingsTest {
     @Test
     void shadowedExceptionNamesAreLocalToTheirScope() throws Exception {
         String js = py("def f(ValueError):\n    return ValueError(1)\nx = ValueError('outside')\n");
-        assertTrue(js.contains("return ValueError(1);"), js);
+        assertTrue(js.contains("return __neko$ValueError(1);"), js);
         assertTrue(js.contains("var x = new ValueError(\"outside\");"), js);
         js = py("from lib import ValueError\nx = ValueError(1)\ny = a + b\n");
-        assertTrue(js.contains("ValueError as __neko$ValueError"), js);
+        assertTrue(js.contains("var __neko$ValueError = __nekoImport$ValueError;"), js);
         assertTrue(js.contains("var x = __neko$ValueError(1);"), js);
     }
 
     @Test
     void repeatedImportsAreUniqueAndConflictsPointToBothStatements() throws Exception {
         String js = py("import lib\nimport lib\nfrom a import x, x, y\nfrom a import x\n");
-        assertEquals("import * as lib from './lib';\nimport { x, y } from './a';\n", js);
+        assertEquals("import * as lib from './lib';\nimport { x as __nekoImport$x, y as __nekoImport$y } from './a';\nvar x = __nekoImport$x;\nvar y = __nekoImport$y;\n", js);
         for (String src : new String[]{"import a.shared\nimport b.shared",
                 "from a import x\nfrom b import y as x", "from a import x\nx = 2",
                 "x = 2\nfrom a import x", "from a import x\nx += 1", "from a import x\ndef x():\n    pass"}) {
@@ -84,8 +84,8 @@ class PythonModuleBindingsTest {
     @Test
     void generatedHelpersAndTemporariesCannotCaptureUserBindings() throws Exception {
         String js = py("from lib import __nekoLen, __neko_py_t0\na = b = len(xs)\nresult = __neko_py_t0\n");
-        assertTrue(js.contains("__nekoLen as __neko$__nekoLen"), js);
-        assertTrue(js.contains("__neko_py_t0 as __neko$__neko_py_t0"), js);
+        assertTrue(js.contains("var __neko$__nekoLen = __nekoImport$__nekoLen;"), js);
+        assertTrue(js.contains("var __neko$__neko_py_t0 = __nekoImport$__neko_py_t0;"), js);
         assertTrue(js.contains("var result = __neko$__neko_py_t0;"), js);
         assertTrue(js.contains("__nekoLen(xs)"), js);
     }

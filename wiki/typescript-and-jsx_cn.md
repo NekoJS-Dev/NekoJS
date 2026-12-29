@@ -34,7 +34,7 @@ ServerEvents.recipes(event => {
 
 执行 `/nekojs reload` 生效，和 `.js` 文件一样。
 
-**加载时默认提示能确定的局部类型冲突。** 比如 `const speed: number = "8"` 会触发 `NEKO-1034`。脚本仍然运行，`speed` 仍是字符串。检查范围包括显式注解、`satisfies`、简单对象和数组、同一文件内的函数调用和返回值，以及 automatic 模式下的本地 TSX 组件属性。动态值、断言和未解析的导入类型可能没有提示。
+**加载时默认提示能确定的局部类型冲突。** 比如 `const speed: number = "8"` 会触发 `NEKO-1034`。脚本仍然运行，`speed` 仍是字符串。检查范围包括显式注解、`satisfies`、简单对象和数组、同一文件内的函数调用和返回值。classic 和 automatic 两种模式都会检查本地 TSX 组件的属性和子元素。动态值、断言和未解析的导入类型可能没有提示。
 
 在 [引擎配置](configuration_cn) 的 `[typeChecking]` 下设置 `mode = "off"` 可以关闭提示。要检查整个项目，执行 `/nekojs probe` 后用 VS Code 打开脚本目录。
 
@@ -50,8 +50,9 @@ ServerEvents.recipes(event => {
 | 可选参数 `name?: T`、函数重载签名、`implements` | 去掉 |
 | `public`、`private`、`protected`、`readonly`、`abstract`、`override` | 去掉修饰符，保留 `static` |
 | 参数属性 `constructor(public x: number)` | 在其他实例字段之前定义，在构造器中赋值。派生类需要一条独立的顶层 `super(...)` 语句 |
-| `enum`、`const enum` | 转成普通对象 |
+| `enum`、`const enum` | 生成普通对象。数值成员支持反向查找，字符串成员只保留从名称到值的映射 |
 | `namespace` | 同名声明共用一个对象。导出的可变成员保持同步，内部赋值和外部赋值都能被另一侧读取 |
+| `class Counter { accessor value: number = 0 }` | 为每个实例生成私有存储以及读取和写入方法。加上 `static` 时，存储属于类 |
 
 <a id="wiki-section-4"></a>
 ### 不支持的写法
@@ -90,7 +91,11 @@ const config: ModConfig = { version: 1, items: ['minecraft:stone'] }
 console.info(`配置版本 ${config.version}`)
 ```
 
-多文件的写法见 [模块系统](module-system_cn)。
+开启 ES 模块时，即使文件里只有 `import type` 或 `export interface`，文件也会作为 ES 模块执行。类型导入不会加载对应文件。显式使用 `module.exports` 或 `exports` 的 CommonJS 脚本仍可使用类型声明。
+
+在 `.ts` 或 `.tsx` 中写 `import { value } from './base.js'` 时，先查找 `base.js`，找不到时再按顺序查找 `base.ts` 和 `base.tsx`。也可以直接写源文件的扩展名。多文件的写法见 [模块系统](module-system_cn)。
+
+`import defer * as tools from './tools.ts'` 会在链接时检查依赖，首次读取 `tools` 的普通导出属性时才执行同步模块。含顶层 `await` 的依赖会提前执行。延迟导入和普通导入共享同一个模块实例。
 
 **校验 JSON 数据**时，在定义类型的同一个文件里直接导入 `Schema`，把生成的校验器作为普通值导出。需要开启 ES 模块。
 
@@ -170,14 +175,18 @@ jsxAutomaticRuntime = true
 
 开启后，JSX 会从内置模块 `nekojs/jsx-runtime` 导入 `jsx`、`jsxs` 和 `Fragment`，写法和 React 17 之后的 JSX 一样。这个模块随 NekoJS 提供，不需要往 `node_modules` 里放任何东西。[JSX 客户端 UI](jsx-client-ui_cn) 用的就是这个模块。
 
-两种方式的区别：
+在文件开头的块注释中写 `/** @jsxRuntime classic */` 或 `/** @jsxRuntime automatic */` 可以单独选择模式。在 classic 模式下，`/** @jsx Kit.create */` 指定元素工厂，`/** @jsxFrag Kit.Fragment */` 让工厂接收片段类型。在 automatic 模式下，`/** @jsxImportSource my-ui */` 从 `my-ui/jsx-runtime` 导入辅助函数。
+
+两种方式的区别如下。
 
 | | classic（默认） | automatic |
 |---|---|---|
 | 编译成 | `__nekoJsxFactory(...)` | `jsx(...)` / `jsxs(...)` |
 | 子元素 | 作为额外参数传入 | 放在 `props.children` 里 |
-| `key` 属性 | 留在 props 里 | 单独作为第三个参数 |
-| 能否自定义 | 替换两个全局函数即可 | 使用内置模块，不能替换 |
+| 显式 `key` 属性 | 在 props 里传给工厂 | 单独作为第三个参数传给工厂 |
+| 自定义工厂 | 可替换两个全局函数 | 使用 `nekojs/jsx-runtime` 模块 |
+
+内置工厂把 `key` 存在节点的 `key` 字段上。组件收到的 `props` 里没有 `key`。如果组件也需要这个值，请用另一个属性名传入。
 
 属性、展开属性和 `key` 按源码从左到右求值，然后计算子元素。升级时请检查有副作用的表达式。例如，`i` 初值为 `0` 时，`<label key={i++}>{i++}</label>` 在 automatic 模式下得到的键是 `"0"`，子元素是 `1`。显式 `key` 的值为 `undefined` 时，内置运行时会使用展开属性提供的 `key`。
 

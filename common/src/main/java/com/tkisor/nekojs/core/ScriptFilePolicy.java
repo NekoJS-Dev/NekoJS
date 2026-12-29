@@ -34,6 +34,19 @@ public final class ScriptFilePolicy {
                 || compilers.isSupportedScriptExtension(name.substring(dot)));
     }
 
+    /// A relative JavaScript specifier in TypeScript can name the file that would
+    /// have been emitted by tsc. Only consider registered, executable sources.
+    public List<Path> sourceCandidates(Path importer, Path requested) {
+        if (importer == null || importer.getFileName() == null || requested.getFileName() == null) return List.of();
+        String parent = importer.getFileName().toString().toLowerCase(Locale.ROOT);
+        String name = requested.getFileName().toString();
+        if (!(parent.endsWith(".ts") || parent.endsWith(".tsx"))
+                || !name.toLowerCase(Locale.ROOT).endsWith(".js")) return List.of();
+        String stem = name.substring(0, name.length() - 3);
+        return List.of(requested.resolveSibling(stem + ".ts"), requested.resolveSibling(stem + ".tsx"))
+                .stream().filter(this::isSupportedScriptFile).toList();
+    }
+
     public List<String> supportedExtensionsInOrder() {
         var extensions = new LinkedHashSet<>(compilers.supportedExtensionsInOrder());
         extensions.addAll(explicitExtensions);

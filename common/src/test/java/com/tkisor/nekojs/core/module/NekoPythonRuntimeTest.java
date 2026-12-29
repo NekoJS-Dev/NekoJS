@@ -334,7 +334,7 @@ class NekoPythonRuntimeTest {
 
         NekoPreparedModule prepared = cache.prepare(entry);
         assertEquals("python", prepared.languageId());
-        assertTrue(prepared.code().contains("import { absent_name }"), prepared.code());
+        assertTrue(prepared.code().contains("import { absent_name as __nekoImport$absent_name }"), prepared.code());
         assertEquals(NekoModuleMode.ESM, prepared.mode());
 
         IOException failure = assertThrows(IOException.class,
@@ -467,6 +467,112 @@ class NekoPythonRuntimeTest {
         assertEquals(1, exports.getMember("first").asInt(), "module state must be shared across imports");
         assertEquals(2, exports.getMember("second").asInt(),
                 "the imported Python module must be evaluated once, like any other module identity");
+    }
+
+    @Test
+    void namedImportsCaptureValuesWhileNamespaceMembersRemainLive() throws Exception {
+        write("counter.ts", """
+                export let current = 1
+                export const items: number[] = []
+                export function bump() { current++; items.push(current) }
+                """);
+        write("snapshots.py", """
+                from counter import current, items, bump
+                import counter
+                bump()
+                captured = current
+                live = counter.current
+                first = items[0]
+                from counter import current
+                refreshed = current
+                """);
+        Value entry = asValue(host.loadEntry("./server_scripts/src/snapshots.py"));
+        assertEquals(1, entry.getMember("captured").asInt());
+        assertEquals(2, entry.getMember("live").asInt());
+        assertEquals(2, entry.getMember("first").asInt());
+        assertEquals(2, entry.getMember("refreshed").asInt());
+    }
+
+    @Test
+    void readingAnImportBeforeItsStatementRaisesPythonNameError() throws Exception {
+        write("later.py", "answer = 42\n");
+        write("early.py", """
+                try:
+                    observed = helper.answer
+                except NameError:
+                    observed = 'unbound'
+                import later as helper
+                loaded = helper.answer
+                """);
+        Value entry = asValue(host.loadEntry("./server_scripts/src/early.py"));
+        assertEquals("unbound", entry.getMember("observed").asString());
+        assertEquals(42, entry.getMember("loaded").asInt());
+    }
+
+    @Test
+    void deferredImportsObserveStatementOrderAndShareTheNormalModuleCache() throws Exception {
+        write("order/logs.py", "events = []\n");
+        write("order/plugin.py", """
+                from logs import events
+                events.append('registered')
+                if True:
+                    tag = 'ready'
+                """);
+        write("order/start.py", """
+                from logs import events
+                events.append('before')
+                import plugin
+                from plugin import tag
+                events.append('after')
+                trace = ','.join(events)
+                label = plugin.tag + ':' + tag
+                """);
+        Value entry = asValue(host.loadEntry("./server_scripts/src/order/start.py"));
+        assertEquals("before,registered,after", entry.getMember("trace").asString());
+        assertEquals("ready:ready", entry.getMember("label").asString());
+        write("order/plugin.py", "tag = 'changed'\n");
+        Value reloaded = asValue(host.loadEntry("./server_scripts/src/order/start.py"));
+        assertEquals("changed:changed", reloaded.getMember("label").asString());
+    }
+
+    @Test
+    void exceptionAncestryAndActiveHandlersCrossPythonModuleBoundaries() throws Exception {
+        write("errors/source.py", """
+                class Missing(KeyError): pass
+                def fail(): raise Missing('key')
+                def again(): raise
+                """);
+        write("errors/consumer.py", """
+                from source import fail, again
+                class Missing(KeyError): pass
+                try:
+                    try: fail()
+                    except Missing: state = 'unrelated'
+                    except LookupError as error:
+                        if isinstance(error, KeyError): again()
+                except KeyError: state = 'propagated'
+                """);
+        Value entry = asValue(host.loadEntry("./server_scripts/src/errors/consumer.py"));
+        assertEquals("propagated", entry.getMember("state").asString());
+    }
+
+    @Test
+    void importedPythonClassesCanBeCalledDirectlyAndThroughAliases() throws Exception {
+        write("models.py", """
+                class Point:
+                    def __init__(self, n): self.n = n
+                    def value(self): return self.n
+                """);
+        write("draw.py", """
+                from models import Point
+                import models
+                make = Point
+                p = Point(3)
+                q = models.Point(4)
+                result = p.value() + q.value() + make(2).value()
+                """);
+        Value entry = asValue(host.loadEntry("./server_scripts/src/draw.py"));
+        assertEquals(9, entry.getMember("result").asInt());
     }
 
     // ---- Mixed Python, JS and ESM error attribution ----

@@ -97,7 +97,7 @@ class PythonExamplesSmokeTest {
         SourceMapRegistry.OriginalPosition mapped = registry.getMappedPosition(prepared.sourcePath(), 1, 1);
         assertEquals(prepared.sourcePath().replace('\\', '/'), mapped.path.replace('\\', '/'),
                 "the example must map back onto its authored .py file, not a generated virtual module");
-        assertTrue(prepared.code().contains("function describe"), prepared.code());
+        assertTrue(prepared.code().contains("var describe = __nekoFunction("), prepared.code());
         assertTrue(prepared.code().contains("./greet"), "the sibling import must stay a module import: " + prepared.code());
 
         NekoPreparedModule greet = cache.prepare(paths.serverScripts().resolve("examples/py/greet.py"));

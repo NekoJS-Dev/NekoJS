@@ -24,7 +24,7 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
     private final Map<String, Integer> generations = new ConcurrentHashMap<>();
     /// Script owners by virtual path. Shared modules have no entry.
     private final Map<String, ScriptType> types = new ConcurrentHashMap<>();
-    private final Map<String, Set<String>> cjsInteropVariants = new ConcurrentHashMap<>();
+    private final Map<String, Set<String>> variantsByModule = new ConcurrentHashMap<>();
 
     public NekoEsmVirtualModuleRegistry(Path gameRoot) {
         Path canonicalGameRoot = gameRoot.normalize().toAbsolutePath();
@@ -40,6 +40,12 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
         return path(moduleId).toUri();
     }
 
+    URI registeredUri(String filename) throws IOException {
+        String key = filename == null ? null : keyByFileName.get(filename);
+        if (key == null || !sources.containsKey(key)) throw new IOException("Virtual module is no longer available");
+        return Path.of(key).toUri();
+    }
+
     public URI register(String moduleId, String source) {
         Path path = path(moduleId);
         String key = path.toString();
@@ -51,7 +57,7 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
         if (type != null) {
             types.put(key, type);
         }
-        trackCjsInteropVariant(moduleId);
+        trackVariant(moduleId);
         return path.toUri();
     }
 
@@ -66,15 +72,17 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
         if (type != null) {
             types.putIfAbsent(key, type);
         }
-        trackCjsInteropVariant(moduleId);
+        trackVariant(moduleId);
     }
 
-    private void trackCjsInteropVariant(String moduleId) {
+    private void trackVariant(String moduleId) {
         if (moduleId == null) return;
-        int interopIdx = moduleId.indexOf("#cjs-interop");
-        if (interopIdx > 0) {
-            cjsInteropVariants.computeIfAbsent(moduleId.substring(0, interopIdx),
+        for (String suffix : List.of("#cjs-interop", "#esm-runtime", "#esm-deferred", "#namespace-capture")) {
+            int index = moduleId.indexOf(suffix);
+            if (index <= 0) continue;
+            variantsByModule.computeIfAbsent(moduleId.substring(0, index),
                     ignored -> ConcurrentHashMap.newKeySet()).add(moduleId);
+            return;
         }
     }
 
@@ -130,7 +138,7 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
     public void invalidate(String moduleId) {
         if (moduleId == null || moduleId.isBlank()) return;
         invalidateSingle(moduleId);
-        Set<String> variants = cjsInteropVariants.remove(moduleId);
+        Set<String> variants = variantsByModule.remove(moduleId);
         if (variants != null) {
             for (String variant : variants) {
                 invalidateSingle(variant);
@@ -155,7 +163,7 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
         keyByFileName.clear();
         generations.clear();
         types.clear();
-        cjsInteropVariants.clear();
+        variantsByModule.clear();
     }
 
     /// Clears modules and generation counters for one script type, leaving shared modules
@@ -178,7 +186,7 @@ public final class NekoEsmVirtualModuleRegistry implements NekoVirtualModuleView
             types.remove(key);
         }
         generations.keySet().removeIf(moduleId -> scriptTypeOf(moduleId) == type);
-        cjsInteropVariants.keySet().removeIf(moduleId -> scriptTypeOf(moduleId) == type);
+        variantsByModule.keySet().removeIf(moduleId -> scriptTypeOf(moduleId) == type);
     }
 
     public Path root() {

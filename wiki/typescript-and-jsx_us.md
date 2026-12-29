@@ -34,7 +34,7 @@ ServerEvents.recipes(event => {
 
 Run `/nekojs reload` to apply it, just like a `.js` file.
 
-**By default, NekoJS warns about clear local type mismatches at load time.** For example, `const speed: number = "8"` triggers `NEKO-1034`. The script still runs and `speed` remains a string. Checks cover explicit annotations, `satisfies`, simple objects and arrays, calls and return values of local functions, and props of local TSX components in automatic mode. Dynamic values, assertions and unresolved imported types can pass without a warning.
+**By default, NekoJS warns about clear local type mismatches at load time.** For example, `const speed: number = "8"` triggers `NEKO-1034`. The script still runs and `speed` remains a string. Checks cover explicit annotations, `satisfies`, simple objects and arrays, and calls and return values of local functions. Both Classic and Automatic check props and children of local TSX components. Dynamic values, assertions and unresolved imported types can pass without a warning.
 
 To disable these warnings, set `mode = "off"` under `[typeChecking]` in the [engine configuration](configuration_us). For project-wide checks, run `/nekojs probe` and open the script folder in VS Code.
 
@@ -50,8 +50,9 @@ To disable these warnings, set `mode = "off"` under `[typeChecking]` in the [eng
 | Optional parameters `name?: T`, overload signatures, `implements` | Removed |
 | `public`, `private`, `protected`, `readonly`, `abstract`, `override` | Modifier removed, `static` kept |
 | Parameter properties `constructor(public x: number)` | Define fields before other instance fields and assign their values in the constructor. A derived class needs one standalone top-level `super(...)` statement |
-| `enum`, `const enum` | Turned into a plain object |
+| `enum`, `const enum` | Compiled to an object. Numeric members support reverse lookup. String members map names to values only |
 | `namespace` | Declarations with the same name share an object. Writes to an exported variable are visible both inside and outside the namespace |
+| `class Counter { accessor value: number = 0 }` | Creates private storage for each instance and a getter and setter. A `static` accessor stores its value on the class |
 
 <a id="wiki-section-4"></a>
 ### Unsupported syntax
@@ -90,7 +91,11 @@ const config: ModConfig = { version: 1, items: ['minecraft:stone'] }
 console.info(`Config version ${config.version}`)
 ```
 
-For working with several files, see [Module system](module-system_us).
+With ES modules enabled, a file whose only module declarations are `import type` or `export interface` still runs as an ES module. A type-only import never loads its target. CommonJS scripts that explicitly use `module.exports` or `exports` can still include type declarations.
+
+In a `.ts` or `.tsx` file, `import { value } from './base.js'` looks for `base.js` first, then `base.ts` and `base.tsx` if the JavaScript file is missing. You can also write the source extension directly. See [Module system](module-system_us) for more on working with several files.
+
+`import defer * as tools from './tools.ts'` checks dependencies at link time. The first read of an ordinary export on `tools` runs the synchronous module. Dependencies with top-level `await` run eagerly. Deferred and regular imports share the same module instance.
 
 **To validate JSON data**, import `Schema` directly in the file that defines the type. Export the validator as a normal value. This requires ES modules.
 
@@ -170,14 +175,18 @@ Restart the game, then run `/nekojs probe` again to update the editor settings.
 
 In this mode, JSX imports `jsx`, `jsxs` and `Fragment` from the built-in module `nekojs/jsx-runtime`, the same way JSX works since React 17. The module ships with NekoJS; you do not put anything in `node_modules`. [JSX client UI](jsx-client-ui_us) uses this module.
 
-How the two modes differ:
+You can select a mode for one file with `/** @jsxRuntime classic */` or `/** @jsxRuntime automatic */` in a leading block comment. In classic mode, `/** @jsx Kit.create */` selects the factory and `/** @jsxFrag Kit.Fragment */` passes the fragment type to that factory. In automatic mode, `/** @jsxImportSource my-ui */` imports the helpers from `my-ui/jsx-runtime`.
+
+The two modes differ in the following ways.
 
 | | Classic (default) | Automatic |
 |---|---|---|
 | Compiles to | `__nekoJsxFactory(...)` | `jsx(...)` / `jsxs(...)` |
 | Children | Passed as extra arguments | Placed in `props.children` |
-| `key` prop | Stays in props | Passed separately as the third argument |
-| Customising | Replace the two global functions | Uses the built-in module; cannot be replaced |
+| Explicit `key` | Passed to the factory in props | Passed to the factory as the third argument |
+| Custom factories | Replace the two global functions | Uses the `nekojs/jsx-runtime` module |
+
+The built-in factories store `key` on the node. The component receives props without `key`. Pass the value under a separate prop name if the component needs it.
 
 Attributes, spreads and `key` are evaluated from left to right before children. Check expressions with side effects when upgrading. With `i` initially `0`, `<label key={i++}>{i++}</label>` in Automatic mode has key `"0"` and child `1`. If the explicit `key` is `undefined`, the built-in runtime uses the `key` supplied by spread props.
 

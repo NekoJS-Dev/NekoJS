@@ -67,26 +67,14 @@
   }
 
   function createJsxElement(type, props, ...children) {
-    const normalizedChildren = normalizeJsxChildren(children)
-    const normalizedProps = props == null ? {} : { ...props }
-    if (normalizedChildren.length === 1) {
-      normalizedProps.children = normalizedChildren[0]
-    } else if (normalizedChildren.length > 1) {
-      normalizedProps.children = normalizedChildren
-    }
-    return Object.freeze({
-      $$nekoJsx: true,
-      type,
-      key: null,
-      props: Object.freeze(normalizedProps),
-      children: Object.freeze(normalizedChildren.slice()),
-      // Keep the legacy tag alias for scripts that inspect classic JSX values directly.
-      tag: type
-    })
+    // The external classic transform passes its fragment factory as the tag.
+    if (type === createJsxFragment) type = modules['nekojs/jsx-runtime'].Fragment
+    const node = modules.nekojs.createElement(type, props, ...normalizeJsxChildren(children))
+    return Object.freeze({ ...node, tag: type })
   }
 
   function createJsxFragment(...children) {
-    return createJsxElement(Symbol.for('nekojs.jsx.fragment'), null, ...children)
+    return createJsxElement(createJsxFragment, null, ...children)
   }
 
   globalThis.__nekoJsxFactory = globalThis.__nekoJsxFactory || createJsxElement

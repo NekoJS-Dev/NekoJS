@@ -122,4 +122,114 @@ class TypeScriptErasureValueTest {
         }
         return erased;
     }
+
+    private static String lower(String source) {
+        return EcmaDialect.TYPESCRIPT.compile(Path.of("lowered.ts"), source, CompileOptions.DEFAULT).code();
+    }
+
+    @Test void comparisonsAndContextualKeywordsPreserveSideEffects() {
+        String js = lower("""
+                let runs = 0, calls = 0;
+                const declare = {}, ready = true;
+                function run() { runs++; return Object; }
+                declare
+                run()
+                declare instanceof run()
+                const a: any = Object.assign(() => { calls++; return 99 }, {valueOf: () => 1});
+                const b = 3;
+                function id<T>(x:T){ return x }
+                [a < b > !(ready), calls, runs, id<number> === id].join(",")
+                """);
+        try (var execution = CompilerExecutionAssertions.eval(js)) {
+            assertEquals("true,0,2,true", execution.value().asString());
+        }
+    }
+
+    @Test void erasingTypesPreservesStatementAndExpressionBoundaries() {
+        String js = lower("""
+                const records = []
+                type Ignore = string
+                [1,2].forEach(n=>records.push(n))
+                const get = () => <{ms:number}>{ms:5}
+                const f = (n:number):
+                    number => n+1;
+                function r(){return <
+                  number> 7}
+                try { throw <
+                  number> 9 } catch(n){ records.push(n) }
+                const a = 2 ** 3 as number ** 2, b = -2 satisfies number ** 2;
+                const c = 1 + 2 as number * 3;
+                [records.join(""),get().ms,f(3),r(),a,b,c].join(",")
+                """);
+        try (var execution = CompilerExecutionAssertions.eval(js)) {
+            assertEquals("129,5,4,7,64,4,9", execution.value().asString());
+        }
+    }
+
+    @Test void nestedInAndContextualTypeMembersHaveTheirOwnGrammar() {
+        String js = lower("""
+                type asserts = number;
+                type Unpack<T> = T extends [infer N extends number] ? N : never;
+                interface I { get "name"(): string; get [Symbol.toStringTag](): string }
+                function check(n:asserts): asserts n is number {}
+                function* ask() { return true ? yield : 9 }
+                class Dict {
+                    [key: string]: number;
+                    "constructor"(public x: number) {}
+                    declare
+                    ping(){return this.x}
+                }
+                for (check('x' in {});false;) {}
+                for ({key:'x' in {}};false;) {}
+                for (true ? 'x' in {} : false;false;) {}
+                const g=ask(); g.next(); new Dict(g.next(5).value).ping()
+                """);
+        try (var execution = CompilerExecutionAssertions.eval(js)) {
+            assertEquals(5, execution.value().asInt());
+        }
+        for (String statement : new String[]{"import {type as}", "import {type as as Alias}", "export {type as as Alias}"}) {
+            CompilerExecutionAssertions.parseModule(erase(statement + " from './defs';"));
+        }
+    }
+
+    @Test void autoAccessorsKeepPrivateStorageAndEvaluateComputedNamesOnce() {
+        String js = lower("""
+                let calls = 0, __accessorKey = 'safe';
+                function key() { calls++; return 'field' }
+                class Example {
+                    accessor n: number = 2
+                    #__accessor = 10
+                    accessor [key() as string]: number = this.n * 3
+                    accessor #inner: number = 4
+                    static accessor total: number = 5
+                    accessor = 8
+                    read(){return this.#inner + this.#__accessor}
+                }
+                class Child extends Example {}
+                const a = new Example(), b = new Child();
+                a.n = 3; b.field = 0; Child.total++;
+                const d = Object.getOwnPropertyDescriptor(Example.prototype, "n");
+                [a.n, b.n, Object.hasOwn(a, "n"), d.enumerable, !!d.get, !!d.set, a.field, b.field,
+                 a.read(), a.accessor, calls, __accessorKey, Example.total, Child.total].join(",")
+                """);
+        try (var execution = CompilerExecutionAssertions.eval(js)) {
+            assertEquals("3,2,false,false,true,true,6,0,14,8,1,safe,6,6", execution.value().asString());
+        }
+    }
+
+    @Test void accessorAcrossALineBreakIsStillAFieldName() {
+        String js = lower("""
+                class C {
+                    accessor
+                    name = 'test'
+                    accessor 'count': number
+                }
+                const c = new C();
+                [Object.hasOwn(c, "accessor"), c.name, Object.hasOwn(c, 'count'), c.count === undefined].join(",")
+                """);
+        try (var execution = CompilerExecutionAssertions.eval(js)) {
+            assertEquals("true,test,false,true", execution.value().asString());
+        }
+    }
+
 }

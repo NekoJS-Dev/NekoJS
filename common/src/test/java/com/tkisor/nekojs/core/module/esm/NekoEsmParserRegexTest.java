@@ -149,7 +149,7 @@ class NekoEsmParserRegexTest {
                 """;
         var ast = new NekoEsmParser(Path.of("test.mjs"), src).parse();
         assertTrue(ast.topLevelAwait());
-        assertEquals(List.of(NekoEsmRuntimeExpressionKind.DYNAMIC_IMPORT, NekoEsmRuntimeExpressionKind.IMPORT_META_RESOLVE,
+        assertEquals(List.of(NekoEsmRuntimeExpressionKind.DYNAMIC_IMPORT, NekoEsmRuntimeExpressionKind.IMPORT_META,
                         NekoEsmRuntimeExpressionKind.DYNAMIC_IMPORT),
                 ast.runtimeExpressions().stream().map(NekoEsmRuntimeExpression::kind).toList());
         assertEquals("addon:two", ast.runtimeExpressions().getLast().specifier());
@@ -159,4 +159,40 @@ class NekoEsmParserRegexTest {
         int slash = src.indexOf('/');
         return NekoSourceLexerBase.looksLikeRegexStart(src, src.length(), slash);
     }
+
+    @Test
+    void awaitFollowsFunctionBoundariesInsteadOfDelimiterDepth() {
+        for (String body : List.of(
+                "const f = async () => await work()",
+                "export const f = async () => (await work())",
+                "export const f = { async call() { if (true) await work() } }",
+                "const f = (async () => { const g = async () => await work(); return g() })",
+                "const f = { await: 1, import() {}, get meta() { return this.await } }",
+                "const f = `await ${async () => await work()}`",
+                "const f = () => /await import(x)/")) {
+            assertFalse(new NekoEsmParser(Path.of("a.js"), body).parse().topLevelAwait(), body);
+        }
+        for (String body : List.of(
+                "if (true) { await work() }", "const a = (await work())",
+                "export const a = [await work()]",
+                "const f = async () => await work()\nawait work()",
+                "const f = true ? async () => await work() : await work()",
+                "const a = `one ${`two ${await work()}`}`",
+                "for await (const x of xs) {}")) {
+            var ast = new NekoEsmParser(Path.of("a.js"), body).parse();
+            assertTrue(ast.topLevelAwait(), body);
+            assertTrue(ast.module(), body);
+        }
+    }
+
+    @Test
+    void templateSubstitutionsPreserveOffsetsAndSkipLiteralAndRegexText() {
+        String src = "`import('ignored') ${`${import.meta.filename}`} ${import('./a\\x2ejs')} ${/await/.test('x')}`";
+        var ast = new NekoEsmParser(Path.of("a.js"), src).parse();
+        assertFalse(ast.topLevelAwait());
+        assertEquals(List.of("import.meta", "import"), ast.runtimeExpressions().stream()
+                .map(item -> src.substring(item.span().start(), item.span().end())).toList());
+        assertEquals("./a.js", ast.runtimeExpressions().getLast().specifier());
+    }
+
 }

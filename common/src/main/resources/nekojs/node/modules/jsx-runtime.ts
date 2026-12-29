@@ -15,7 +15,7 @@ export interface NekoJsxRuntime {
 export type NekoUiProfile = 1 | 2 | 3 | 4 | 5 | 6
 export type NekoUiPrimitive = 'screen' | 'panel' | 'row' | 'column' | 'stack' | 'scroll' | 'label' | 'button' | 'input' | 'slider' | 'image' | 'spacer' | 'dialog' | 'item' | 'workspace' | 'window'
 // VNodes store heterogeneous components; factories infer each component's actual props.
-export type NekoUiJsxType = NekoUiPrimitive | NekoUiComponent<never> | symbol
+export type NekoUiJsxType = NekoUiPrimitive | NekoUiComponent<never> | NekoUiFragment
 export type NekoUiLayoutSize = number | 'auto' | 'fill' | `${number}%`
 export type NekoUiResponsive<T> = T | { readonly base?: T; readonly profiles?: Partial<Record<NekoUiProfile, T>> }
 export type NekoUiEventName = 'onClick' | 'onRelease' | 'onScroll' | 'onKey' | 'onTextInput' | 'onFocus' | 'onBlur' | 'onChange' | 'onSubmit' | 'onDismiss' | 'onMove' | 'onActivate' | 'onResize' | 'onMinimize' | 'onMaximize' | 'onRestore'
@@ -263,6 +263,7 @@ export type NekoUiSelectProps = NekoUiControlProps & {
 export type NekoUiToggle = (props: NekoUiToggleProps) => NekoVNode
 export type NekoUiSlider = (props: NekoUiSliderProps) => NekoVNode
 export type NekoUiSelect = (props: NekoUiSelectProps) => NekoVNode
+export type NekoUiText = string | number | boolean | null | undefined | readonly NekoUiText[]
 export type NekoUiRenderable = NekoVNode | string | number | boolean | null | undefined | readonly NekoUiRenderable[]
 export interface NekoUiTab {
   value: string
@@ -319,8 +320,8 @@ export type NekoUiPrimitivePropsByType = {
   workspace: NekoUiSharedProps
   window: Omit<NekoUiSharedProps, 'width' | 'height' | 'minWidth' | 'minHeight' | 'maxWidth' | 'maxHeight'> & { id: string; title: string; x: number; y: number; width: number; height: number; minWidth?: number; minHeight?: number; maxWidth?: number; maxHeight?: number; responsiveRect?: NekoUiWindowResponsiveRect; mode?: 'normal' | 'maximized'; active?: boolean; draggable?: boolean; closable?: boolean; titlebarHeight?: number; titlebarButtonWidth?: number; titlebarTitle?: boolean; resizable?: boolean; minimizable?: boolean; maximizable?: boolean; onResize?: (event: NekoUiWindowResizeEvent) => void; onMinimize?: NekoUiEventCallback; onMaximize?: NekoUiEventCallback; onRestore?: NekoUiEventCallback }
   scroll: NekoUiSharedProps & { scrollX?: NekoUiResponsive<boolean>; scrollY?: NekoUiResponsive<boolean>; scrollOffset?: NekoUiResponsive<number> }
-  label: NekoUiSharedProps & { text?: string; color?: string | number; fontSize?: NekoUiResponsive<number>; font?: NekoUiResponsive<string>; wrap?: boolean; truncate?: boolean; preserveWhitespace?: boolean }
-  button: NekoUiSharedProps & { text?: string; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
+  label: Omit<NekoUiSharedProps, 'children'> & { children?: NekoUiText; text?: string; color?: string | number; fontSize?: NekoUiResponsive<number>; font?: NekoUiResponsive<string>; wrap?: boolean; truncate?: boolean; preserveWhitespace?: boolean }
+  button: Omit<NekoUiSharedProps, 'children'> & { children?: NekoUiText; text?: string; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
   input: NekoUiSharedProps & { value?: string; placeholder?: string; maxLength?: number; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
   slider: NekoUiSharedProps & { value?: number; min?: number; max?: number; step?: number; disabled?: boolean; tooltip?: string; appearance?: NekoUiControlAppearance }
   image: NekoUiSharedProps & { resource?: string; fit?: 'contain' | 'cover' | 'stretch'; opacity?: number; icon?: string; crop?: NekoUiCrop }
@@ -331,16 +332,17 @@ export type NekoUiPrimitivePropsByType = {
 export type NekoUiPrimitiveProps = NekoUiPrimitivePropsByType[NekoUiPrimitive]
 export type NekoUiElementProps<T extends NekoUiJsxType> = T extends NekoUiPrimitive ? NekoUiPrimitivePropsByType[T] : T extends (props: infer P) => unknown ? P : object
 
-export type NekoUiJsxFactory = <T extends NekoUiJsxType>(type: T, props: NekoUiElementProps<T> | null, key?: string | number) => NekoVNode
+export type NekoUiFactoryProps<T extends NekoUiJsxType> = NekoUiElementProps<T> | ({} extends NekoUiElementProps<T> ? null : never)
+export type NekoUiJsxFactory = <T extends NekoUiJsxType>(type: T, props: NekoUiFactoryProps<T>, key?: string | number) => NekoVNode
 
-export interface NekoUiFragment {
-  (props: object): NekoVNode
-}
+// JSX requires a signature for <Fragment>. A never receiver excludes direct calls.
+export type NekoUiFragment = symbol & ((this: never, props: { children?: NekoUiRenderable }) => NekoVNode)
 
 export declare namespace JSX {
-  type ElementType = NekoUiPrimitive | NekoUiComponent<never>
+  type ElementType = NekoUiJsxType
   interface Element extends NekoVNode {}
   interface ElementChildrenAttribute { children: {} }
+  interface IntrinsicAttributes { key?: string | number }
   interface IntrinsicElements {
     screen: NekoUiPrimitivePropsByType['screen']
     panel: NekoUiPrimitivePropsByType['panel']
@@ -361,6 +363,18 @@ export declare namespace JSX {
   }
 }
 
+declare global {
+  function __nekoJsxFactory<T extends NekoUiJsxType>(type: T, props: NekoUiFactoryProps<T>, ...children: NekoUiRenderable[]): NekoVNode
+  function __nekoJsxFragment(...children: NekoUiRenderable[]): NekoVNode
+  namespace __nekoJsxFactory.JSX {
+    type ElementType = NekoUiJsxType
+    type Element = NekoVNode
+    type ElementChildrenAttribute = import('nekojs/jsx-runtime').JSX.ElementChildrenAttribute
+    type IntrinsicAttributes = import('nekojs/jsx-runtime').JSX.IntrinsicAttributes
+    type IntrinsicElements = NekoUiPrimitivePropsByType
+  }
+}
+
 export interface NekoUiRootOptions {
   id?: string
   viewport?: NekoUiViewportInput
@@ -370,7 +384,7 @@ export interface NekoUiApi {
   primitives(): readonly NekoUiPrimitive[]
   resolveViewport(input: NekoUiViewportInput): NekoUiViewport
   profileFor(input: NekoUiViewportInput): NekoUiProfile
-  element<T extends NekoUiJsxType>(type: T, props: NekoUiElementProps<T> | null, key?: string | number): NekoVNode
+  element<T extends NekoUiJsxType>(type: T, props: NekoUiFactoryProps<T>, key?: string | number): NekoVNode
   createSignal<T>(initial: T): NekoUiSignal<T>
   createStore<State extends Record<string, unknown>>(initial: State): NekoUiStore<State>
   createRoot(render: NekoUiRender, adapter: NekoUiHostAdapter, options?: NekoUiRootOptions): NekoUiRootHandle
@@ -445,8 +459,11 @@ function freezeValue(value, seen, child = false) {
   if (typeof value === 'function') return value
   if (isVNode(value) && Object.isFrozen(value)) return value
   if (typeof value !== 'object') throw new TypeError('VNode values must be script data or callbacks')
-  if (seen.has(value)) throw new TypeError('VNode props cannot contain cycles')
-  seen.add(value)
+  // Null marks an active traversal. Completed snapshots can be shared by sibling props.
+  const previous = seen.get(value)
+  if (previous === null) throw new TypeError('VNode props cannot contain cycles')
+  if (previous !== undefined) return previous
+  seen.set(value, null)
   let result
   if (Array.isArray(value)) {
     result = Object.freeze(value.map(item => freezeValue(item, seen, child)))
@@ -455,11 +472,13 @@ function freezeValue(value, seen, child = false) {
     if (prototype !== Object.prototype && prototype !== null) {
       throw new TypeError('VNode props cannot retain host objects')
     }
-    result = Object.create(null)
-    for (const name of Object.keys(value)) result[name] = freezeValue(value[name], seen)
+    result = Object.create(prototype)
+    for (const name of Object.keys(value)) {
+      Object.defineProperty(result, name, { value: freezeValue(value[name], seen), enumerable: true })
+    }
     Object.freeze(result)
   }
-  seen.delete(value)
+  seen.set(value, result)
   return result
 }
 
@@ -477,7 +496,7 @@ function createElement(type, props, key) {
   const merged = Object.create(null)
   if (props != null) {
     if (typeof props !== 'object' || Array.isArray(props)) throw new TypeError('JSX props must be an object or null')
-    const seen = new WeakSet()
+    const seen = new WeakMap()
     for (const name of Object.keys(props)) {
       if (name !== 'key') merged[name] = freezeValue(props[name], seen, name === 'children')
     }
@@ -495,11 +514,11 @@ function createElement(type, props, key) {
   })
 }
 
-function jsx<T extends NekoUiJsxType>(type: T, props: NekoUiElementProps<T> | null, key?: string | number): NekoVNode {
+function jsx<T extends NekoUiJsxType>(type: T, props: NekoUiFactoryProps<T>, key?: string | number): NekoVNode {
   return createElement(type, props, key)
 }
 
-function jsxs<T extends NekoUiJsxType>(type: T, props: NekoUiElementProps<T> | null, key?: string | number): NekoVNode {
+function jsxs<T extends NekoUiJsxType>(type: T, props: NekoUiFactoryProps<T>, key?: string | number): NekoVNode {
   return createElement(type, props, key)
 }
 
@@ -1390,7 +1409,7 @@ function markDirty(root) {
 function createSignal<T>(initialValue: T): NekoUiSignal<T> {
   function freezeSignalValue(input: T) {
     // A missing store key still needs a signal so its first write can invalidate readers.
-    return input === undefined ? undefined : freezeValue(input, new WeakSet())
+    return input === undefined ? undefined : freezeValue(input, new WeakMap())
   }
   let value = freezeSignalValue(initialValue)
   function observingRoots() {
@@ -1406,6 +1425,7 @@ function createSignal<T>(initialValue: T): NekoUiSignal<T> {
       return value
     },
     set: function (nextValue) {
+      if (Object.is(value, nextValue)) return false
       const next = freezeSignalValue(nextValue)
       const liveRoots = observingRoots()
       const offThread = liveRoots.find(root => !ownerThread(root.adapter))
@@ -1413,7 +1433,6 @@ function createSignal<T>(initialValue: T): NekoUiSignal<T> {
         if (!offThread.adapter.enqueue(() => signal.set(next))) throw new Error('Signal write rejected off the owner thread')
         return 'queued'
       }
-      if (Object.is(value, next)) return false
       value = next
       for (const root of liveRoots) markDirty(root)
       return true

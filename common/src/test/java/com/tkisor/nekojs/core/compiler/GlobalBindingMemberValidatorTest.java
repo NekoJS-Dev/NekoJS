@@ -357,14 +357,16 @@ class GlobalBindingMemberValidatorTest {
         validate(file("initializer-functions"),
                 "const first = function named(firstArg, secondArg) {\n"
                         + "  let localFirst, localSecond;\n"
-                        + "  firstArg.call(); secondArg.call(); localFirst.call(); localSecond.call();\n"
+                        + "  named(); firstArg.call(); secondArg.call(); localFirst.call(); localSecond.call();\n"
                         + "}, second = (arrowFirst, arrowSecond) => {\n"
                         + "  const nested = function(innerArg) { innerArg.call(); };\n"
                         + "  arrowFirst.call(); arrowSecond.call(); nested();\n"
                         + "}, third = function(lastArg) { lastArg.call(); }, compact = value=>value.call(), "
                         + "compactPair = (left,right)=>left.call(right);\n"
                         + "first(); second(); third(); named(); compact(); compactPair();\n");
-        assertTrue(reported.isEmpty(), "initializer declarations and parameters must stay known: " + reported);
+        assertEquals(1, reported.size(), reported.toString());
+        assertTrue(reported.getFirst().contains("Unknown identifier 'named'"),
+                "A named function expression must bind its name only inside its own body: " + reported);
     }
 
     @Test
@@ -487,4 +489,40 @@ class GlobalBindingMemberValidatorTest {
                         || m.contains("'group'") || m.contains("'keys'") || m.contains("'k'")),
                 "named function decl and its params must not be reported: " + reported);
     }
+
+    @Test
+    void lexicalScopesAndWritesControlHostOrigins() {
+        validate(file("write-flow"), """
+                function local(Utils, hidden) { Utils.notGlobal(); hidden(); }
+                let alias = Utils;
+                const captured = alias;
+                alias.firstTypo();
+                alias = {local(){return 3}};
+                alias.local();
+                captured.secondTypo();
+                hidden();
+                """);
+        for (String name : List.of("firstTypo", "secondTypo", "hidden")) {
+            assertTrue(reported.stream().anyMatch(message -> message.contains("'" + name + "'")), reported.toString());
+        }
+        assertEquals(3, reported.size(), reported.toString());
+    }
+
+    @Test
+    void preflightChecksInterpolationsButIgnoresLiteralTextAndRegexBodies() {
+        validate(file("lexical-boundaries"), """
+                const regex = /MissingThing.fake()/;
+                const description = 'class Ghost';
+                const t = `Utils.ignore() ${`${Utils.bad()}`}`;
+                Utils["\\u{73}erverTell"]("hello");
+                Ghost.send();
+                Item.of("ore").getId().padStart(5,"0");
+                Item.of("ore").getId().padStrat(5,"0");
+                """);
+        for (String name : List.of("bad", "Ghost", "padStrat")) {
+            assertTrue(reported.stream().anyMatch(message -> message.contains("'" + name + "'")), reported.toString());
+        }
+        assertEquals(3, reported.size(), reported.toString());
+    }
+
 }

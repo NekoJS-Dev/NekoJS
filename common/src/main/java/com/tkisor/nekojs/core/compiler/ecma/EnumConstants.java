@@ -9,6 +9,7 @@ import static com.tkisor.nekojs.core.compiler.ecma.Syntax.*;
 /// print their original JS, and dynamic initializers are never evaluated here.
 final class EnumConstants {
     final Map<String, Object> values = new LinkedHashMap<>();
+    boolean complete = true;
     private final String name;
     private int stringBudget = 1 << 20;
 
@@ -19,7 +20,11 @@ final class EnumConstants {
             case Scalar s -> s.value();
             case Constant c -> c.value();
             case Reference r -> values.get(r.name());
-            case Member m when m.receiver().name().equals(name) -> values.get(m.name());
+            case Member m -> {
+                if (m.receiver().name().equals(name)) yield values.get(m.name());
+                var owner = m.receiver().scope().resolve(m.receiver().name(), m.at());
+                yield owner == null || owner.enumeration == null ? null : owner.enumeration.values.get(m.name());
+            }
             default -> null;
         };
     }
@@ -38,8 +43,9 @@ final class EnumConstants {
 
     Value binary(int at, String operator, Value left, Value right) {
         Object a = value(left), b = value(right);
-        if (operator.equals("+") && a instanceof String x && b instanceof String y
-                && x.length() <= stringBudget - y.length()) {
+        if (operator.equals("+") && (a instanceof String || b instanceof String)) {
+            String x = text(a), y = text(b);
+            if (x == null || y == null || x.length() > stringBudget - y.length()) return new Unknown(at);
             stringBudget -= x.length() + y.length();
             return new Constant(at, x + y);
         }
@@ -50,6 +56,7 @@ final class EnumConstants {
             case "+" -> x + y;
             case "-" -> x - y;
             case "*" -> x * y;
+            case "**" -> Math.pow(x, y);
             case "/" -> x / y;
             case "%" -> x % y;
             case "&" -> int32(x) & int32(y);
@@ -61,6 +68,11 @@ final class EnumConstants {
             default -> Double.NaN;
         };
         return Double.isFinite(result) ? new Constant(at, result) : new Unknown(at);
+    }
+
+    static String text(Object value) {
+        if (value instanceof Double number) return Literals.propertyNumber(number);
+        return value instanceof String text ? text : null;
     }
 
     /// ECMAScript truncates modulo 2^32. A direct double-to-int cast saturates.

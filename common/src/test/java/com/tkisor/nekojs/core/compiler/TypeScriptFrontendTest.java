@@ -292,8 +292,7 @@ class TypeScriptFrontendTest {
         // also strip export, otherwise the leftover export inside the IIFE body is a syntax error
         String src = "namespace N { export interface I { x: number } export const v = 1 }";
         String out = EcmaDialect.TYPESCRIPT.compile(Path.of("test.ts"), src, CompileOptions.DEFAULT).code();
-        // N.v must be exported as N.v = v, which shows the const member was handled
-        assertTrue(out.contains("N.v = v"), "const 成员 v 须被 namespace 导出: " + out);
+        assertTrue(out.contains("N.v = 1"), "The initializer must assign the exported property: " + out);
         // No bare export may remain: export inside an IIFE body is invalid syntax
         // The check looks for a bare statement starting with "export " inside the IIFE body, ignoring
         // ones that were erased to spaces
@@ -507,14 +506,13 @@ class TypeScriptFrontendTest {
 
     @Test
     void enumComputedNumericExpressionMembersCompile() {
-        // 1 + 2 / 0xff + 1 / .5 + 1 / 1 << 2 are computed members, not numeric literals;
-        // they must stay runtime expressions and must not be mistaken for malformed literals.
+        // Fold constant expressions before emitting forward and reverse entries.
         String src = "enum E { A = 1 + 2, B = 0xff + 1, C = .5 + 1, D = 1 << 2 }";
         String out = EcmaDialect.TYPESCRIPT.compile(Path.of("test.ts"), src, CompileOptions.DEFAULT).code();
-        assertTrue(out.contains("[\"A\"] = 1 + 2"), out);
-        assertTrue(out.contains("[\"B\"] = 0xff + 1"), out);
-        assertTrue(out.contains("[\"C\"] = .5 + 1"), out);
-        assertTrue(out.contains("[\"D\"] = 1 << 2"), out);
+        assertTrue(out.contains("[\"A\"] = 3"), out);
+        assertTrue(out.contains("[\"B\"] = 256"), out);
+        assertTrue(out.contains("[\"C\"] = 1.5"), out);
+        assertTrue(out.contains("[\"D\"] = 4"), out);
     }
 
     @Test
@@ -744,7 +742,7 @@ class TypeScriptFrontendTest {
             """;
         String out = EcmaDialect.TYPESCRIPT.compile(Path.of("multiline-context.ts"), src, CompileOptions.DEFAULT).code();
         assertTrue(out.contains("N.f = f;"), "namespace must not close early on '}' inside regex after multiline block comment: " + out);
-        assertTrue(out.contains("N.half = half;"), "namespace must preserve member after multiline template with '//': " + out);
+        assertTrue(out.replaceAll("\\s+", "").contains("N.half=`line1//notacommentline3`.length/2;"), "namespace must preserve member after multiline template with '//': " + out);
         assertFalse(out.contains(": RegExp"), "return and variable type annotations must be erased: " + out);
         assertFalse(out.contains(": number"), "number type annotation must be erased: " + out);
         CompilerExecutionAssertions.parse(out);
@@ -767,8 +765,8 @@ class TypeScriptFrontendTest {
             const tail = /tail/;
             """;
         String out = EcmaDialect.TYPESCRIPT.compile(Path.of("postfix-and-of.ts"), src, CompileOptions.DEFAULT).code();
-        assertTrue(out.contains("N.x = x;"), "postfix ++ / 2 must not swallow namespace closing brace: " + out);
-        assertTrue(out.contains("N.z = z;"), "postfix -- / 2 must not swallow namespace closing brace: " + out);
+        assertTrue(out.contains("N.x = n++ / 2;"), "postfix ++ / 2 must not swallow namespace closing brace: " + out);
+        assertTrue(out.contains("N.z = n-- / 2;"), "postfix -- / 2 must not swallow namespace closing brace: " + out);
         assertTrue(out.contains("this.initial = initial;"), "constructor parameter property default with ++ / 2 must be lowered: " + out);
         assertFalse(out.contains(": number"), "type annotation after contextual 'of' must be erased: " + out);
         CompilerExecutionAssertions.parse(out);

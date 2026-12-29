@@ -20,6 +20,10 @@ public final class SourceMapVlq {
     /// Appends the Base64 VLQ encoding of a signed integer to `out`.
     public static void encode(StringBuilder out, int value) {
         long vlq = value < 0 ? ((-(long) value) << 1) | 1L : ((long) value) << 1;
+        encodeUnsigned(out, vlq);
+    }
+
+    static void encodeUnsigned(StringBuilder out, long vlq) {
         do {
             int digit = (int) (vlq & 31L);
             vlq >>>= 5;
@@ -111,7 +115,7 @@ public final class SourceMapVlq {
         return count;
     }
 
-    private static int decodeDigit(char c) {
+    static int decodeDigit(char c) {
         return c < DECODE_TABLE.length ? DECODE_TABLE[c] : -1;
     }
 }

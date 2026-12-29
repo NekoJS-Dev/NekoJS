@@ -50,6 +50,10 @@ class EventCallbackSourceValidatorTest {
 
         public PlayerJS directPlayer = new PlayerJS();
 
+        public graal.graalvm.polyglot.proxy.ProxyObject getData() {
+            return graal.graalvm.polyglot.proxy.ProxyObject.fromMap(Map.of("speed", 7));
+        }
+
         public PlayerJS find(String name) {
             return new PlayerJS();
         }
@@ -565,4 +569,38 @@ class EventCallbackSourceValidatorTest {
                 "ChainedEvents.started((e) => { const k = 'getPlayer'; e?.[k]().getServer() })");
         assertTrue(reported.isEmpty(), reported.toString());
     }
+
+    @Test
+    void callbacksTrackEventAndParameterShadowingAsWellAsWrites() {
+        registerChainedGroup();
+        validate(serverScript("shadow-then-assign"), """
+                function local(ChainedEvents) { ChainedEvents.started(e => e.ignore()) }
+                ChainedEvents.started(e => {
+                    const copy = e;
+                    e.before();
+                    e = {local(){return 3}};
+                    e.local();
+                    copy.after();
+                })
+                """);
+        assertEquals(2, reported.size(), reported.toString());
+        assertTrue(reported.stream().anyMatch(message -> message.contains("'before'")));
+        assertTrue(reported.stream().anyMatch(message -> message.contains("'after'")));
+    }
+
+    @Test
+    void compoundArgumentsRetainArityAndDynamicReturnsHaveOpenProperties() {
+        registerChainedGroup();
+        validate(serverScript("call-result"), """
+                ChainedEvents.started(e => {
+                    e.find("left" + "right").getServer();
+                    e.getData().speed;
+                    e.varargsJoin("x").padStart(4,"0");
+                    e.varargsJoin("x").padStrat(4,"0");
+                })
+                """);
+        assertEquals(1, reported.size(), reported.toString());
+        assertTrue(reported.getFirst().contains("'padStrat'"), reported.toString());
+    }
+
 }

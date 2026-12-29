@@ -106,7 +106,7 @@ class NekoModulePipelinePrepareTest {
                     ? "export const first = 1;\nexport const second = 2;\n"
                     : nativeSource;
             NekoPreparedModule prepared = pipeline.prepare(Path.of("server_scripts/native" + extension), source);
-            assertUsableMap(prepared, source, 2);
+            assertUsableMap(prepared, source, 3);
         }
 
         ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
@@ -264,6 +264,7 @@ class NekoModulePipelinePrepareTest {
                     prepared.sourcePath(), generatedLine, 1);
             assertEquals(prepared.sourcePath().replace('\\', '/'), mapped.path,
                     "generated line must retain authored path: " + generatedLine);
+            if (prepared.code().equals(authoredSource)) assertEquals(generatedLine, mapped.line);
             assertTrue(mapped.line >= 1 && mapped.line <= authoredLineCount,
                     "generated line must map to an authored line: " + mapped);
             assertTrue(mapped.column >= 1, "mapped column must be legal: " + mapped);

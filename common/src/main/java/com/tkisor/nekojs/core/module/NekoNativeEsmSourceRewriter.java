@@ -15,10 +15,10 @@ import com.tkisor.nekojs.core.module.esm.NekoEsmExportDecl;
 import com.tkisor.nekojs.core.module.esm.NekoEsmBinding;
 import com.tkisor.nekojs.core.module.esm.NekoEsmExportKind;
 import com.tkisor.nekojs.core.error.SourceMapRegistry;
-import com.google.gson.JsonParser;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -53,6 +53,11 @@ public final class NekoNativeEsmSourceRewriter {
     void registerCommonJs(ScriptModule module, Set<String> names) {
         var source = new StringBuilder("const value = globalThis.__nekoScriptRequire(")
                 .append(jsString(module.id())).append(");\nexport default value;\n");
+        appendCommonJsExports(source, names);
+        publish(module, "script-module:" + module.id(), source.toString());
+    }
+
+    private static void appendCommonJsExports(StringBuilder source, Set<String> names) {
         int index = 0;
         for (String name : names.stream().sorted().toList()) {
             if ("default".equals(name) || name.isBlank()) continue;
@@ -61,7 +66,6 @@ public final class NekoNativeEsmSourceRewriter {
                     .append("]; export { ").append(local).append(" as ")
                     .append(isIdentifier(name) ? name : jsString(name)).append(" };\n");
         }
-        publish(module, "script-module:" + module.id(), source.toString());
     }
 
     private URI publish(ScriptModule module, String key, String code) {
@@ -106,8 +110,7 @@ public final class NekoNativeEsmSourceRewriter {
             URI uri = virtualModules.register(moduleId, source);
             String sourceMap = preparationCache.composeRewrittenSourceMap(prepared, source, rewritten.spans());
             if (sourceMap != null && !sourceMap.isBlank()) {
-                Path virtualPath = Path.of(uri);
-                sourceMaps.register(virtualPath.toString(), withGeneratedFile(sourceMap, virtualPath),
+                sourceMaps.registerVirtual(Path.of(uri), file, sourceMap,
                         source.equals(prepared.code()) ? prepared.prependedLineCount() : 0);
             }
             completed = true;
@@ -128,16 +131,6 @@ public final class NekoNativeEsmSourceRewriter {
         return context.rewrite();
     }
 
-    private static String withGeneratedFile(String sourceMap, Path generatedPath) {
-        try {
-            var root = JsonParser.parseString(sourceMap).getAsJsonObject();
-            root.addProperty("file", generatedPath.toString().replace('\\', '/'));
-            return root.toString();
-        } catch (RuntimeException invalidMap) {
-            return sourceMap;
-        }
-    }
-
     private final class RewriteContext {
         private final Path file;
         private final String moduleId;
@@ -156,35 +149,22 @@ public final class NekoNativeEsmSourceRewriter {
         private RewriteResult rewrite() throws IOException {
             List<Replacement> replacements = new ArrayList<>();
             for (NekoEsmStatement statement : ast.statements()) {
-                String specifier = specifier(statement);
+                String specifier = statement.specifier();
                 if (specifier == null) {
                     continue;
                 }
-                NekoEsmSpan literalSpan = specifierLiteralSpan(statement);
-                replacements.add(new Replacement(literalSpan.start(), literalSpan.end(), jsString(rewrittenSpecifier(statement, specifier))));
-            }
-            for (NekoEsmRuntimeExpression expression : ast.runtimeExpressions()) {
-                NekoEsmSpan span = expression.span();
-                switch (expression.kind()) {
-                    case IMPORT_META_URL -> replacements.add(new Replacement(span.start(), span.end(), jsString(file.toUri().toString())));
-                    case IMPORT_META_FILENAME -> replacements.add(new Replacement(span.start(), span.end(), jsString(file.toAbsolutePath().normalize().toString().replace('\\', '/'))));
-                    case IMPORT_META_DIRNAME -> replacements.add(new Replacement(span.start(), span.end(), jsString(file.toAbsolutePath().normalize().getParent().toString().replace('\\', '/'))));
-                    case IMPORT_META_RESOLVE -> replacements.add(new Replacement(span.start(), span.end(), "(specifier => globalThis.__nekoScriptModuleLoaderHost.resolveImportMeta(" + jsString(moduleId) + ", String(specifier)))"));
-                    case DYNAMIC_IMPORT -> {
-                        if (expression.specifier() != null && expression.specifierLiteralSpan() != null) {
-                            NekoEsmSpan literalSpan = expression.specifierLiteralSpan();
-                            // Keep literal dynamic imports on the runtime host path. Resolution,
-                            // preparation, dependency recording, and virtual ESM linking must happen
-                            // when import() executes, not while the parent source is rewritten.
-                            replacements.add(new Replacement(literalSpan.start(), literalSpan.end(),
-                                    "globalThis.__nekoScriptModuleLoaderHost.resolveNativeImport("
-                                            + jsString(moduleId) + ", " + jsString(expression.specifier()) + ")"));
-                        } else {
-                            replacements.add(new Replacement(span.start(), span.end(), "(specifier => import(globalThis.__nekoScriptModuleLoaderHost.resolveNativeImport(" + jsString(moduleId) + ", String(specifier))))"));
-                        }
-                    }
+                String target = rewrittenSpecifier(statement, specifier);
+                if (statement instanceof NekoEsmImportDecl declaration && declaration.deferred()) {
+                    replacements.add(new Replacement(statement.span().start(), statement.span().end(),
+                            "import " + declaration.namespaceName() + " from " + jsString(target) + ";"));
+                    continue;
                 }
+                NekoEsmSpan literalSpan = statement.specifierSpan();
+                var attributes = statement.request().attributes();
+                if (attributes != null) replacements.add(new Replacement(attributes.start(), attributes.end(), ""));
+                replacements.add(new Replacement(literalSpan.start(), literalSpan.end(), jsString(target)));
             }
+            if (!ast.runtimeExpressions().isEmpty()) rewriteRuntimeExpressions(replacements);
             if (code.contains("require") && !ast.hasLocalBinding("require")) {
                 // A hoisted import keeps the original line numbers and respects nested shadowing.
                 URI localRequire = virtualModules.register(moduleId + "#cjs-interop-require",
@@ -192,19 +172,62 @@ public final class NekoNativeEsmSourceRewriter {
                 replacements.add(new Replacement(code.length(), code.length(),
                         "\nimport require from " + jsString(localRequire.toString()) + ";\n"));
             }
-            replacements.sort(Comparator.comparingInt(Replacement::start));
+            replacements.sort(Comparator.comparingInt(Replacement::start).thenComparingInt(Replacement::end));
             return applyReplacements(replacements);
         }
 
+        /// Native import.meta belongs to the evaluated module. Keep it intact so aliases, computed
+        /// properties and writes share its identity. The bridge runs outside all user lexical scopes.
+        private void rewriteRuntimeExpressions(List<Replacement> replacements) {
+            String bridge = "__nekoEsm";
+            for (int suffix = 1; code.contains(bridge); suffix++) bridge = "__nekoEsm" + suffix;
+            boolean meta = false;
+            for (NekoEsmRuntimeExpression expression : ast.runtimeExpressions()) {
+                NekoEsmSpan span = expression.span();
+                switch (expression.kind()) {
+                    case IMPORT_META -> meta = true;
+                    case DYNAMIC_IMPORT -> replacements.add(new Replacement(span.start(), span.end(), bridge + ".load"));
+                }
+            }
+            Path absolute = file.toAbsolutePath().normalize();
+            String source = """
+                    const host = globalThis.__nekoScriptModuleLoaderHost;
+                    const parent = %s;
+                    export async function load(specifier, options) {
+                        const name = `${specifier}`;
+                        let json = false;
+                        if (options !== undefined) {
+                            if (Object(options) !== options) throw new TypeError('Import options must be an object');
+                            const attrs = options.with;
+                            if (attrs !== undefined) {
+                                if (Object(attrs) !== attrs) throw new TypeError('Import attributes must be an object');
+                                for (const [key, value] of Object.entries(attrs)) {
+                                    if (key !== 'type' || value !== 'json') throw new TypeError('Unsupported import attribute ' + key);
+                                    json = true;
+                                }
+                            }
+                        }
+                        return import(host.resolveNativeImport(parent, name, json));
+                    }
+                    export function initialize(meta) {
+                        meta.url = %s;
+                        meta.filename = %s;
+                        meta.dirname = %s;
+                        meta.resolve = specifier => host.resolveImportMeta(parent, `${specifier}`);
+                    }
+                    """.formatted(jsString(moduleId), jsString(absolute.toUri().toString()),
+                    jsString(absolute.toString().replace('\\', '/')),
+                    jsString(absolute.getParent().toString().replace('\\', '/')));
+            URI uri = virtualModules.register(moduleId + "#esm-runtime", source);
+            replacements.add(new Replacement(code.length(), code.length(),
+                    "\nimport * as " + bridge + " from " + jsString(uri.toString()) + ";\n"));
+            if (meta) {
+                int start = code.startsWith("#!") ? code.indexOf('\n') + 1 : 0;
+                replacements.add(new Replacement(start, start, bridge + ".initialize(import.meta);"));
+            }
+        }
+
         private String rewrittenSpecifier(NekoEsmStatement statement, String specifier) throws IOException {
-            return rewrittenSpecifier(specifier, statement);
-        }
-
-        private String rewrittenSpecifier(String specifier) throws IOException {
-            return rewrittenSpecifier(specifier, null);
-        }
-
-        private String rewrittenSpecifier(String specifier, NekoEsmStatement statement) throws IOException {
             NekoResolvedModule resolved;
             try {
                 resolved = resolver.resolve(moduleId, specifier);
@@ -213,55 +236,36 @@ public final class NekoNativeEsmSourceRewriter {
             } catch (IOException failure) {
                 throw NekoModuleError.resolve(moduleId, specifier, failure);
             }
-            if (resolved.special()) return specialModuleUri(resolved, statement).toString();
+            if (statement.request().requiresJson() && !resolved.json()) {
+                throw new IOException("JSON import requires a JSON module: " + specifier);
+            }
+            URI target = importedModule(resolved, statement, specifier);
+            if (statement instanceof NekoEsmImportDecl declaration && declaration.deferred()) {
+                target = deferredModule(resolved, target);
+            }
+            return target.toString();
+        }
+
+        private URI importedModule(NekoResolvedModule resolved, NekoEsmStatement statement, String specifier) throws IOException {
+            if (resolved.special()) return specialModuleUri(resolved, statement);
             if (resolved.json()) {
-                return syntheticJsonModule(resolved.path()).toString();
+                return syntheticJsonModuleUri(resolved, moduleId, specifier);
             }
             NekoPreparedModule prepared = prepareResolvedModule(resolved.path());
             if (prepared.mode() == NekoModuleMode.ESM) {
-                return registerModule(resolved.path(), resolved.id(), prepared, visiting).toString();
+                return registerModule(resolved.path(), resolved.id(), prepared, visiting);
             }
-            return syntheticCjsModule(moduleId, specifier, resolved.id(), statement).toString();
+            return syntheticCjsModule(moduleId, specifier, resolved.id(), prepared, statement);
         }
 
         private NekoPreparedModule prepareResolvedModule(Path path) throws IOException {
             return preparationCache.prepare(path);
         }
 
-        private String specifier(NekoEsmStatement statement) {
-            if (statement instanceof NekoEsmImportDecl importDecl) {
-                return importDecl.specifier();
-            }
-            if (statement instanceof NekoEsmExportDecl exportDecl) {
-                return exportDecl.specifier();
-            }
-            return null;
-        }
-
-        private NekoEsmSpan specifierLiteralSpan(NekoEsmStatement statement) {
-            if (statement instanceof NekoEsmImportDecl importDecl && importDecl.specifierSpan() != null) {
-                return importDecl.specifierSpan();
-            }
-            if (statement instanceof NekoEsmExportDecl exportDecl && exportDecl.specifierSpan() != null) {
-                return exportDecl.specifierSpan();
-            }
-            throw new IllegalArgumentException("Missing ESM module specifier span in " + file + ": " + oneLine(code.substring(statement.span().start(), statement.span().end())));
-        }
-
-        private URI syntheticJsonModule(Path path) throws IOException {
-            return syntheticJsonModuleUri(path);
-        }
-
-        private URI syntheticCjsModule(String parentModuleId, String specifier, String resolvedModuleId, NekoEsmStatement statement) {
-            StringBuilder source = new StringBuilder("const __neko_exports = globalThis.__nekoScriptModuleLoaderHost.nativeImport(" + jsString(parentModuleId) + ", " + jsString(specifier) + ");\n"
-                    + "export default __neko_exports;\n"
-                    + "export const namespace = __neko_exports;\n");
-            for (String name : requestedExportNames(statement)) {
-                if (isIdentifier(name) && !"default".equals(name) && !"namespace".equals(name)) {
-                    source.append("export const ").append(name).append(" = __neko_exports[").append(jsString(name)).append("];\n");
-                }
-            }
-            return virtualModules.register(resolvedModuleId + "#cjs-interop" + requestedExportNames(statement), source.toString());
+        private URI syntheticCjsModule(String parentModuleId, String specifier, String resolvedModuleId, NekoPreparedModule prepared, NekoEsmStatement statement) {
+            var names = new LinkedHashSet<>(prepared.cjsRecord().exportNames());
+            names.addAll(requestedExportNames(statement));
+            return syntheticCjsModuleUri(resolvedModuleId, parentModuleId, specifier, names);
         }
 
         private RewriteResult applyReplacements(List<Replacement> replacements) {
@@ -287,6 +291,33 @@ public final class NekoNativeEsmSourceRewriter {
     private record Replacement(int start, int end, String text) {}
 
     private record RewriteResult(String code, List<NekoModulePipelineCache.RewriteSpan> spans) {}
+
+    /// The entire static graph is linked and rewritten before the entry executes.
+    /// A deferred namespace can only evaluate synchronously, so each reachable
+    /// top-level await subtree must run as an eager dependency of this bridge.
+    private URI deferredModule(NekoResolvedModule target, URI uri) throws IOException {
+        var code = new StringBuilder();
+        var pending = new ArrayDeque<NekoResolvedModule>();
+        var visited = new HashSet<String>();
+        pending.push(target);
+        while (!pending.isEmpty()) {
+            var current = pending.pop();
+            if (current.special() || current.json() || !visited.add(current.id())) continue;
+            var syntax = preparationCache.prepare(current.path()).esmAst();
+            if (syntax == null) continue;
+            if (syntax.topLevelAwait()) {
+                code.append("import ").append(jsString(virtualModules.uri(current.id()).toString())).append(";\n");
+                continue;
+            }
+            for (var specifier : syntax.staticDependencySpecifiers().reversed()) {
+                pending.push(resolver.resolve(current.id(), specifier));
+            }
+        }
+        String key = Path.of(uri).getFileName().toString();
+        String owner = target.special() ? virtualModules.displayPath(Path.of(uri)) : target.id();
+        code.append("export default globalThis.__nekoScriptModuleLoaderHost.deferredNamespace(").append(jsString(key)).append(");\n");
+        return virtualModules.register(owner + "#esm-deferred", code.toString());
+    }
 
     /// Static and dynamic imports use the same registered module and API routes.
     URI specialModuleUri(NekoResolvedModule resolved, NekoEsmStatement statement) {
@@ -346,26 +377,19 @@ public final class NekoNativeEsmSourceRewriter {
         return virtualModules.register(specifier + "#dynamic", source.toString());
     }
 
-    public URI syntheticCjsModuleUri(String resolvedModuleId, String parentModuleId, String specifier) {
-        String source = "const __neko_exports = globalThis.__nekoScriptModuleLoaderHost.nativeImport(" + jsString(parentModuleId) + ", " + jsString(specifier) + ");\n"
-                + "export default __neko_exports;\n"
-                + "export const namespace = __neko_exports;\n";
-        return virtualModules.register(resolvedModuleId + "#cjs-interop-dynamic", source);
+    URI syntheticCjsModuleUri(String resolvedModuleId, String parentModuleId, String specifier, Set<String> names) {
+        StringBuilder source = new StringBuilder("const value = globalThis.__nekoScriptModuleLoaderHost.nativeImport(")
+                .append(jsString(parentModuleId)).append(", ").append(jsString(specifier)).append(");\nexport default value;\n");
+        appendCommonJsExports(source, names);
+        String signature = names.stream().sorted().map(NekoNativeEsmSourceRewriter::jsString).toList().toString();
+        return virtualModules.register(resolvedModuleId + "#cjs-interop" + signature, source.toString());
     }
 
-    public URI syntheticJsonModuleUri(Path path) throws IOException {
-        String json = preparationCache.prepareJson(path);
-        String source = "const __neko_json = JSON.parse(" + jsString(json) + ");\nexport default __neko_json;\n";
-        return virtualModules.register(moduleId(path), source);
-    }
-
-    private String moduleId(Path path) {
-        Path absolute = path.normalize().toAbsolutePath();
-        try {
-            return virtualModules.root().getParent().relativize(absolute).toString().replace('\\', '/');
-        } catch (IllegalArgumentException ignored) {
-            return absolute.toString().replace('\\', '/');
-        }
+    /// Authorize the JSON dependency before publishing any virtual module. Evaluation
+    /// obtains its default through the host's ordinary JSON cache, shared with require.
+    URI syntheticJsonModuleUri(NekoResolvedModule resolved, String parent, String specifier) throws IOException {
+        preparationCache.prepareJson(resolved.path());
+        return syntheticCjsModuleUri(resolved.id(), parent, specifier, Set.of());
     }
 
     private static boolean isIdentifier(String value) {
@@ -387,7 +411,4 @@ public final class NekoNativeEsmSourceRewriter {
         return value.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n").replace("\r", "\\r");
     }
 
-    private static String oneLine(String value) {
-        return value.replace('\n', ' ').replace('\r', ' ').trim();
-    }
 }

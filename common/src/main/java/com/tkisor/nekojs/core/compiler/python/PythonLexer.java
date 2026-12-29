@@ -12,7 +12,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /// Tokenizes the Python subset, including indentation, logical lines and string prefixes.
-/// Tabs expand to eight-column stops; mixed indentation is not checked as in CPython.
+/// Check both conventional tab stops and single-column indentation for ambiguous mixtures.
 final class PythonLexer {
 
     private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
@@ -25,7 +25,8 @@ final class PythonLexer {
     private int line = 1;
     private int col = 1;        // 1-based column
 
-    private final Deque<Integer> indentStack = new ArrayDeque<>();
+    private record Indent(int width, int alternate) {}
+    private final Deque<Indent> indentStack = new ArrayDeque<>();
     private final List<PythonToken> tokens = new ArrayList<>();
     private int parenDepth = 0;
     private boolean atLineStart = true;
@@ -38,7 +39,7 @@ final class PythonLexer {
         this.source = source;
         this.src = source.text();
         this.n = this.src.length();
-        this.indentStack.push(0);
+        this.indentStack.push(new Indent(0, 0));
     }
 
     /// An interpolation starts inside braces, so whitespace never creates indentation tokens.
@@ -76,7 +77,7 @@ final class PythonLexer {
             if (c == '#') { skipComment(); continue; }
             if (isDigit(c) || (c == '.' && pos + 1 < n && isDigit(src.charAt(pos + 1)))) { lexNumber(); continue; }
             if (c == '"' || c == '\'') { lexString(false, false); continue; }
-            if (isIdStart(c)) { lexNameOrStringPrefix(); continue; }
+            if (isIdStart(src.codePointAt(pos))) { lexNameOrStringPrefix(); continue; }
             lexOperator();
         }
         tokenStart = pos;
@@ -97,13 +98,13 @@ final class PythonLexer {
     private boolean handleLineStart() {
         int startLine = line;
         int startCol = col;
-        int indent = 0;
+        int indent = 0, alternate = 0;
         // count leading whitespace (space=1, tab → next multiple of 8)
         while (pos < n) {
             char c = peek();
-            if (c == ' ') { indent++; advance(); }
-            else if (c == '\t') { indent += 8 - (indent % 8); advance(); }
-            else if (c == '\f') { indent = 0; advance(); }
+            if (c == ' ') { indent++; alternate++; advance(); }
+            else if (c == '\t') { indent += 8 - (indent % 8); alternate++; advance(); }
+            else if (c == '\f') { indent = alternate = 0; advance(); }
             else break;
         }
         // blank line or comment-only line → skip, emit nothing, stay atLineStart
@@ -113,18 +114,22 @@ final class PythonLexer {
             return true;
         }
         // emit INDENT / DEDENT(s)
-        int top = indentStack.peek();
-        if (indent > top) {
-            indentStack.push(indent);
+        Indent top = indentStack.peek();
+        if (indent > top.width()) {
+            if (alternate <= top.alternate()) throw errorAt(startLine, startCol, "inconsistent tabs and spaces");
+            indentStack.push(new Indent(indent, alternate));
             add(PythonToken.Type.INDENT, "", startLine, startCol);
-        } else if (indent < top) {
-            while (indentStack.size() > 1 && indentStack.peek() > indent) {
+        } else if (indent < top.width()) {
+            while (indentStack.size() > 1 && indentStack.peek().width() > indent) {
                 indentStack.pop();
                 add(PythonToken.Type.DEDENT, "", startLine, startCol);
             }
-            if (indentStack.peek() != indent) {
+            if (indentStack.peek().width() != indent) {
                 throw errorAt(startLine, startCol, "inconsistent indentation (dedent to unknown level)");
             }
+        }
+        if (indentStack.peek().alternate() != alternate) {
+            throw errorAt(startLine, startCol, "inconsistent tabs and spaces");
         }
         atLineStart = false;
         return false;
@@ -221,8 +226,8 @@ final class PythonLexer {
     private void lexNameOrStringPrefix() {
         int startLine = line, startCol = col;
         int begin = pos;
-        while (pos < n && isIdPart(peek())) advance();
-        String name = slice(begin);
+        while (pos < n && isIdPart(src.codePointAt(pos))) advanceN(Character.charCount(src.codePointAt(pos)));
+        String name = java.text.Normalizer.normalize(slice(begin), java.text.Normalizer.Form.NFKC);
         if (pos < n && (peek() == '"' || peek() == '\'')) {
             switch (name.toLowerCase(Locale.ROOT)) {
                 case "r" -> { lexString(true, false); return; }
@@ -294,6 +299,10 @@ final class PythonLexer {
         advance();
         if (pos >= n) throw errorAt(line, slashCol, "unterminated escape");
         char e = peek();
+        if (formatted && (e == '{' || e == '}')) {
+            sb.append('\\');
+            return;
+        }
         if (isNewline(e)) {
             advanceOverNewline();
             if (raw) sb.append('\\').append('\n');
@@ -374,8 +383,10 @@ final class PythonLexer {
         tokens.add(new PythonToken(t, text, l, c, tokenStart, pos, null));
     }
     private static boolean isDigit(char c) { return c >= '0' && c <= '9'; }
-    private static boolean isIdStart(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'; }
-    private static boolean isIdPart(char c) { return isIdStart(c) || isDigit(c); }
+    private static boolean isIdStart(int c) { return c == '_' || Character.isUnicodeIdentifierStart(c); }
+    private static boolean isIdPart(int c) {
+        return Character.isUnicodeIdentifierPart(c) && !Character.isIdentifierIgnorable(c);
+    }
 
     private IllegalArgumentException error(String msg) { return errorAt(line, col, msg); }
 

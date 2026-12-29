@@ -14,9 +14,11 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NekoSourceMapBuilderTest {
     @Test
@@ -31,12 +33,17 @@ class NekoSourceMapBuilderTest {
         String source = "abc\nxy\n";
         JsonObject map = JsonParser.parseString(
                 NekoSourceMapBuilder.identity(Path.of("native.js"), source, source)).getAsJsonObject();
-        assertEquals("AAAA,CAAC,CAAC,CAAC;AACH,CAAC,CAAC;AAAF",
+        assertEquals("AAAA,GAAG;AACH,EAAE;AACF",
                 map.get("mappings").getAsString());
+        assertEquals("A;A", map.get("rangeMappings").getAsString());
+        var file = Path.of("native.js");
+        var positions = new SourceMapRegistry(Path.of(".")).artifactPositions(file, map.toString());
+        assertEquals(3, positions.map(3, 1).line);
+        assertEquals(1, positions.map(3, 1).column);
         String utf16 = "😀\r\nx\n";
         JsonObject utf16Map = JsonParser.parseString(
                 NekoSourceMapBuilder.identity(Path.of("unicode.js"), utf16, utf16)).getAsJsonObject();
-        assertEquals("AAAA,CAAC,CAAC,CAAC;AACH,CAAC;AAAD",
+        assertEquals("AAAA,GAAG;AACH,CAAC;AACD",
                 utf16Map.get("mappings").getAsString());
     }
 
@@ -49,8 +56,73 @@ class NekoSourceMapBuilderTest {
         assertEquals("native-large.js", parsed.get("file").getAsString());
         assertEquals(source, parsed.getAsJsonArray("sourcesContent").get(0).getAsString());
         assertEquals(50001, parsed.get("mappings").getAsString().split(";", -1).length);
-        assertEquals("AAAA,CAAC,CAAC,CAAC,CAAC,CAAC,CAAC,CAAC,CAAC",
+        assertEquals("AAAA,QAAQ",
                 parsed.get("mappings").getAsString().split(";", 2)[0]);
+    }
+
+    @Test
+    void nativeIdentityUsesBoundedSegmentsAndMapsEveryUtf16Column() {
+        String source = "🍊".repeat(50_000);
+        var file = Path.of("min.js");
+        String map = NekoSourceMapBuilder.identity(file, source, source);
+        var root = JsonParser.parseString(map).getAsJsonObject();
+        assertTrue(root.get("mappings").getAsString().length() < 32);
+        assertEquals("A", root.get("rangeMappings").getAsString());
+        assertTrue(map.length() < source.length() + 256);
+        var positions = new SourceMapRegistry(Path.of(".")).artifactPositions(file, map);
+        for (int column = 1; column <= source.length() + 1; column++) {
+            assertEquals(column, positions.map(1, column).column);
+        }
+        assertEquals(source.length() + 1, positions.map(1, source.length() + 100).column);
+    }
+
+    @Test
+    void splitRangesResumeAfterInsertionsDeletionsAndMultilineReplacements() {
+        String source = "abcdefghij";
+        var file = Path.of("letters.js");
+        String map = NekoSourceMapBuilder.identity(file, source, source);
+        String code = "abXX\nYYfi@j";
+        String rewritten = NekoSourceMapBuilder.composeRewritten(map, source, code,
+                List.of(new NekoSourceMapBuilder.RewriteSpan(2, 5, 2, 7),
+                        new NekoSourceMapBuilder.RewriteSpan(6, 8, 8, 8),
+                        new NekoSourceMapBuilder.RewriteSpan(9, 9, 9, 10)));
+        var registry = new SourceMapRegistry(Path.of("."));
+        var positions = registry.artifactPositions(file, rewritten);
+        int[] expected = {1, 2, 3, 3, 3, 3, 3, 6, 9, 10, 10, 11};
+        for (int i = 0; i < expected.length; i++) {
+            var position = positions.map(i < 5 ? 1 : 2, i < 5 ? i + 1 : i - 4);
+            assertEquals(1, position.line);
+            assertEquals(expected[i], position.column, "rewritten offset " + i);
+        }
+        String twice = NekoSourceMapBuilder.composeRewritten(rewritten, code, "abXX\nYYfi@!j",
+                List.of(new NekoSourceMapBuilder.RewriteSpan(10, 10, 10, 11)));
+        var repeated = registry.artifactPositions(file, twice);
+        assertEquals(10, repeated.map(2, 6).column);
+        assertEquals(10, repeated.map(2, 7).column);
+        assertEquals(11, repeated.map(2, 8).column);
+    }
+
+    @Test
+    void rangeOffsetsUseUnsignedDeltasAndIgnoreInvalidMetadata() {
+        var reader = new SourceMapRanges.Reader("ABCgB;;B");
+        for (int i = 0; i <= 36; i++) {
+            assertEquals(i == 0 || i == 1 || i == 3 || i == 35, reader.nextSegment());
+        }
+        reader.nextLine();
+        assertFalse(reader.nextSegment());
+        reader.nextLine();
+        assertFalse(reader.nextSegment());
+        assertTrue(reader.nextSegment());
+        var registry = new SourceMapRegistry(Path.of("."));
+        var file = Path.of("bad.js");
+        for (var bad : List.of("?", "///////////", "g", "g!")) {
+            String map = """
+                    {"version":3,"sources":["original.js"],"mappings":"AAAA;AACA","rangeMappings":"%s;A"}
+                    """.formatted(bad);
+            var positions = registry.artifactPositions(file, map);
+            assertEquals(1, positions.map(1, 6).column);
+            assertEquals(6, positions.map(2, 6).column);
+        }
     }
 
     @Test

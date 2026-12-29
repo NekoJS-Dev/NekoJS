@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.module-contracts.json",
+  "compilerOptions": {
+    "jsx": "react",
+    "jsxFactory": "__nekoJsxFactory",
+    "jsxFragmentFactory": "__nekoJsxFragment"
+  },
+  "include": [
+    "jsx-primitive-props.tsx",
+    "jsx-classic.tsx",
+    "../../../build/probe-ts-modules/modules.d.ts"
+  ]
+}

@@ -78,7 +78,7 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoin
 
     @Override
     public void registerScriptCompilers(ScriptCompilerRegistrar registrar) {
-        registrar.registerFrontend("nekojs:javascript", "2", "javascript",
+        registrar.registerFrontend("nekojs:javascript", "3", "javascript",
                 new LinkedHashSet<>(List.of(".js", ".mjs", ".cjs")),
                 EcmaDialect.JAVASCRIPT,
                 semantics(FrontendSemantics.JAVASCRIPT_SOURCE));
@@ -90,7 +90,7 @@ public final class NekoCommonBuiltinPlugin implements NekoJSPlugin, BindingsPoin
     private static void registerDialect(ScriptCompilerRegistrar registrar, String language, String extension,
                                         EcmaDialect dialect) {
         String id = "nekojs:" + language;
-        registrar.registerFrontend(id, "3", language, Set.of(extension), dialect,
+        registrar.registerFrontend(id, "4", language, Set.of(extension), dialect,
                 semantics(new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, id)));
     }
 

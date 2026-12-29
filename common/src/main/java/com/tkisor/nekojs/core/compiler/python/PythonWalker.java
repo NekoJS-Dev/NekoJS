@@ -197,8 +197,13 @@ final class PythonWalker {
             case PythonNode.SequencePat sp -> {
                 for (PythonNode.Pattern e : sp.elements()) visitPatternNodes(e, visitor);
             }
-            case PythonNode.MappingPat mp -> visitAll(mp.keys(), visitor);
+            case PythonNode.MappingPat mp -> {
+                visitAll(mp.keys(), visitor);
+                mp.values().forEach(value -> visitPatternNodes(value, visitor));
+            }
             case PythonNode.ClassPat cp -> {
+                visit(cp.root(), visitor);
+                for (PythonNode.Pattern e : cp.positional()) visitPatternNodes(e, visitor);
                 for (PythonNode.Pattern e : cp.keyword().values()) visitPatternNodes(e, visitor);
             }
         }

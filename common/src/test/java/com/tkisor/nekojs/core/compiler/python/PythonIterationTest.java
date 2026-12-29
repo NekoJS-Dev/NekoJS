@@ -21,8 +21,8 @@ class PythonIterationTest {
                 q = divmod(left(), right())
                 """);
         assertTrue(js.contains("__nekoRange(first(), stop(), by())"));
-        assertTrue(js.contains("__nekoRange(...bounds())"));
-        assertTrue(js.contains("(left(), right())"));
+        assertTrue(js.contains("__nekoRange(...__nekoIter(bounds()))"));
+        assertTrue(js.contains("__nekoDivmod(left(), right())"));
         for (String call : new String[]{"first()", "stop()", "by()", "bounds()", "left()", "right()"}) {
             assertEquals(2, js.split(java.util.regex.Pattern.quote(call), -1).length, call);
         }

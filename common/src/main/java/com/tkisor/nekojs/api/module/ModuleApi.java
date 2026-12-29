@@ -7,13 +7,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 /// Public values and type declarations extracted without executing guest code.
 /// Separate namespaces allow a class or enum to provide both a value and a type.
 public record ModuleApi(List<Value> values, List<Definition> types,
-                        List<Reexport> reexports, List<TypeImport> typeImports) {
+                        List<Reexport> reexports, List<TypeImport> typeImports,
+                        List<AuthoredType> augmentations) {
     private static final ModuleApi EMPTY = new ModuleApi(List.of(), List.of());
 
     public ModuleApi {
@@ -21,6 +23,7 @@ public record ModuleApi(List<Value> values, List<Definition> types,
         types = List.copyOf(types);
         reexports = List.copyOf(reexports);
         typeImports = List.copyOf(typeImports);
+        augmentations = List.copyOf(augmentations);
         checkUnique(typeImports, TypeImport::local);
         checkUnique(values, Value::name);
         checkUnique(types, Definition::name);
@@ -34,12 +37,24 @@ public record ModuleApi(List<Value> values, List<Definition> types,
         this(values, types, reexports, List.of());
     }
 
+    public ModuleApi(List<Value> values, List<Definition> types, List<Reexport> reexports,
+                     List<TypeImport> typeImports) {
+        this(values, types, reexports, typeImports, List.of());
+    }
+
     /// Retain only imported names used by public type expressions. A module that merely
     /// calls a helper should not publish the helper or require its editor declarations.
     public static ModuleApi inferred(List<Value> values, List<Definition> types, List<Reexport> reexports,
                                      Map<String, TypeImport> scope) {
-        if (scope.isEmpty()) return new ModuleApi(values, types, reexports);
-        var names = new HashSet<String>();
+        return inferred(values, types, reexports, scope, List.of(), Set.of());
+    }
+
+    /// Include dependencies of declarations preserved in their author's language.
+    public static ModuleApi inferred(List<Value> values, List<Definition> types, List<Reexport> reexports,
+                                     Map<String, TypeImport> scope, List<AuthoredType> augmentations,
+                                     Set<String> authoredReferences) {
+        if (scope.isEmpty()) return new ModuleApi(values, types, reexports, List.of(), augmentations);
+        var names = new HashSet<>(authoredReferences);
         Consumer<ModuleType> collect = type -> {
             if (type instanceof ModuleType.Named ref) names.add(ref.name());
         };
@@ -47,7 +62,7 @@ public record ModuleApi(List<Value> values, List<Definition> types,
         for (var type : types) ModuleType.visit(type.type(), collect);
         for (var type : types) names.remove(type.name());
         var imports = scope.values().stream().filter(item -> names.contains(item.local())).toList();
-        return new ModuleApi(values, types, reexports, imports);
+        return new ModuleApi(values, types, reexports, imports, augmentations);
     }
 
     public static ModuleApi empty() {
@@ -55,7 +70,7 @@ public record ModuleApi(List<Value> values, List<Definition> types,
     }
 
     public boolean isEmpty() {
-        return values.isEmpty() && types.isEmpty() && reexports.isEmpty();
+        return values.isEmpty() && types.isEmpty() && reexports.isEmpty() && augmentations.isEmpty();
     }
 
     /// Collect public instance members in declaration order. Later declarations override
@@ -102,9 +117,11 @@ public record ModuleApi(List<Value> values, List<Definition> types,
         if (isEmpty()) return overrides;
         var links = new ArrayList<>(reexports);
         links.addAll(overrides.reexports);
+        var additions = new ArrayList<>(augmentations);
+        additions.addAll(overrides.augmentations);
         return new ModuleApi(merge(values, overrides.values, Value::name),
                 merge(types, overrides.types, Definition::name), links,
-                merge(typeImports, overrides.typeImports, TypeImport::local));
+                merge(typeImports, overrides.typeImports, TypeImport::local), additions);
     }
 
     /// CommonJS named exports also appear on the object returned by require and default import.
@@ -120,7 +137,7 @@ public record ModuleApi(List<Value> values, List<Definition> types,
             var view = shape(value.type(), definitions, overrides.values);
             var root = new Value("default", new ModuleType.Refined(value.type(), view), value.documentation());
             return new ModuleApi(merge(merged.values, List.of(root), Value::name),
-                    merged.types, merged.reexports, merged.typeImports);
+                    merged.types, merged.reexports, merged.typeImports, merged.augmentations);
         }
         return merged;
     }
@@ -175,7 +192,7 @@ public record ModuleApi(List<Value> values, List<Definition> types,
         }
     }
 
-    /// Original syntax for an explicitly exported type. A backend for the source language may
+    /// Original syntax for a public type or ambient augmentation. A backend for the source language may
     /// preserve constructs such as conditional types, without imposing their syntax on others.
     public record AuthoredType(String language, String source) {
         public AuthoredType {

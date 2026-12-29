@@ -76,7 +76,7 @@ class NekoPythonPrepareTest {
         assertEquals(NekoModuleMode.ESM, prepared.mode(),
                 "a module that defines top-level names is importable, so it must prepare as ESM");
         assertFalse(prepared.code().contains("def greet"), "source must be transpiled, not passed through");
-        assertTrue(prepared.code().contains("function greet"), prepared.code());
+        assertTrue(prepared.code().contains("var greet = __nekoFunction("), prepared.code());
         assertTrue(prepared.code().contains("module") || prepared.code().contains("export"),
                 "the emitted code must be executable JS: " + prepared.code());
         assertEquals(0, prepared.prependedLineCount(),
@@ -140,7 +140,7 @@ class NekoPythonPrepareTest {
         SourceMapRegistry registry = new SourceMapRegistry(paths.root());
         registry.register(prepared.sourcePath(), prepared.sourceMap(), prepared.prependedLineCount());
         SourceMapRegistry.OriginalPosition mapped =
-                mappedLine(registry, prepared, "function f");
+                mappedLine(registry, prepared, "var f = __nekoFunction(");
         assertEquals(prepared.sourcePath().replace('\\', '/'), mapped.path.replace('\\', '/'),
                 "a mapped position must resolve back onto the authored .py file");
         assertEquals(1, mapped.line, "the def line must map onto its authored line");
@@ -180,8 +180,8 @@ class NekoPythonPrepareTest {
 
     @Test
     void pythonLoweringErrorCarriesTheAuthoredStatementLine() throws Exception {
-        // `del <name>` cannot unbind in JS, so it is an emit-stage error, not a lexer or parser error.
-        Path file = write("py/bad_emit.py", "value = 1\nother = 2\ndel other\n");
+        // Slice assignment reaches the lowering stage before it is rejected.
+        Path file = write("py/bad_emit.py", "value = 1\nother = [2]\nother[:] = [value]\n");
 
         NekoModuleError staged = NekoModulePipelinePrepareTest.assertStaged(
                 assertThrows(Exception.class, () -> cache.prepare(file)),
@@ -294,7 +294,7 @@ class NekoPythonPrepareTest {
                     "generated line " + generatedLine + " must map into authored lines, was " + position);
         }
         assertTrue(mapped > 0, "a Python module with statements must publish statement mappings");
-        assertEquals(2, mappedLine(registry, prepared, "function greet").line,
+        assertEquals(2, mappedLine(registry, prepared, "var greet = __nekoFunction(").line,
                 "the emitted function must map to its authored def line");
     }
 

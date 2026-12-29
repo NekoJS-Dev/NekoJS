@@ -6,34 +6,31 @@ import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import java.lang.reflect.Type;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import com.tkisor.nekojs.NekoJS;
 
 /// Reports unknown binding members, including chained accesses, without blocking compilation or execution.
 /// Checks for unknown receivers and call targets require a populated runtime global set.
 public final class GlobalBindingMemberValidator {
 
-    /**
-     * JS keyword blacklist. ValParser parses keyword-prefixed constructs such as {@code if (x)}
-     * and {@code catch (e)} as CallExpr(keyword, args), so the undefined-identifier check must let
-     * these pseudo call targets through.
-     */
+    /// Control-flow syntax may appear as a call target in the preflight tree.
     private static final Set<String> JS_KEYWORDS = Set.of(
             "if", "else", "for", "while", "do", "switch", "case", "default", "try", "catch",
             "finally", "return", "throw", "break", "continue", "typeof", "instanceof", "in",
             "of", "new", "delete", "void", "await", "yield", "class", "function", "import",
-            "export", "extends", "const", "let", "var", "enum");
+            "export", "extends", "const", "let", "var", "enum", "this", "super");
 
-    // Patterns contain no source state; each scan creates its own Matcher.
-    private static final Pattern IMPORT_CLAUSE = Pattern.compile("\\bimport\\s+([^;='\"`]{1,200}?)\\s*from", Pattern.MULTILINE);
-    private static final Pattern CLASS_DECLARATION = Pattern.compile("\\bclass\\s+([A-Za-z_$][\\w$]*)");
-    private static final Pattern FUNCTION_DECLARATION = Pattern.compile("\\bfunction\\s+([A-Za-z_$][\\w$]*)\\s*\\(");
-    private static final Pattern CATCH_BINDING = Pattern.compile("\\bcatch\\s*\\(\\s*[A-Za-z_$][\\w$]*\\s*[,)]\\s*([A-Za-z_$][\\w$]*)?");
-    private static final Pattern CATCH_PARAMETER = Pattern.compile("\\bcatch\\s*\\(\\s*([A-Za-z_$][\\w$]*)\\s*\\)");
-    private static final Pattern DESTRUCTURING_BINDING = Pattern.compile("\\b(?:const|let|var)\\s*[\\{\\[]([^\\}\\]]{1,300})[\\}\\]]");
-    private static final Pattern LOOP_BINDING = Pattern.compile("\\(\\s*(?:const|let|var)?\\s*([A-Za-z_$][\\w$]*)\\s+(?:of|in)\\b");
-    private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_$][\\w$]*");
+    /// A binding schema describes the host. Standard ECMAScript globals remain
+    /// available when the schema contains just a subset of the host globals.
+    private static final Set<String> ECMASCRIPT_GLOBALS = Set.of(
+            "globalThis", "Object", "Function", "Boolean", "Symbol", "Error", "AggregateError",
+            "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError",
+            "Number", "BigInt", "Math", "Date", "String", "RegExp", "Array", "ArrayBuffer",
+            "SharedArrayBuffer", "DataView", "Atomics", "Int8Array", "Uint8Array", "Uint8ClampedArray",
+            "Int16Array", "Uint16Array", "Int32Array", "Uint32Array", "BigInt64Array", "BigUint64Array",
+            "Float32Array", "Float64Array", "Map", "Set", "WeakMap", "WeakSet", "WeakRef",
+            "FinalizationRegistry", "JSON", "Promise", "Reflect", "Proxy", "Intl",
+            "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent", "eval", "isFinite",
+            "isNaN", "parseFloat", "parseInt");
 
     private GlobalBindingMemberValidator() {}
 
@@ -57,167 +54,26 @@ public final class GlobalBindingMemberValidator {
             return;
         }
 
-        SourceFacts facts = parsed.bindingFacts(ast);
-        Map<String, String> remap = facts.remap();
-
-        // A second pass propagates types between local declarations.
-        Map<String, Set<Class<?>>> localTypes = new HashMap<>();
-        collectLocalTypes(ast, schema, remap, localTypes);
-        collectLocalTypes(ast, schema, remap, localTypes);
-
-        Set<String> known = collectKnownIdentifiers(facts, schema, view);
-
-        Set<String> reported = new HashSet<>();
-        checkBlock(ast, false, schema, remap, localTypes, known, file, source, reported, view);
+        var bindings = parsed.bindingFacts(ast);
+        var known = new HashSet<>(view.knownGlobals());
+        if (!known.isEmpty()) known.addAll(schema.keySet());
+        checkBlock(ast, false, schema, bindings, known, file, source, new HashSet<>(), view);
     }
-
-    // ==================== Known identifier set ====================
-
-    /// Combines globals and bindings with names collected across local scopes.
-    /// Source patterns cover declarations the parser does not retain.
-    private static Set<String> collectKnownIdentifiers(SourceFacts facts,
-                                                        Map<String, ScriptBindingSchema.BindingMembers> schema,
-                                                        ScriptBindingSchema.View view) {
-        Set<String> known = new HashSet<>(schema.keySet());
-        known.addAll(facts.declaredNames());
-        Set<String> globals = view == null ? Set.of() : view.knownGlobals();
-        if (globals.isEmpty()) {
-            // The runtime global set is not registered: the undefined-identifier check cannot run safely, so it is skipped (member checks still run)
-            return null;
-        }
-        known.addAll(globals);
-        return known;
-    }
-
-    /** Pure authored facts; host type flow and known globals remain current-schema work. */
-    static SourceFacts sourceFacts(ValNode.Block ast, String source) {
-        Map<String, String> remap = new HashMap<>();
-        collectRemaps(ast, remap);
-        Set<String> declared = new HashSet<>();
-        collectDeclaredNames(ast, declared);
-        collectSourceLevelNames(source, declared);
-        return new SourceFacts(Map.copyOf(remap), Set.copyOf(declared));
-    }
-
-    record SourceFacts(Map<String, String> remap, Set<String> declaredNames) {}
-
-    private static void collectDeclaredNames(ValNode node, Set<String> out) {
-        if (node == null || node instanceof ValNode.ObjectMethod) return;
-        if (node instanceof ValNode.VarDecl decl) {
-            out.add(decl.name());
-        } else if (node instanceof ValNode.FuncDecl fd) {
-            if (!fd.name().isEmpty()) out.add(fd.name());
-            out.addAll(fd.params());
-        } else if (node instanceof ValNode.ArrowFunc af) {
-            out.addAll(af.params());
-        }
-        // Name extraction and child recursion must stay independent: a declaration inside an arrow/function body
-        // (a callback's const local, say) is file-visible too, so collecting parameters alone would report it as unknown.
-        node.forEachChild(child -> collectDeclaredNames(child, out));
-    }
-
-    /** Declarations the AST cannot cover: ESM import names, class names, catch parameters, destructuring declarations, for-of/in variables. */
-    private static void collectSourceLevelNames(String source, Set<String> out) {
-        Matcher imports = IMPORT_CLAUSE.matcher(source);
-        while (imports.find()) {
-            addIdentifiersIn(imports.group(1), out);
-        }
-        matchAll(source, CLASS_DECLARATION, out);
-        matchAll(source, FUNCTION_DECLARATION, out);
-        matchAll(source, CATCH_BINDING, out);
-        // Single-parameter catch (e) form; the pattern above only covers the multi-parameter optional binding form
-        matchAll(source, CATCH_PARAMETER, out);
-        Matcher destructure = DESTRUCTURING_BINDING.matcher(source);
-        while (destructure.find()) {
-            addIdentifiersIn(destructure.group(1), out);
-        }
-        matchAll(source, LOOP_BINDING, out);
-    }
-
-    private static void matchAll(String source, Pattern pattern, Set<String> out) {
-        Matcher m = pattern.matcher(source);
-        while (m.find()) {
-            for (int i = 1; i <= m.groupCount(); i++) {
-                if (m.group(i) != null) out.add(m.group(i));
-            }
-        }
-    }
-
-    /** Extracts identifiers from an import clause or destructuring pattern fragment (covers {@code a as b}, {@code a: c}, default values and rest). */
-    private static void addIdentifiersIn(String clause, Set<String> out) {
-        Matcher m = IDENTIFIER.matcher(clause);
-        while (m.find()) out.add(m.group());
-    }
-
-    private static void collectRemaps(ValNode node, Map<String, String> remap) {
-        if (node == null || node instanceof ValNode.ObjectMethod) return;
-        if (node instanceof ValNode.VarDecl decl && decl.init() instanceof ValNode.Identifier init) {
-            remap.put(decl.name(), init.name());
-        }
-        node.forEachChild(child -> collectRemaps(child, remap));
-    }
-
-    /// Infers local types from initializers using bindings and previously resolved locals.
-    private static void collectLocalTypes(ValNode node, Map<String, ScriptBindingSchema.BindingMembers> schema,
-                                          Map<String, String> remap, Map<String, Set<Class<?>>> out) {
-        if (node == null || node instanceof ValNode.ObjectMethod) return;
-        if (node instanceof ValNode.VarDecl decl && decl.init() != null) {
-            Set<Class<?>> types = resolveType(decl.init(), schema, remap, out);
-            if (types != null && !types.isEmpty()) out.put(decl.name(), types);
-        }
-        node.forEachChild(child -> collectLocalTypes(child, schema, remap, out));
-    }
-
-    // ==================== Check body ====================
 
     private static void checkBlock(ValNode node, boolean callTarget,
                                    Map<String, ScriptBindingSchema.BindingMembers> schema,
-                                   Map<String, String> remap,
-                                   Map<String, Set<Class<?>>> localTypes,
-                                   Set<String> known,
-                                   Path file, String source, Set<String> reported,
-                                   ScriptBindingSchema.View view) {
+                                   PreflightBindings bindings, Set<String> known,
+                                   Path file, String source, Set<String> reported, ScriptBindingSchema.View view) {
         if (node == null) return;
-        if (node instanceof ValNode.ObjectMethod method) {
-            checkObjectMethod(method, schema, remap, localTypes, known, file, source, reported, view);
-            return;
-        }
         if (node instanceof ValNode.MemberAccess access) {
-            checkMemberAccess(access, callTarget, schema, remap, localTypes, known, file, source, reported, view);
+            checkMemberAccess(access, callTarget, schema, bindings, known, file, source, reported, view);
         }
         ValNode callee = node instanceof ValNode.CallExpr call ? call.callee() : null;
         if (callee instanceof ValNode.Identifier id) {
-            checkUnknownIdentifier(id, schema, remap, known, file, source, reported, view);
+            checkUnknownIdentifier(id, bindings, known, file, source, reported, view);
         }
-        node.forEachChild(child -> checkBlock(child, child == callee, schema, remap, localTypes, known,
+        node.forEachChild(child -> checkBlock(child, child == callee, schema, bindings, known,
                 file, source, reported, view));
-    }
-
-    private static void checkObjectMethod(ValNode.ObjectMethod method,
-                                          Map<String, ScriptBindingSchema.BindingMembers> schema,
-                                          Map<String, String> remap, Map<String, Set<Class<?>>> localTypes,
-                                          Set<String> known, Path file, String source, Set<String> reported,
-                                          ScriptBindingSchema.View view) {
-        // The property key never declares a variable. Each method inherits its surroundings
-        // but keeps its parameters, declarations and inferred aliases private.
-        var locals = new HashSet<>(method.params());
-        collectDeclaredNames(method.body(), locals);
-        if (known != null) {
-            known = new HashSet<>(known);
-            known.addAll(locals);
-        }
-        if (!Collections.disjoint(schema.keySet(), locals)) {
-            schema = new HashMap<>(schema);
-            schema.keySet().removeAll(locals);
-        }
-        var aliases = new HashMap<>(remap);
-        aliases.keySet().removeAll(locals);
-        collectRemaps(method.body(), aliases);
-        var types = new HashMap<>(localTypes);
-        types.keySet().removeAll(locals);
-        collectLocalTypes(method.body(), schema, aliases, types);
-        collectLocalTypes(method.body(), schema, aliases, types);
-        checkBlock(method.body(), false, schema, aliases, types, known, file, source, reported, view);
     }
 
     /**
@@ -227,18 +83,16 @@ public final class GlobalBindingMemberValidator {
      */
     private static void checkMemberAccess(ValNode.MemberAccess access, boolean callTarget,
                                           Map<String, ScriptBindingSchema.BindingMembers> schema,
-                                          Map<String, String> remap,
-                                          Map<String, Set<Class<?>>> localTypes,
-                                           Set<String> known,
+                                          PreflightBindings bindings, Set<String> known,
                                            Path file, String source, Set<String> reported,
                                            ScriptBindingSchema.View view) {
         String member = access.member();
         if (member == null || member.isEmpty()) return;
 
-        Set<Class<?>> objectClasses = resolveType(access.object(), schema, remap, localTypes);
+        Set<Class<?>> objectClasses = resolveType(access.object(), schema, bindings, 0);
         if (objectClasses != null && !objectClasses.isEmpty()) {
             for (Class<?> cls : objectClasses) {
-                if (!callTarget && Map.class.isAssignableFrom(cls)) return;
+                if (GuestMembers.stringMember(cls, member) || !callTarget && Map.class.isAssignableFrom(cls)) return;
                 if (JavaMemberIndex.exposedMembersOf(cls).hasMember(member)) return;
             }
             Set<String> knownMembers = new LinkedHashSet<>();
@@ -255,7 +109,8 @@ public final class GlobalBindingMemberValidator {
         }
 
         if (access.object() instanceof ValNode.Identifier id) {
-            String resolved = remap.getOrDefault(id.name(), id.name());
+            String resolved = bindings.hostName(id);
+            if (resolved == null) return;
             ScriptBindingSchema.BindingMembers bm = schema.get(resolved);
             if (bm != null) {
                 if (!bm.contains(member)) {
@@ -265,27 +120,28 @@ public final class GlobalBindingMemberValidator {
                 }
                 return;
             }
-            checkUnknownIdentifier(id, schema, remap, known, file, source, reported, view);
+            checkUnknownIdentifier(id, bindings, known, file, source, reported, view);
         }
     }
 
     /** Chained type flow: identifier -> schema-bound valueClasses; the return type of a property read or a call propagates along the chain. */
     private static Set<Class<?>> resolveType(ValNode node,
                                              Map<String, ScriptBindingSchema.BindingMembers> schema,
-                                             Map<String, String> remap,
-                                             Map<String, Set<Class<?>>> localTypes) {
+                                             PreflightBindings bindings, int depth) {
+        if (depth > 64) return null;
         if (node instanceof ValNode.Identifier id) {
-            Set<Class<?>> local = localTypes.get(id.name());
-            if (local != null) return local;
-            String resolved = remap.getOrDefault(id.name(), id.name());
-            ScriptBindingSchema.BindingMembers bm = schema.get(resolved);
+            ValNode origin = bindings.origin(id);
+            if (!(origin instanceof ValNode.Identifier root)) {
+                return origin == null ? null : resolveType(origin, schema, bindings, depth + 1);
+            }
+            ScriptBindingSchema.BindingMembers bm = schema.get(root.name());
             if (bm != null && !bm.valueClasses().isEmpty()) {
                 return bm.valueClasses();
             }
             return null;
         }
         if (node instanceof ValNode.MemberAccess access) {
-            Set<Class<?>> obj = resolveType(access.object(), schema, remap, localTypes);
+            Set<Class<?>> obj = resolveType(access.object(), schema, bindings, depth + 1);
             if (obj == null) return null;
             Set<Class<?>> out = new LinkedHashSet<>();
             for (Class<?> cls : obj) {
@@ -296,7 +152,7 @@ public final class GlobalBindingMemberValidator {
             return out.isEmpty() ? null : out;
         }
         if (node instanceof ValNode.CallExpr call && call.callee() instanceof ValNode.MemberAccess access) {
-            Set<Class<?>> obj = resolveType(access.object(), schema, remap, localTypes);
+            Set<Class<?>> obj = resolveType(access.object(), schema, bindings, depth + 1);
             if (obj == null) return null;
             Set<Class<?>> out = new LinkedHashSet<>();
             for (Class<?> cls : obj) {
@@ -304,23 +160,20 @@ public final class GlobalBindingMemberValidator {
                     out.addAll(JavaMemberIndex.typeClasses(type));
                 }
             }
-            return out.isEmpty() ? null : out;
+            return out.isEmpty() || GuestMembers.dynamic(out) ? null : out;
         }
         return null;
     }
 
     /// Checks only receivers and call targets. The parser can emit the operand of `typeof`
     /// as a bare statement, so reporting bare identifiers would produce false positives.
-    private static void checkUnknownIdentifier(ValNode.Identifier id,
-                                               Map<String, ScriptBindingSchema.BindingMembers> schema,
-                                               Map<String, String> remap,
+    private static void checkUnknownIdentifier(ValNode.Identifier id, PreflightBindings bindings,
                                                Set<String> known,
                                                Path file, String source, Set<String> reported,
                                                ScriptBindingSchema.View view) {
-        if (known == null || id.name().isEmpty() || JS_KEYWORDS.contains(id.name())) return;
-        String resolved = remap.getOrDefault(id.name(), id.name());
-        if (schema.containsKey(resolved) || known.contains(resolved) || known.contains(id.name())) return;
-        String suggest = JavaMemberIndex.suggestMember(known, resolved);
+        if (known.isEmpty() || bindings.origin(id) != id || id.name().isEmpty()
+                || JS_KEYWORDS.contains(id.name()) || ECMASCRIPT_GLOBALS.contains(id.name()) || known.contains(id.name())) return;
+        String suggest = JavaMemberIndex.suggestMember(known, id.name());
         report(file, source, reported, id.start(), id.name().length(),
                 "Unknown identifier '" + id.name() + "'."
                         + (suggest != null ? " Did you mean '" + suggest + "'?" : ""),

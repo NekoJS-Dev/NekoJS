@@ -11,6 +11,8 @@ public sealed interface ValNode permits
     ValNode.MemberAccess,
     ValNode.ComputedMemberAccess,
     ValNode.VarDecl,
+    ValNode.Assignment,
+    ValNode.ImportBinding,
     ValNode.ArrowFunc,
     ValNode.FuncDecl,
     ValNode.ObjectMethod,
@@ -24,6 +26,7 @@ public sealed interface ValNode permits
     default void forEachChild(Consumer<ValNode> visitor) {
         switch (this) {
             case Identifier ignored -> {}
+            case ImportBinding ignored -> {}
             case StringLiteral ignored -> {}
             case NumberLiteral ignored -> {}
             case MemberAccess m -> {
@@ -33,6 +36,7 @@ public sealed interface ValNode permits
                 if (c.object() != null) visitor.accept(c.object());
                 if (c.key() != null) visitor.accept(c.key());
             }
+            case Assignment a -> { if (a.value() != null) visitor.accept(a.value()); }
             case VarDecl d -> {
                 if (d.init() != null) visitor.accept(d.init());
             }
@@ -60,6 +64,8 @@ public sealed interface ValNode permits
     record NumberLiteral(String raw, int start, int end) implements ValNode {}
     record MemberAccess(ValNode object, String member, boolean bracket, int start, int end) implements ValNode {}
     record ComputedMemberAccess(ValNode object, ValNode key, boolean optional, int start, int end) implements ValNode {}
+    record ImportBinding(String name, String imported, String module, int start, int end) implements ValNode {}
+    record Assignment(String name, ValNode value, int start, int end) implements ValNode {}
     record VarDecl(DeclarationKind kind, String name, ValNode init, int start, int end) implements ValNode {}
     record ArrowFunc(List<String> params, List<ValNode> body, int start, int end) implements ValNode {}
     record FuncDecl(String name, List<String> params, List<ValNode> body, int start, int end) implements ValNode {}

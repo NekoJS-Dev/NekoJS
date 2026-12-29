@@ -7,6 +7,7 @@ import com.tkisor.nekojs.api.catalog.TypeDocCatalogEntry;
 import com.tkisor.nekojs.api.catalog.TypeDocsRegister;
 import com.tkisor.nekojs.api.compiler.CompileOptions;
 import com.tkisor.nekojs.api.module.ModuleApi;
+import com.tkisor.nekojs.api.module.ModuleContract;
 import com.tkisor.nekojs.api.module.ScriptModule;
 import com.tkisor.nekojs.core.compiler.ecma.EcmaDialect;
 import com.tkisor.nekojs.core.config.SandboxConfig;
@@ -129,6 +130,18 @@ class ScriptModuleContractTest {
         Path output = Files.createDirectories(Path.of("build/probe-ts-modules"));
         Files.writeString(output.resolve("runtime-exports.ts"), consumer);
         Files.writeString(output.resolve("modules.d.ts"), TypeScriptModuleDeclarations.render(catalog.contracts()));
+        // The source project already includes each module's own declare global block.
+        // Keep the ambient imports and require overloads without redeclaring those globals.
+        var dependencies = catalog.contracts().stream().map(ScriptModuleContractTest::dependencyContract).toList();
+        Files.writeString(output.resolve("source-dependencies.d.ts"), TypeScriptModuleDeclarations.render(dependencies));
+    }
+
+    private static ModuleContract dependencyContract(ModuleContract module) {
+        ModuleApi api = module.api();
+        if (api.augmentations().isEmpty() || !module.filename().endsWith(".ts")) return module;
+        var local = new ModuleApi(api.values(), api.types(), api.reexports(), api.typeImports());
+        return new ModuleContract(module.id(), module.aliases(), module.filename(), module.frontend(),
+                module.format(), local, module.declarations());
     }
 
     private static void verifyAssertAliases(Context context) {

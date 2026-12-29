@@ -37,7 +37,7 @@ Status values in the tables:
 
 | Feature | Example | Status | Notes |
 |---|---|---|---|
-| Dict merge operators | `a \| b`, `a \|= b` | Yes | Use string keys. The right side wins on duplicate keys. `\|=` updates the left dict in place |
+| Dict merge operators | `a \| b`, `a \|= b` | Yes | The right side wins on duplicate keys. `\|=` updates the left dict in place |
 | Built-in generic annotations | `x: list[int] = []` | Works | The annotation is ignored |
 | `str.removeprefix` / `removesuffix` | `s.removeprefix('a')` | No | Runtime error. Use a slice instead |
 
@@ -46,7 +46,7 @@ Status values in the tables:
 
 | Feature | Example | Status | Notes |
 |---|---|---|---|
-| `match` / `case` | `match x:` | Partly | Literals, `_`, captures, `\|`, list and dict patterns, keyword class patterns and `if` guards work. Positional class patterns such as `Point(0, 0)` don't |
+| `match` / `case` | `match x:` | Partly | Supports literals, `_`, captures, `\|`, sequences, nested dicts and `if` guards. Class patterns accept keywords, a single value for built-ins and positional attributes declared in `__match_args__` |
 | Union type annotations | `def f(x: int \| str):` | Works | The annotation is ignored |
 | Parenthesized context managers | `with (a as x, b as y):` | No | Drop the parentheses: `with a as x, b as y:` |
 

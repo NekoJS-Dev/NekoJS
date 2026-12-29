@@ -65,7 +65,7 @@ class PythonAssignmentTest {
     void unpackingStoresInOrderWithoutDeclaringProperties() throws Exception {
         String js = compile("xs[0], xs[1] = xs[1], xs[0]");
         assertFalse(js.contains("var [xs["), js);
-        assertTrue(js.contains("__nekoUnpack([__nekoGetItem(xs, 1), __nekoGetItem(xs, 0)], 2)"), js);
+        assertTrue(js.contains("__nekoUnpack(__nekoTuple([__nekoGetItem(xs, 1), __nekoGetItem(xs, 0)]), 2)"), js);
         assertTrue(Pattern.compile("__nekoSetItem\\(\\w+, \\w+, (\\w+)\\[0]\\);[\\s\\S]+__nekoSetItem\\(\\w+, \\w+, \\1\\[1]\\);").matcher(js).find(), js);
         String nested = compile("left().field, (x, right()[index()]) = source()");
         onceInOrder(nested, "source()", "left()", "right()", "index()");

@@ -16,7 +16,7 @@ public enum BuiltinJavaScriptPreflight implements ScriptPreflight {
     INSTANCE;
 
     public static final String ID = "nekojs:javascript";
-    private static final Descriptor DESCRIPTOR = new Descriptor(ID, "1", Map.of(
+    private static final Descriptor DESCRIPTOR = new Descriptor(ID, "2", Map.of(
             Stage.SOURCE, Set.of(FrontendSemantics.JAVASCRIPT_SOURCE),
             Stage.OUTPUT, Set.of(FrontendSemantics.JAVASCRIPT_OUTPUT)),
             Set.of(Scope.FULL, Scope.BINDINGS_ONLY), Set.of());

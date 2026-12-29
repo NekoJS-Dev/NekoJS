@@ -53,8 +53,6 @@ public final class NekoScriptModuleLoaderHost {
     private final BiConsumer<Path, String> preparationObserver;
     private final ModuleReloadCoordinator reloadCoordinator;
     private final EsmModuleLifecycle esmLifecycle;
-    /** Graal proxy calls cannot reliably preserve checked Java causes; retain staged nested failures per host thread. */
-    private final ThreadLocal<NekoModuleError> boundaryFailure = new ThreadLocal<>();
     private Value executor;
     private Value specialResolver;
     private Value moduleFactory;
@@ -145,15 +143,13 @@ public final class NekoScriptModuleLoaderHost {
     }
 
     @CalledByDynamicCode
-    public void failEsmNamespace(String moduleId, Object failure) {
+    public void failEsmNamespace(String moduleId, Value failure) {
         failEsmNamespace(moduleId, revision(moduleId), failure);
     }
 
     @CalledByDynamicCode
-    public void failEsmNamespace(String moduleId, long revision, Object failure) {
-        NekoModuleError staged = boundaryFailure.get();
-        boundaryFailure.remove();
-        esmRecordCache.failNamespace(moduleId, revision, staged == null ? toThrowable(failure) : staged);
+    public void failEsmNamespace(String moduleId, long revision, Value failure) {
+        esmRecordCache.failNamespace(moduleId, revision, toThrowable(failure));
     }
 
     // ---- Entry point loading: JS bridge invocation, also indirectly called by ScriptManager via Java ----
@@ -280,61 +276,54 @@ public final class NekoScriptModuleLoaderHost {
 
     @CalledByDynamicCode
     public Object nativeImport(String parentPath, String specifier) throws IOException {
-        boundaryFailure.remove();
-        try {
-            NekoResolvedModule resolved = resolveChild(parentPath, specifier);
-            recordDependency(parentPath, resolved);
-            return loadResolved(resolved);
-        } catch (NekoModuleError staged) {
-            // Preserve the child module's staged diagnostic across the GraalJS ESM promise boundary.
-            boundaryFailure.set(staged);
-            throw staged;
-        }
+        NekoResolvedModule resolved = resolveChild(parentPath, specifier);
+        recordDependency(parentPath, resolved);
+        return loadResolved(resolved);
     }
 
     @CalledByDynamicCode
     public CompletableFuture<?> nativeImportAsync(String parentPath, String specifier) throws IOException {
-        boundaryFailure.remove();
-        try {
-            NekoResolvedModule resolved = resolveChild(parentPath, specifier);
-            recordDependency(parentPath, resolved);
-            return loadResolvedAsync(resolved);
-        } catch (NekoModuleError staged) {
-            boundaryFailure.set(staged);
-            throw staged;
-        }
+        NekoResolvedModule resolved = resolveChild(parentPath, specifier);
+        recordDependency(parentPath, resolved);
+        return loadResolvedAsync(resolved);
+    }
+
+    /// The rewriter already resolved and approved this virtual module. The guest
+    /// receives an opaque filename, never an arbitrary source path to evaluate.
+    @CalledByDynamicCode
+    public Object deferredNamespace(String filename) throws IOException {
+        return GraalDeferredNamespace.link(virtualModules.registeredUri(filename));
     }
 
     @CalledByDynamicCode
     public String resolveNativeImport(String parentPath, String specifier) throws IOException {
-        boundaryFailure.remove();
+        return resolveNativeImport(parentPath, specifier, false);
+    }
+
+    @CalledByDynamicCode
+    public String resolveNativeImport(String parentPath, String specifier, boolean requiresJson) throws IOException {
         try {
-            if (isResolvedNativeModuleUri(specifier)) {
+            if (!requiresJson && isResolvedNativeModuleUri(specifier)) {
                 return specifier;
             }
             NekoResolvedModule resolved = resolveChild(parentPath, specifier);
+            if (requiresJson && !resolved.json()) {
+                throw new IOException("JSON import requires a JSON module: " + specifier);
+            }
             recordDependency(parentPath, resolved);
             if (resolved.special()) return esmRewriter.specialModuleUri(resolved, null).toString();
-            if (resolved.json()) {
-                String json = preparationCache.prepareJson(resolved.path());
-                observeExecutionKey(resolved.id(), resolved.path(), preparationCache.jsonExecutionKey(resolved.path(), json));
-                return esmRewriter.syntheticJsonModuleUri(resolved.path()).toString();
-            }
+            if (resolved.json()) return esmRewriter.syntheticJsonModuleUri(resolved, parentPath, specifier).toString();
             NekoPreparedModule prepared = prepare(resolved);
             if (prepared.mode() == NekoModuleMode.ESM) {
-                // Validate the dynamic child's host-side link now so LINK diagnostics retain
-                // their NekoModuleError stage before native import() evaluates the URI.
-                esmLifecycle.linkedEsmRecord(resolved, prepared);
+                // Link the full static subtree so every descendant participates in reload and diagnostics.
+                esmLifecycle.beginEsmModule(resolved, prepared);
                 return esmRewriter.registerModule(resolved.path(), resolved.id(), prepared).toString();
             }
-            return esmRewriter.syntheticCjsModuleUri(resolved.id(), parentPath, specifier).toString();
+            return esmRewriter.syntheticCjsModuleUri(resolved.id(), parentPath, specifier, prepared.cjsRecord().exportNames()).toString();
         } catch (NekoModuleError staged) {
-            boundaryFailure.set(staged);
             throw staged;
         } catch (IOException failure) {
-            NekoModuleError staged = NekoModuleError.resolve(parentPath, specifier, failure);
-            boundaryFailure.set(staged);
-            throw staged;
+            throw NekoModuleError.resolve(parentPath, specifier, failure);
         }
     }
 
@@ -497,48 +486,35 @@ public final class NekoScriptModuleLoaderHost {
             String specifier = args.length == 0 ? "" : args[0].asString();
             return resolveToStringUnchecked(resolved.id(), specifier);
         };
-        boundaryFailure.remove();
         try {
             // Preserve the physical origin in callback SourceSections; guest sourceURL labels are not authority.
+            // A hashbang is only legal at byte zero. Inside the CommonJS function wrapper
+            // convert it to a same-width comment so all source coordinates remain valid.
+            String body = prepared.code();
+            if (body.startsWith("#!")) body = "//" + body.substring(2);
             Source authored = Source.newBuilder("js",
-                    "(function anonymous(exports,require,module,__filename,__dirname\n) {\n" + prepared.code() + "\n})", resolved.id())
+                    "(function anonymous(exports,require,module,__filename,__dirname\n) {\n" + body + "\n})", resolved.id())
                     .uri(resolved.path().toAbsolutePath().normalize().toUri()).build();
             Value compiled = context.eval(authored);
-            executor.execute(module.value(), require, resolve, resolved.id(), resolved.dirname(), prepared.code(), compiled);
+            executor.execute(module.value(), require, resolve, resolved.id(), resolved.dirname(), body, compiled);
         } catch (RuntimeException failure) {
-            NekoModuleError nested = boundaryFailure.get();
-            boundaryFailure.remove();
-            if (nested == null) {
-                nested = findStagedError(failure);
-            }
+            NekoModuleError nested = findStagedError(failure);
             if (nested != null) {
                 throw nested;
             }
             IOException enriched = withSyntaxLocation(resolved, prepared, failure);
             if (enriched instanceof NekoEsmLinkException syntaxDiagnostic) {
                 // Syntax diagnostics refer to generated code. Map them back to the authored source.
-                int[] authored = authoredPosition(prepared, syntaxDiagnostic.diagnostic().line(),
-                        syntaxDiagnostic.diagnostic().column());
-                throw NekoModuleError.prepare(prepared.sourcePath(), prepared.languageId(), prepared.mode(),
-                        authored[0], authored[1], syntaxDiagnostic.getMessage(), syntaxDiagnostic);
+                var diagnostic = syntaxDiagnostic.diagnostic();
+                var authored = preparationCache.artifactPositions(resolved.path(), prepared)
+                        .map(diagnostic.line(), diagnostic.column());
+                boolean known = authored.path != null && authored.line > 0;
+                throw NekoModuleError.prepare(known ? authoredPath(authored.path) : prepared.sourcePath(),
+                        prepared.languageId(), prepared.mode(), known ? authored.line : -1,
+                        known ? Math.max(1, authored.column) : -1, syntaxDiagnostic.getMessage(), syntaxDiagnostic);
             }
             throw executionError(resolved, prepared, failure, cjsBodyLineOffset);
-        } finally {
-            boundaryFailure.remove();
         }
-    }
-
-    /// Maps a generated position to the authored line and column, or `{-1, -1}` when unknown.
-    private int[] authoredPosition(NekoPreparedModule prepared, int generatedLine, int generatedColumn) {
-        if (prepared == null || prepared.sourcePath() == null || generatedLine <= 0) {
-            return new int[]{-1, -1};
-        }
-        SourceMapRegistry.OriginalPosition mapped = preparationCache.sourceMaps()
-                .getMappedPosition(prepared.sourcePath(), generatedLine, generatedColumn);
-        if (mapped.path == null || mapped.line <= 0) {
-            return new int[]{-1, -1};
-        }
-        return new int[]{mapped.line, Math.max(1, mapped.column)};
     }
 
     /** Turns the failure from the guest into one diagnostic that carries the authored location and identity. */
@@ -760,11 +736,10 @@ public final class NekoScriptModuleLoaderHost {
             if (current instanceof NekoModuleError staged) {
                 return staged;
             }
-            if (current instanceof PolyglotException polyglot && polyglot.isHostException()
-                    && polyglot.asHostException() instanceof NekoModuleError stagedHost) {
-                // A nested host-thread failure that crossed into the guest keeps its stage and
-                // authored location; re-classifying it would lose the failing child's identity.
-                return stagedHost;
+            if (current instanceof PolyglotException polyglot && polyglot.isHostException()) {
+                // A require callback can wrap a checked loader error before Graal exposes it.
+                Throwable host = polyglot.asHostException();
+                if (host != current) return findStagedError(host);
             }
         }
         return null;
@@ -839,8 +814,6 @@ public final class NekoScriptModuleLoaderHost {
             throw nestedOrExecute(resolved, prepared, failure);
         } catch (RuntimeException failure) {
             throw nestedOrExecute(resolved, prepared, failure);
-        } finally {
-            boundaryFailure.remove();
         }
     }
 
@@ -897,8 +870,6 @@ public final class NekoScriptModuleLoaderHost {
             throw nestedOrExecute(resolved, prepared, failure);
         } catch (RuntimeException failure) {
             throw nestedOrExecute(resolved, prepared, failure);
-        } finally {
-            boundaryFailure.remove();
         }
     }
 
@@ -973,14 +944,11 @@ public final class NekoScriptModuleLoaderHost {
                 "Cannot require async ESM module with top-level await: " + resolved.id() + ". Use import() instead.", null);
     }
 
-    private Throwable toThrowable(Object failure) {
-        if (failure instanceof Throwable throwable) {
-            return throwable;
-        }
-        if (failure instanceof Value value) {
-            return new RuntimeException(errorText(value));
-        }
-        return new RuntimeException(stackTraceMapper.mapStackText(String.valueOf(failure)));
+    /// Only the exception that crossed this promise boundary belongs to the failing import.
+    private Throwable toThrowable(Value failure) {
+        if (failure == null || failure.isNull()) return new RuntimeException("null");
+        if (failure.isHostObject() && failure.asHostObject() instanceof Throwable cause) return cause;
+        return new RuntimeException(errorText(failure));
     }
 
     private String errorText(Value value) {
@@ -1011,18 +979,15 @@ public final class NekoScriptModuleLoaderHost {
         }
     }
 
-    private void recordDependency(String parentPath, NekoResolvedModule child) {
+    private void recordDependency(String parentPath, NekoResolvedModule child) throws IOException {
         if (child == null || child.special()) return;
-        dependencyGraph.recordDependency(parentPath, child.id());
+        dependencyGraph.recordDependency(resolver.dependencyParent(parentPath), child.id());
     }
 
     private Object requireUnchecked(String parentPath, String specifier) {
         try {
             return requireFrom(parentPath, specifier);
         } catch (IOException e) {
-            if (e instanceof NekoModuleError staged) {
-                boundaryFailure.set(staged);
-            }
             throw new RuntimeException(e);
         }
     }
@@ -1031,9 +996,6 @@ public final class NekoScriptModuleLoaderHost {
         try {
             return resolveToString(parentPath, specifier);
         } catch (IOException e) {
-            if (e instanceof NekoModuleError staged) {
-                boundaryFailure.set(staged);
-            }
             throw new RuntimeException(e);
         }
     }

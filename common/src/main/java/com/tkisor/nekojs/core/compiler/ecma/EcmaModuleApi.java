@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -40,6 +41,8 @@ final class EcmaModuleApi {
     private final List<Alias> aliases = new ArrayList<>();
     private final Map<Scope.Symbol, Import> imports = new IdentityHashMap<>();
     private final List<ModuleApi.Reexport> reexports = new ArrayList<>();
+    private final List<ModuleApi.AuthoredType> augmentations = new ArrayList<>();
+    final Set<String> ambientReferences = new LinkedHashSet<>();
     private final List<Write> writes = new ArrayList<>();
     private final Set<Scope> invoked = new HashSet<>();
     private int depth;
@@ -82,6 +85,10 @@ final class EcmaModuleApi {
                 new TypeRef.Literal(start, value), false, true)));
         value(scope, name, new Typed(start, scope, new TypeRef.Shape(start, fields)), start, false, publish, false);
         if (publish) types.request(name.text(), scope.type(name.text()));
+    }
+
+    void augmentation(int start, int end) {
+        augmentations.add(new ModuleApi.AuthoredType("typescript", scanner.text.substring(start, end)));
     }
 
     void typeImport(String specifier, String imported, String local) {
@@ -133,7 +140,7 @@ final class EcmaModuleApi {
         return true;
     }
 
-    ModuleApi finish() {
+    ModuleApi finish(Scope root) {
         for (var alias : aliases) {
             var source = types.imports.get(alias.local());
             if (source != null) reexport(source.specifier(), source.imported(), alias.exported(), true);
@@ -151,7 +158,11 @@ final class EcmaModuleApi {
             values.put(name, exported(name, binding));
         });
         applyCommonJs(values);
-        return ModuleApi.inferred(List.copyOf(values.values()), types.finish(), reexports, types.imports);
+        for (String name : ambientReferences) {
+            if (!types.imports.containsKey(name)) types.request(name, root.type(name));
+        }
+        return ModuleApi.inferred(List.copyOf(values.values()), types.finish(), reexports, types.imports,
+                augmentations, ambientReferences);
     }
 
     private void applyCommonJs(Map<String, ModuleApi.Value> values) {

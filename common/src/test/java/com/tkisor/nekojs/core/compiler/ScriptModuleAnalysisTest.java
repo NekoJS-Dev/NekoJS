@@ -422,10 +422,10 @@ class ScriptModuleAnalysisTest {
                 from local.numbers import n
                 """.formatted(ModuleNames.pythonPath(unusual));
         var code = PythonToJsCompiler.compile(Path.of("imports.py"), source, OPTIONS).code();
-        assertTrue(code.contains("import { add } from \"example:math\";"), code);
+        assertTrue(code.contains("import { add as __nekoImport$add } from \"example:math\";"), code);
         assertTrue(code.contains("import * as paths from \"node:path\";"), code);
         assertTrue(code.contains("import * as fast from \"" + unusual + "\";"), code);
-        assertTrue(code.contains("import { n } from './local/numbers';"), code);
+        assertTrue(code.contains("import { n as __nekoImport$n } from './local/numbers';"), code);
     }
 
     @Test

@@ -25,6 +25,14 @@ class JsxFrontendTest {
     }
 
     @Test
+    void jsxDirectivesAcceptNamesAndIgnoreEmbeddedComments() {
+        String result = compile("// /** @jsx discard */\nconst x = <row/>");
+        assertTrue(result.contains("globalThis.__nekoJsxFactory('row'"));
+        org.junit.jupiter.api.Assertions.assertThrows(com.tkisor.nekojs.api.compiler.NekoCompileException.class,
+                () -> compile("/* @jsx call() */ const x = <row/>"));
+    }
+
+    @Test
     void lowersBasicElementToFactoryCall() {
         String out = compile("const el = <div class=\"x\">hi</div>");
         assertTrue(out.contains("globalThis.__nekoJsxFactory("), "须 lowering 成 factory 调用: " + out);

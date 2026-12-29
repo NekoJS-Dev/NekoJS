@@ -7,17 +7,22 @@ import java.util.ArrayList;
 import java.util.List;
 
 /// Splits decoded string content into literal text and complete replacement fields.
-record FStringParser(String raw, PythonToken.ContentMap content, PythonOrigins origins) {
+record FStringParser(String raw, PythonToken.ContentMap content, PythonOrigins origins, PythonParser enclosing) {
     /// An interpolation is Python source. Its own strings and escapes are decoded only
     /// by the nested lexer, even when the inner and outer delimiters use the same quote.
     static int fieldEnd(String source, int open) {
+        return fieldEnd(source, open, 0);
+    }
+
+    private static int fieldEnd(String source, int open, int nesting) {
+        if (nesting > 64) return -1;
         int depth = 1;
         int grouped = 0;
         boolean spec = false;
         for (int i = open + 1; i < source.length();) {
             char c = source.charAt(i);
             if (!spec && (c == '\'' || c == '"')) {
-                i = afterQuoted(source, i);
+                i = afterQuoted(source, i, nesting);
             } else if (!spec && c == '#') {
                 while (i < source.length() && source.charAt(i) != '\n' && source.charAt(i) != '\r') i++;
             } else {
@@ -32,12 +37,23 @@ record FStringParser(String raw, PythonToken.ContentMap content, PythonOrigins o
         return -1;
     }
 
-    private static int afterQuoted(String source, int at) {
+    private static int afterQuoted(String source, int at, int nesting) {
+        int prefix = at;
+        while (prefix > 0 && at - prefix < 2 && "frFR".indexOf(source.charAt(prefix - 1)) >= 0) prefix--;
+        boolean formatted = (prefix == 0 || !Character.isUnicodeIdentifierPart(source.charAt(prefix - 1)))
+                && source.substring(prefix, at).toLowerCase(java.util.Locale.ROOT).contains("f");
         char q = source.charAt(at);
         String triple = String.valueOf(q).repeat(3);
         boolean multiline = source.startsWith(triple, at);
         for (int i = at + (multiline ? 3 : 1); i < source.length(); i++) {
-            if (source.charAt(i) == '\\') i++;
+            if (formatted && source.charAt(i) == '{') {
+                if (source.startsWith("{{", i)) i++;
+                else {
+                    int end = fieldEnd(source, i, nesting + 1);
+                    if (end < 0) return source.length();
+                    i = end - 1;
+                }
+            } else if (source.charAt(i) == '\\' && !source.startsWith("\\{", i)) i++;
             else if (source.charAt(i) == q && (!multiline || source.startsWith(triple, i))) {
                 return i + (multiline ? 3 : 1);
             }
@@ -70,7 +86,7 @@ record FStringParser(String raw, PythonToken.ContentMap content, PythonOrigins o
                         continue;
                     }
                     if (ch == '\'' || ch == '"') {
-                        i = afterQuoted(raw, i);
+                        i = afterQuoted(raw, i, 0);
                         continue;
                     }
                     if (ch == '{') { braceDepth++; i++; }
@@ -129,8 +145,7 @@ record FStringParser(String raw, PythonToken.ContentMap content, PythonOrigins o
     private PythonNode parseInterpolation(String text, int offset) {
         if (text.isBlank()) throw errorAt(offset, "empty '{}' interpolation");
         try {
-            return new PythonParser(PythonLexer.tokenizeInterpolation(text),
-                    origins.interpolation(content, offset)).parseInterpolation();
+            return enclosing.interpolation(text, origins.interpolation(content, offset));
         } catch (NekoCompileException e) {
             String message = e.getMessage();
             String suffix = " error at line " + e.line() + ", col " + e.column() + ": ";

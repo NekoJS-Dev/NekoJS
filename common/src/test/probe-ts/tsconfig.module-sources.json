@@ -12,7 +12,7 @@
   },
   "files": [
     "module-host.d.ts",
-    "../../../build/probe-ts-modules/modules.d.ts"
+    "../../../build/probe-ts-modules/source-dependencies.d.ts"
   ],
   "include": [
     "../../main/resources/nekojs/node/modules/**/*.ts"

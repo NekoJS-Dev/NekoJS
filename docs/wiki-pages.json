@@ -153,8 +153,8 @@
       "us": "Python scripts",
       "legacy": "Python-脚本.md",
       "legacyDigest": "0486bddda0dfbeed2bb7efd4d21e5f0d70529ac9e615c1b0738531e2277f24e9",
-      "sourceDigest": "6019c902ebf6686573286c0cd92e01ff9e371815332072196bf886b3ec24023a",
-      "translationDigest": "53e6b4a62534a2d834fd083211f34b859ce9110c7e096a8befac3c2d8acbc235",
+      "sourceDigest": "ed830d677892d23f167f350108711c7537cad9869429bda129305e724cee5576",
+      "translationDigest": "c7573de6e600b1e23781b3512c46923b82888ed26bb93e35aa8528397ef87732",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -165,8 +165,8 @@
       "us": "Python feature support",
       "legacy": "Python-特性清单.md",
       "legacyDigest": "ece6afbbcde8d625fae6c6ab0af8f0a2c7162754d9eb58b6b1014029f0fecc50",
-      "sourceDigest": "24abc4762365bb6d4f791569690b363ce8308d4431eda7976f8243fe025abaef",
-      "translationDigest": "fdd410c0bc56a06763c84a0d75b0927565a85d3829801e860859d8ca91a30935",
+      "sourceDigest": "37a96bf41f64a038ca9779a228f97904cce6c352b986fb88918626987198d575",
+      "translationDigest": "d7a8c2a976d7e44db58693a8c90c943bb1a7b58a620f1dbf7e5ffc7d9012eef1",
       "translationStatus": "draft",
       "humanReview": "pending"
     },
@@ -271,8 +271,8 @@
       "us": "TypeScript and JSX",
       "legacy": "TypeScript-与-JSX.md",
       "legacyDigest": "aa041878196d981ec2fe66dc6fceb92074042db75395b5435ea60718c9588903",
-      "sourceDigest": "e32779596d5f41cc571e5833cbe44ca62b49aebe59c1c0d4d929c6e27035d360",
-      "translationDigest": "03168fee489d887159b12d97cc38b98dafb177d81d61d56376f5138b0858a1ad",
+      "sourceDigest": "e009650a633e1dae266f43e5c5d3899a6eb0fe790fd9842787b15a814fd69f63",
+      "translationDigest": "1db2539a8d3c8e0493d4afd3ecfa22a7b6713ab1d062f2439bef3e735ec4450b",
       "translationStatus": "draft",
       "humanReview": "pending"
     },

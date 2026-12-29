@@ -22,7 +22,7 @@ public final class PythonTranspilerPlugin implements NekoJSPlugin, ScriptCompile
         var source = new FrontendSemantics.Input(FrontendSemantics.SOURCE_TEXT, "nekojs:python");
         var semantics = new FrontendSemantics(source, FrontendSemantics.JAVASCRIPT_OUTPUT,
                 Set.of(FrontendSemantics.PYTHON_AUTHORING), FrontendSemantics.CachePolicy.REUSABLE);
-        registrar.registerFrontend("nekojs:python", "3", "python", Set.of(".py"), this, semantics);
+        registrar.registerFrontend("nekojs:python", "4", "python", Set.of(".py"), this, semantics);
     }
 
     @Override

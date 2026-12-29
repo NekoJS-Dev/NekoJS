@@ -4,10 +4,16 @@ import java.util.List;
 import java.util.Objects;
 
 /// JavaScript, an optional v3 source map and non-blocking findings in the original source.
-public record ScriptCompileResult(String code, String sourceMap, List<Finding> findings) {
+/// Set `esModule` when the source requires module semantics even if all static
+/// imports and exports were erased. Explicit host format restrictions take precedence.
+public record ScriptCompileResult(String code, String sourceMap, List<Finding> findings, boolean esModule) {
     public ScriptCompileResult {
         Objects.requireNonNull(code, "code");
         findings = List.copyOf(findings);
+    }
+
+    public ScriptCompileResult(String code, String sourceMap, List<Finding> findings) {
+        this(code, sourceMap, findings, false);
     }
 
     public ScriptCompileResult(String code, String sourceMap) {

@@ -29,6 +29,44 @@ public final class NekoSourceLexerBase {
         return length;
     }
 
+    /// Decodes a quoted ECMAScript token, returning null for incomplete escapes.
+    public static String decodeString(String s) {
+        if (s.length() < 2 || s.charAt(0) != s.charAt(s.length() - 1)) return null;
+        if (s.indexOf('\\') < 0) return s.substring(1, s.length() - 1);
+        StringBuilder out = new StringBuilder();
+        for (int i = 1; i < s.length() - 1; i++) {
+            char c = s.charAt(i);
+            if (c != '\\') { out.append(c); continue; }
+            if (++i >= s.length() - 1) return null;
+            c = s.charAt(i);
+            switch (c) {
+                case 'r' -> out.append('\r');
+                case 't' -> out.append('\t');
+                case 'n' -> out.append('\n');
+                case 'b' -> out.append('\b');
+                case 'f' -> out.append('\f');
+                case 'v' -> out.append('\u000b');
+                case '0' -> out.append('\0');
+                case '\r' -> { if (s.charAt(i + 1) == '\n') i++; }
+                case '\n', '\u2028', '\u2029' -> {}
+                case 'u', 'x' -> {
+                    boolean braces = c == 'u' && s.charAt(i + 1) == '{';
+                    int begin = i + (braces ? 2 : 1);
+                    int end = braces ? s.indexOf('}', begin) : begin + (c == 'u' ? 4 : 2);
+                    if (end < begin || end >= s.length()) return null;
+                    try {
+                        out.appendCodePoint(Integer.parseInt(s, begin, end, 16));
+                    } catch (IllegalArgumentException invalid) {
+                        return null;
+                    }
+                    i = braces ? end : end - 1;
+                }
+                default -> out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
     public static int skipTemplate(CharSequence source, int length, int start) {
         return skipTemplate(source, length, start, null);
     }

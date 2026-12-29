@@ -92,7 +92,7 @@ public final class EsmModuleLifecycle {
         }
     }
 
-    public NekoEsmModuleRecord linkedEsmRecord(NekoResolvedModule resolved, NekoPreparedModule prepared) throws IOException {
+    private NekoEsmModuleRecord linkedEsmRecord(NekoResolvedModule resolved, NekoPreparedModule prepared) throws IOException {
         long rev = revision.apply(resolved.id());
         NekoEsmModuleRecord cached = esmRecordCache.get(resolved.id(), rev);
         if (cached != null && !samePrepared(cached, prepared)) {
@@ -158,14 +158,9 @@ public final class EsmModuleLifecycle {
         CompletableFuture<Value> evaluation = new CompletableFuture<>();
         record.beginEvaluation(evaluation, true);
         long rev = revision.apply(record.id());
-        String source = "const __neko_error_text = __neko_error => {\n"
-                + "  if (__neko_error && __neko_error.stack) return String(__neko_error.stack);\n"
-                + "  if (__neko_error && __neko_error.message) return `${__neko_error.name || 'Error'}: ${__neko_error.message}`;\n"
-                + "  return String(__neko_error);\n"
-                + "};\n"
-                + "import(" + jsString(sourceUri.toString()) + ")\n"
+        String source = "import(" + jsString(sourceUri.toString()) + ")\n"
                 + "  .then(__neko_namespace => globalThis.__nekoScriptModuleLoaderHost.completeEsmNamespace(" + jsString(record.id()) + ", " + rev + ", __neko_namespace))\n"
-                + "  .catch(__neko_error => globalThis.__nekoScriptModuleLoaderHost.failEsmNamespace(" + jsString(record.id()) + ", " + rev + ", __neko_error_text(__neko_error)));\n";
+                + "  .catch(__neko_error => globalThis.__nekoScriptModuleLoaderHost.failEsmNamespace(" + jsString(record.id()) + ", " + rev + ", __neko_error));\n";
         URI captureUri = virtualModules.register(record.id() + "#namespace-capture-async:" + sourceUri, source);
         try {
             context.eval(Source.newBuilder("js", source, captureUri.toString()).build());

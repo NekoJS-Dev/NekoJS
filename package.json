@@ -41,7 +41,7 @@
     "test:probe-script-output": "tsc -p common/build/probe-ts-script-output/tsconfig.json",
     "test:probe-native-jsx": "tsc -p versions/26.1.2/build/probe-ts-native-jsx/tsconfig.json && tsc -p versions/26.2.0/build/probe-ts-native-jsx/tsconfig.json && tsc -p versions/26.3.0/build/probe-ts-native-jsx/tsconfig.json && tsc -p versions/26.4.0/build/probe-ts-native-jsx/tsconfig.json",
     "test:probe-i18n": "tsc -p common/build/probe-ts-i18n/tsconfig.json",
-    "test:probe-script-modules": "tsc -p common/src/test/probe-ts/tsconfig.module-contracts.json && tsc -p common/src/test/probe-ts/tsconfig.module-sources.json && node scripts/test-script-module-completions.mjs",
+    "test:probe-script-modules": "tsc -p common/src/test/probe-ts/tsconfig.module-contracts.json && tsc -p common/src/test/probe-ts/tsconfig.module-sources.json && tsc -p common/src/test/probe-ts/tsconfig.jsx-classic.json && node scripts/test-script-module-completions.mjs",
     "test:probe-api-modules": "tsc -p common/build/probe-ts-api-modules/tsconfig.json",
     "test:probe-global-type-simplification": "tsc -p common/build/probe-ts-global-type-simplification/tsconfig.json",
     "test:probe-native-recipe-handlers": "tsc -p common/build/probe-ts-native-recipe-handlers/tsconfig.json",

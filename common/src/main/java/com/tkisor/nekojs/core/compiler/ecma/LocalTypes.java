@@ -54,11 +54,17 @@ final class LocalTypes {
                 }
                 return use;
             }
-            if (binding.parameters().size() != name.arguments().size()) break;
+            if (binding.parameters().size() < name.arguments().size()) break;
             Map<String, Use> args = new HashMap<>();
             for (int i = 0; i < name.arguments().size(); i++) {
                 TypeRef arg = name.arguments().get(i);
                 args.put(binding.parameters().get(i), argument(use, arg));
+            }
+            for (int i = name.arguments().size(); i < binding.parameters().size(); i++) {
+                String parameterName = binding.parameters().get(i);
+                TypeRef fallback = binding.defaults().get(parameterName);
+                if (fallback == null || !spend()) return use.child(new Opaque(name.at()));
+                args.put(parameterName, argument(new Use(binding.owner(), fallback, args), fallback));
             }
             use = new Use(binding.owner(), binding.type(), intern(args));
         }
@@ -112,9 +118,13 @@ final class LocalTypes {
         if (depth > 32 || !spend()) return false;
         if (use.type instanceof Shape shape) {
             for (Field field : shape.fields()) {
-                if (!spend() || result.putIfAbsent(field.name(), new Property(field, use.child(field.type()))) != null) {
-                    return false;
-                }
+                if (!spend()) return false;
+                var property = new Property(field, use.child(field.type()));
+                var prior = result.putIfAbsent(field.name(), property);
+                if (prior == null) continue;
+                Property merged = intersect(prior, property);
+                if (merged == null) return false;
+                result.put(field.name(), merged);
             }
             return true;
         }
@@ -123,6 +133,33 @@ final class LocalTypes {
             if (!fields(resolve(use.child(part)), result, depth + 1)) return false;
         }
         return true;
+    }
+
+    /// A repeated inherited field can be identical or narrow a primitive to a literal.
+    /// Refuse incompatible intersections rather than silently discarding a constraint.
+    private Property intersect(Property left, Property right) {
+        Use a = resolve(left.type()), b = resolve(right.type());
+        Property selected;
+        if (a.equals(b) || a.type() instanceof Named x && b.type() instanceof Named y
+                && x.arguments().isEmpty() && y.arguments().isEmpty() && primitive(x.name()) && x.name().equals(y.name())
+                || a.type() instanceof Literal x && b.type() instanceof Literal y && sameLiteral(x.value(), y.value())) {
+            selected = left;
+        } else if (narrows(a.type(), b.type())) selected = right;
+        else if (narrows(b.type(), a.type())) selected = left;
+        else return null;
+        Field field = selected.declaration();
+        if (!field.optional() || left.declaration().optional() && right.declaration().optional()) return selected;
+        return new Property(new Field(field.at(), field.name(), field.type(), false, field.readonly()), selected.type());
+    }
+
+    private static boolean narrows(TypeRef original, TypeRef next) {
+        return original instanceof Named base && base.arguments().isEmpty() && primitive(base.name())
+                && next instanceof Literal value && base.name().equals(kind(value.value()));
+    }
+
+    static boolean sameLiteral(Object a, Object b) {
+        return a instanceof Double x && b instanceof Double y ? x.doubleValue() == y.doubleValue()
+                : java.util.Objects.equals(a, b);
     }
 
     static boolean primitive(String name) {

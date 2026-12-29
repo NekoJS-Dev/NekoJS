@@ -114,7 +114,7 @@ print(total(1, 2, 3))               # 6
 print(describe('gem', color='red')) # gem (red)
 ```
 
-You can call `greet(name='x')` when the compiler can resolve the function or method signature in this file. Unknown keywords are errors unless the function collects extra arguments with `**kwargs`. Use positional arguments for imported functions, Java objects and other unknown targets. Built-ins accept `print(sep=...)`, `sorted(key=..., reverse=...)`, `min(key=...)` and `max(key=...)`.
+Use keyword arguments such as `greet(name='x')` for local Python functions and methods. The function selected at runtime raises `TypeError` for duplicate values, missing required arguments or unknown names without `**kwargs`. Use positional arguments for imported functions and Java objects. Built-ins support `print(sep=...)`, `sorted(key=..., reverse=...)`, `min(key=..., default=...)` and `max(key=..., default=...)`.
 
 Defaults are evaluated once from left to right when the definition runs. A default list is shared across calls. To create a fresh list each time, use `None` as the default and build the list inside the function.
 
@@ -148,11 +148,11 @@ c = LoudCounter(5).add(3)
 print(c, c.doubled)   # Counter(8) 16
 ```
 
-Differences from Python:
+Keep these rules in mind when defining a class.
 
 - A class can have only one base class.
 - `@property` is read-only; setters are not supported.
-- `x = 5` written directly in the class body gives each instance its own copy. Read it with `self.x`. It is not a shared class attribute.
+- Assigning `x = 5` in the class body creates a shared class attribute. Read it as `C.x` or `self.x`. Assigning to `self.x` affects the current instance only.
 - Use `cls(...)` inside a `@classmethod` to create an instance of the calling class, including a subclass.
 
 <a id="wiki-section-8"></a>
@@ -208,7 +208,7 @@ def parse_count(text):
         print('checked', text)
 ```
 
-Multiple `except` clauses, `except (A, B)`, `else`, `finally` and bare `raise` are supported. Common built-in exceptions such as `ValueError`, `TypeError` and `KeyError` can be raised and caught. Use `e.message` for the error text; `str(e)` includes the class name, as in `ValueError: ...`.
+You can use multiple `except` clauses, `except (A, B)`, `else` and `finally`. Catch a base class such as `LookupError` to handle errors such as `KeyError`. Use `str(e)` for the message. A bare `raise` rethrows the active exception or raises `RuntimeError` if there is none.
 
 <a id="wiki-section-11"></a>
 ### match / case
@@ -226,7 +226,7 @@ def describe(point):
             return 'something else'
 ```
 
-Supported patterns: literals, `_`, capture names, `|`, list patterns (with optional `*rest`), dict patterns, and `case ... if condition`. Class patterns must use keywords, such as `case Point(x=0):`. Values in a dict pattern must be plain names, not nested patterns.
+Patterns support literals, `_`, captures, `|`, sequences with `*rest`, nested dict patterns and `if` guards. Use `case Point(x=0):` to match an attribute. If the class defines `__match_args__ = ('x', 'y')`, you can also use `case Point(0, y):`. Built-ins support forms such as `case int(n):`. Captures are bound before the guard runs.
 
 <a id="wiki-section-12"></a>
 ### with and decorators
@@ -237,7 +237,7 @@ class Timer:
         print('start')
         return self
 
-    def __exit__(self):
+    def __exit__(self, exc_type, exc, tb):
         print('stop')
 
 with Timer() as t:
@@ -255,7 +255,7 @@ def base(x):
 print(base(20))   # 42
 ```
 
-`__exit__` receives no exception arguments; use it for cleanup only. Decorators must be plain names (`@double`, `@pkg.helper`). Decorators with arguments (`@deco(1)`) are an error.
+A `with` manager must define `__enter__` and `__exit__`. Managers exit in reverse order of entry. On success `__exit__` receives three `None` values. On failure it receives the exception type, the exception and `None`. Return a truthy value to suppress the exception. Decorators accept names such as `@double` or `@pkg.helper`. Calls such as `@deco(1)` are unsupported.
 
 <a id="wiki-section-13"></a>
 ## Importing between files
@@ -278,9 +278,9 @@ kit = make_kit('starter', ['minecraft:bread'])
 Rules:
 
 - Local module paths are relative to the current file. `foo` is `foo.py` (or `foo.js`) in the same folder, and `lib.kits` is `lib/kits.py`.
-- `import` must be at the top level of the file, not inside a function.
+- Keep imports at module scope. An import after other statements loads the module when execution reaches that line. `from counter import value` binds the current value. To see later assignments to `value`, use `import counter` and read `counter.value`.
 - Relative imports starting with a dot (`from .foo import x`) and `from foo import *` are not supported. `from nekojs import *` is the only exception.
-- For a class defined in a local file without module declarations, provide a factory in that file and import it, as in the `make_kit` example above.
+- You can import a local Python class directly. After `from models import Point`, call `Point(3)`.
 - There is no Python standard library. `import math` or `from typing import List` is treated as importing a file from the same folder and fails. For math, use JavaScript's `Math` directly, for example `Math.floor(x)`.
 
 **Importing registered modules.** Imports under `nekojs.modules` load a module at runtime. Here is an example using `node:path`.
@@ -301,19 +301,19 @@ Ordinary global bindings such as `Item` need no runtime import. Java plugin and 
 | Syntax | Works? | Notes |
 |---|---|---|
 | `if` / `elif` / `else`, `for`, `while`, `for ... else` | Yes | |
-| `def`, default arguments, `*args`, `**kwargs`, `lambda` | Yes | No `**kwargs` in a `lambda` |
+| `def`, default arguments, `*args`, `**kwargs`, `lambda` | Yes | Defaults are evaluated once when the definition runs |
 | `class`, `super()`, `@staticmethod` / `@classmethod` / `@property` | Yes | One base class only |
 | Comprehensions, generators, `yield` / `yield from` | Yes | |
 | f-strings, `%` formatting, `format()` | Yes | The `str.format` method doesn't work |
-| `try` / `except` / `else` / `finally`, `raise` | Yes | The `from` part of `raise ... from ...` is ignored |
+| `try` / `except` / `else` / `finally`, `raise` | Yes | `raise ... from ...` stores the cause in `e.cause` |
 | `match` / `case` | Partly | See above |
 | `with`, decorators | Yes | Decorators can't take arguments |
 | Slices `xs[1:3]`, `xs[::-1]`, `xs[-1]` | Yes | |
 | `a, b = b, a`, `a = b = 0`, `+=` and similar | Yes | Each unpacking level can have one starred target, as in `a, *rest = xs` |
 | Walrus operator `:=` | Yes | Can introduce a new variable |
-| `assert`, `del d[k]`, `del obj.attr` | Yes | `del x` (deleting a variable) doesn't work |
+| `assert`, `del x`, `del d[k]`, `del obj.attr` | Yes | You cannot delete slices or imported bindings |
 | Type annotations `x: int = 5`, `-> str` | Yes | Ignored, not checked |
-| `import` / `from ... import ...` | Yes | Only for files in the script folders |
+| `import` / `from ... import ...` | Yes | Files in script folders and registered modules |
 
 <a id="wiki-section-15"></a>
 ## Built-in functions and methods
@@ -337,13 +337,13 @@ Methods like `strip()` work only without arguments. Methods not listed are calle
 
 `d.get(key(), fallback())` calls `key()` and then `fallback()` once each, even when the key exists. To compute a default only for a missing key, save the key as `k` and use `d[k] if k in d else fallback()`.
 
-`xs += [2]` extends the list in place. If you assigned `seen = xs` earlier, `seen` also contains the new `2`. Use `xs = xs + [2]` to keep the original list unchanged.
+`xs += [2]` extends the original list. `xs.sort()` sorts it in place and returns `None`. Use `xs + [2]` or `sorted(xs)` to create a new list. Tuples are immutable. `t += (2,)` binds `t` to a new tuple.
 
-Dict merge `a | b` creates a new object. `a |= b` updates the left dict in place. In both cases the right side wins on duplicate keys. `list(d)` and `iter(d)` iterate over the dict's own keys. Sets support `|`, `&`, `-`, `^` and their in-place forms.
+`a | b` creates a dict and `a |= b` updates the original. The right side wins on duplicate keys. `list(d)` and `iter(d)` visit keys in insertion order. Views from `keys()`, `values()` and `items()` reflect changes. To add or delete keys during iteration, loop over a snapshot from `list(d)`. Sets support `|`, `&`, `-`, `^` and their in-place forms.
 
 For lists and plain dicts, `==` compares contents recursively and `is` checks identity. String lengths, indices and slices count Unicode code points. With `i = -1`, `'🍊x'[i]` yields `'x'`. `round(2.5)` gives `2` because ties round to even.
 
-`range` produces numbers on demand. `map`, `filter`, `enumerate` and `zip` return iterators. You can resume an iterator after `any` or `all` stops early. After exhaustion, `next(it)` raises `StopIteration` and `next(it, None)` returns `None`.
+`range` produces numbers on demand. Slicing it gives another `range`. `map`, `filter`, `enumerate` and `zip` return iterators. You can resume an iterator after `any` or `all` stops early. After exhaustion, `next(it)` raises `StopIteration` and `next(it, None)` returns `None`.
 
 <a id="wiki-section-16"></a>
 ## Differences from standard Python
@@ -352,10 +352,10 @@ The code finally runs as JavaScript, so these cases give different results from 
 
 | Code | Difference | What to do |
 |---|---|---|
-| Dict keys | Keys can only be strings. Number keys become strings, and tuples can't be keys | Use string keys |
-| Lists and tuples | Both use arrays | Avoid relying on the distinction or tuple immutability |
-| Set membership | JavaScript `Set` compares containers by reference | Prefer string or number elements |
-| `t += (2,)` on a tuple | Tuples and lists both use arrays. `+=` changes the original array, so other variables referring to it see the change | Use `t = t + (2,)` to keep the original value |
+| Dict keys | A Python dict distinguishes numeric keys from string keys. JavaScript objects and JSON can lose this distinction | Prefer string keys when exporting data to JavaScript or JSON |
+| Lists and tuples | Both reach JavaScript as arrays. The array for a tuple is frozen | Check `isinstance(x, tuple)` in Python. Copy with `list(x)` before making changes |
+| Set elements and dict keys | Containers generally compare by identity here. `True` equals `1` and `False` equals `0` | Prefer strings or numbers |
+| `int` and `float` | Both use JavaScript numbers. Across a function or module boundary, `2.0` can be treated as an integer | For a fixed decimal place, use `f'{value:.1f}'` |
 | Large integers | Integer literals and `int` conversions support magnitudes up to `2^53 - 1`. General arithmetic uses JavaScript numbers | Avoid relying on arbitrary precision |
 | Assigning to an outer variable inside a function | Creates a new local variable; there is no `global` / `nonlocal` | Keep data you need to change in a dict or list |
 | `print(..., end='')` | `end` is ignored; every call ends the line | Build the string first, then print it |
@@ -398,8 +398,8 @@ Run `/nekojs error` or check `logs/nekojs/<type>.log`. A runtime error mapped to
 <a id="wiki-section-20"></a>
 ## Known issues
 
-- `with` releases successfully entered contexts in reverse order. `__exit__` receives no exception triple and cannot suppress exceptions.
-- Assignments in a class body create instance fields. Use a module variable for state shared across instances.
+- The traceback argument to `__exit__` is always `None`. Use the NekoJS error log to locate failures.
+- A name defined inside a branch only gets a value when that branch runs. Assign exported names on every path.
 
 <a id="wiki-section-21"></a>
 ## Next steps

@@ -106,6 +106,7 @@ final class SchemaCompiler {
     private void union(JsonObject node, Use use, int depth) {
         List<Use> leaves = new ArrayList<>();
         flatten(use, leaves, depth);
+        leaves = new ArrayList<>(new java.util.LinkedHashSet<>(leaves));
         if (leaves.stream().allMatch(u -> u.type() instanceof Literal || u.type() instanceof Enumeration)) {
             JsonArray values = new JsonArray();
             for (Use leaf : leaves) {

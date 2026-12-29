@@ -69,7 +69,7 @@ class PythonToJsCompilerTest {
     @Test
     void functionAndReturn() throws Exception {
         String js = py("def f(x):\n    return x * 2\nf(21)");
-        assertTrue(js.contains("function f(x)"), js);
+        assertTrue(js.contains("var f = __nekoFunction("), js);
         assertTrue(js.contains("return"), js);
         assertEquals(42, evalInt("def f(x):\n    return x * 2\nf(21)"));
     }
@@ -202,8 +202,8 @@ class PythonToJsCompilerTest {
                 """;
         String js = py(src);
         assertTrue(js.contains("class Counter"), js);
-        assertTrue(js.contains("constructor(start = 0)"), "__init__→constructor, self dropped: " + js);
-        assertTrue(js.contains("this.count"), "self→this: " + js);
+        assertTrue(js.contains("function(self, start)"), js);
+        assertEquals(1, evalInt(src + "\nCounter().bump()"));
         assertEquals(11, evalInt(src));
     }
 
@@ -223,7 +223,7 @@ class PythonToJsCompilerTest {
                 """;
         String js = py(src);
         assertTrue(js.contains("class Dog extends Animal"), js);
-        assertTrue(js.contains("super(name)"), "super().__init__→super(): " + js);
+        assertTrue(js.contains("__nekoSuper(") && js.contains("\"__init__\")(name)"), js);
         assertEquals("rexsit", evalString(src));
     }
 
@@ -237,17 +237,23 @@ class PythonToJsCompilerTest {
                 Math2.double(21)
                 """;
         String js = py(src);
-        assertTrue(js.contains("static double(x)"), "@staticmethod→static method: " + js);
+        assertTrue(js.contains("\"double\", \"staticmethod\""), js);
+        assertEquals(6, evalInt(src + "\nMath2().double(3)"));
         assertEquals(42, evalInt(src));
     }
 
     @Test
-    void classBodyAssignBecomesInstanceField() throws Exception {
-        // The compiler emits an instance field so Python's self.x is readable as this.x.
-        String js = py("class C:\n    x = 5");
-        assertTrue(js.contains(" x = 5;"), "class-body assign → instance field: " + js);
-        assertFalse(js.contains("static x"), "class attribute must not be static: " + js);
+    void classAttributesAreSharedUntilShadowedByAnInstance() throws Exception {
         assertEquals(5, evalInt("class C:\n    x = 5\nC().x"));
+        assertTrue(evalBool("""
+                class C:
+                    values = []
+                a = C()
+                b = C()
+                a.values.append(3)
+                a.values = [7]
+                b.values is C.values and b.values == [3] and a.values == [7]
+                """));
     }
 
     @Test
@@ -279,7 +285,7 @@ class PythonToJsCompilerTest {
         String js = py("import Item");
         assertTrue(js.contains("import * as Item from './Item';"), "import X → ESM namespace import: " + js);
         js = py("from utils import helper");
-        assertTrue(js.contains("import { helper } from './utils';"), "from X import a → ESM named import: " + js);
+        assertTrue(js.contains("import { helper as __nekoImport$helper } from './utils';"), "from X import a → ESM named import: " + js);
         js = py("import Foo as Bar");
         assertTrue(js.contains("import * as Bar from './Foo';"), "import X as Y → ESM aliased namespace: " + js);
     }
@@ -291,15 +297,15 @@ class PythonToJsCompilerTest {
         assertTrue(js.contains("from './pkg/helpers/math'"), "dotted module → slash path: " + js);
         assertTrue(js.contains("import * as math"), "dotted import binds the leaf segment: " + js);
         js = py("from a.b import c");
-        assertTrue(js.contains("import { c } from './a/b'"), "from a.b import c → named from ./a/b: " + js);
+        assertTrue(js.contains("import { c as __nekoImport$c } from './a/b'"), "from a.b import c → named from ./a/b: " + js);
     }
 
     @Test
     void fromImportMultipleAndAlias() throws Exception {
         String js = py("from utils import a, b");
-        assertTrue(js.contains("import { a, b } from './utils';"), "multiple names in one import: " + js);
+        assertTrue(js.contains("import { a as __nekoImport$a, b as __nekoImport$b } from './utils';"), "multiple names in one import: " + js);
         js = py("from utils import a as x, b");
-        assertTrue(js.contains("import { a as x, b } from './utils';"), "aliased named import: " + js);
+        assertTrue(js.contains("import { a as __nekoImport$x, b as __nekoImport$b } from './utils';"), "aliased named import: " + js);
     }
 
     @Test
@@ -323,21 +329,20 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void importsAreHoistedAboveStatements() throws Exception {
+    void importsAfterExecutableCodeLoadAtTheAuthoredPosition() throws Exception {
         String js = py("x = 1\nimport utils\ny = 2");
-        int importIdx = js.indexOf("import * as utils");
-        int stmtIdx = js.indexOf("var x = 1");
-        assertTrue(importIdx >= 0 && stmtIdx >= 0, "both import and statement must be present: " + js);
-        assertTrue(importIdx < stmtIdx, "import must precede statements: " + js);
+        int importIdx = js.indexOf("__nekoRequire('./utils')");
+        assertTrue(js.indexOf("var x = 1") >= 0 && js.indexOf("var x = 1") < importIdx, js);
+        assertTrue(importIdx < js.indexOf("var y = 2"), js);
+        assertFalse(js.contains("import * as utils"), js);
     }
 
     @Test
     void raiseEmitsThrow() throws Exception {
         String js = py("raise ValueError('boom')");
         assertTrue(js.contains("throw "), "raise Expr → throw Expr: " + js);
-        // raise MyErr(42) → throw new MyErr(42); except MyErr matches via instanceof, e binds the value.
         String src = """
-                class MyErr:
+                class MyErr(Exception):
                     def __init__(self, v):
                         self.v = v
                 try:
@@ -349,17 +354,17 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void bareRaiseIsUnsupported() {
-        assertThrows(IllegalArgumentException.class, () -> py("raise"));
+    void bareRaiseWithoutAnActiveExceptionRaisesRuntimeError() throws Exception {
+        assertEquals("empty", evalString("try: raise\nexcept RuntimeError: 'empty'"));
+        assertEquals("invalid", evalString("try: raise 42\nexcept TypeError: 'invalid'"));
     }
 
     @Test
     void multipleExceptClausesMatchInOrder() throws Exception {
-        // except clauses lower to an instanceof chain; the first match wins, like Python.
         String src = """
-                class A:
+                class A(Exception):
                     pass
-                class B:
+                class B(Exception):
                     pass
                 def classify(err):
                     try:
@@ -378,9 +383,9 @@ class PythonToJsCompilerTest {
         // A thrown value matching no except clause is rethrown (Python semantics).
         String src = """
                 got = 'none'
-                class A:
+                class A(Exception):
                     pass
-                class B:
+                class B(Exception):
                     pass
                 try:
                     try:
@@ -396,17 +401,15 @@ class PythonToJsCompilerTest {
 
     @Test
     void bareExceptCatchesEverything() throws Exception {
-        // A bare except catches any thrown value (even a non-Error like 42).
         assertEquals(99, evalInt("try:\n    raise 42\nexcept:\n    99"));
     }
 
     @Test
     void exceptWithParenthesizedTypeTuple() throws Exception {
-        // except (A, B) as e → e instanceof A || e instanceof B.
         String src = """
-                class A:
+                class A(Exception):
                     pass
-                class B:
+                class B(Exception):
                     pass
                 try:
                     raise B()
@@ -418,18 +421,11 @@ class PythonToJsCompilerTest {
 
     @Test
     void builtinExceptionNamesMapToPreludeClasses() throws Exception {
-        // Builtin exception names now map to real classes from the exception prelude (no longer to
-        // plain Error): `except Exception` matches instanceof Error (every prelude class extends
-        // Error), and specific types match via __nekoExcIs (instanceof + JS-native Error .name).
-        String js = py("try:\n    pass\nexcept Exception as e:\n    pass");
-        assertTrue(js.contains("instanceof Error"), "Exception → instanceof Error: " + js);
-        js = py("try:\n    pass\nexcept (ValueError, TypeError):\n    pass");
-        assertTrue(js.contains("__nekoExcIs(__nekoErr, ValueError) || __nekoExcIs(__nekoErr, TypeError)"),
-                "parenthesized builtin types map to __nekoExcIs disjuncts: " + js);
-        assertTrue(js.contains("class Exception extends Error"),
-                "prelude must define Exception extends Error before subclasses: " + js);
-        assertTrue(js.contains("class ValueError extends Exception"),
-                "prelude must define ValueError: " + js);
+        String js = py("try:\n    pass\nexcept (ValueError, TypeError):\n    pass");
+        assertTrue(js.contains("__nekoCatch(__nekoErr, __nekoTuple([ValueError, TypeError]))"), js);
+        assertTrue(js.contains("class Exception extends Error"), js);
+        assertTrue(js.contains("class ValueError extends Exception"), js);
+        assertEquals("ok", evalString("try: raise ValueError('ok')\nexcept Exception as e: str(e)"));
     }
 
     @Test
@@ -496,7 +492,6 @@ class PythonToJsCompilerTest {
 
     @Test
     void generatorYieldsCollectedByList() throws Exception {
-        // def g(): yield 1; yield 2 → function* g() {...}; list(g()) spreads the iterator.
         String src = """
                 def g():
                     yield 10
@@ -504,7 +499,7 @@ class PythonToJsCompilerTest {
                 list(g())[1]
                 """;
         String js = py(src);
-        assertTrue(js.contains("function* g"), "yield makes the function a generator: " + js);
+        assertTrue(js.contains("__nekoGenerator, function*("), "yield makes the function a generator: " + js);
         assertTrue(js.contains("yield 20"), "yield emits a JS yield: " + js);
         assertEquals(20, evalInt(src));
     }
@@ -589,7 +584,7 @@ class PythonToJsCompilerTest {
         assertTrue(js.contains("__nekoExcIs"), "builtin exception isinstance → __nekoExcIs: " + js);
         assertTrue(evalBool("isinstance(ValueError('x'), ValueError)"));
         assertTrue(evalBool("isinstance(ValueError('x'), (ValueError, TypeError))"));
-        assertTrue(evalBool("isinstance(ValueError('x'), [ValueError, TypeError])"));
+        assertTrue(evalBool("try: isinstance(ValueError('x'), [ValueError, TypeError])\nexcept TypeError: True"));
         assertFalse(evalBool("isinstance(1, ValueError)"));
         // follows the prelude hierarchy, not a blanket Error mapping
         assertTrue(evalBool("isinstance(ValueError('x'), Exception)"));
@@ -599,17 +594,20 @@ class PythonToJsCompilerTest {
 
     @Test
     void isinstanceBuiltinTypes() throws Exception {
-        // Lists and tuples share JS arrays; sets and frozensets share JS Set.
         assertTrue(evalBool("isinstance(1, int)"));
         assertTrue(evalBool("isinstance(True, int)"));       // Python: bool is a subclass of int
         assertTrue(evalBool("isinstance(1.5, float)"));
-        assertTrue(evalBool("isinstance(5, float)"));        // int and float are both JS number
+        assertFalse(evalBool("isinstance(5, float)"));
+        assertTrue(evalBool("isinstance(5.0, float)"));
         assertTrue(evalBool("isinstance('a', str)"));
         assertTrue(evalBool("isinstance(True, bool)"));
         assertTrue(evalBool("isinstance([1], list)"));
         assertTrue(evalBool("isinstance({'a': 1}, dict)"));
         assertTrue(evalBool("isinstance({1, 2}, set)"));
-        assertTrue(evalBool("isinstance({1, 2}, frozenset)"));
+        assertFalse(evalBool("isinstance({1, 2}, frozenset)"));
+        assertTrue(evalBool("isinstance(frozenset([1, 2]), frozenset)"));
+        assertFalse(evalBool("isinstance([1, 2], tuple)"));
+        assertFalse(evalBool("isinstance((1, 2), list)"));
         assertTrue(evalBool("isinstance((1, 2), tuple)"));
         // negatives
         assertFalse(evalBool("isinstance('a', int)"));
@@ -622,26 +620,17 @@ class PythonToJsCompilerTest {
         assertFalse(evalBool("isinstance([1], dict)"));
         assertFalse(evalBool("isinstance({'a': 1}, set)"));
         assertFalse(evalBool("isinstance({1, 2}, dict)"));
-        // An instance of a user class is not a dict; the probe checks constructor === Object to recognize an
-        // object literal
         assertFalse(evalBool("class C:\n    pass\nisinstance(C(), dict)"));
-        // Probes are emitted on demand: they are injected only when a type position references a built-in
-        // type name, so isinstance with a user class does not pull in the prelude
         String js = py("isinstance(x, str)");
-        assertTrue(js.contains("__nekoPyIsStr"), "builtin type isinstance routes to a probe: " + js);
-        assertFalse(py("class C:\n    pass\nisinstance(C(), C)").contains("__nekoPyIsStr"),
-                "user-class isinstance must not pull in the type prelude");
+        assertTrue(js.contains("__nekoType(\"str\""), js);
+        assertFalse(py("class C:\n    pass\nisinstance(C(), C)").contains("__nekoType(\"str\""));
     }
 
     @Test
     void isinstanceTupleMixed() throws Exception {
-        // An (int, str) tuple: each name in the disjunction routes on its own (int to its probe, str to its
-        // probe)
         assertTrue(evalBool("isinstance(5, (int, str))"));
         assertTrue(evalBool("isinstance('a', (int, str))"));
         assertFalse(evalBool("isinstance(1.5, (int, str))"));   // Neither an integer nor a string
-// Mixed exception class and built-in type name: the exact class-path check __nekoExcIs and the
-// probe share one disjunction
         String mixed = """
                 try:
                     raise ValueError('boom')
@@ -656,8 +645,7 @@ class PythonToJsCompilerTest {
                     isinstance(e, (KeyError, int))
                 """));
         String js = py("isinstance(ValueError('x'), (ValueError, str))");
-        assertTrue(java.util.regex.Pattern.compile("__nekoExcIs\\((\\w+), ValueError\\) \\|\\| __nekoPyIsStr\\(\\1\\)")
-                .matcher(js).find(), js);
+        assertTrue(js.contains("__nekoInstance(new ValueError(\"x\"), __nekoTuple("), js);
         assertEquals(js.indexOf("new ValueError(\"x\")"), js.lastIndexOf("new ValueError(\"x\")"), js);
     }
 
@@ -667,7 +655,7 @@ class PythonToJsCompilerTest {
         assertEquals("-0x1", evalString("hex(-1)"));
         assertEquals("0o17", evalString("oct(15)"));
         assertEquals("0b1010", evalString("bin(10)"));
-        assertEquals("\"hi\"", evalString("repr('hi')"));
+        assertEquals("'hi'", evalString("repr('hi')"));
     }
 
     @Test
@@ -841,7 +829,8 @@ class PythonToJsCompilerTest {
                 Counter.reveal() is Counter
                 """;
         String js = py(src);
-        assertTrue(js.contains("static reveal()"), "@classmethod → static method: " + js);
+        assertTrue(js.contains("\"reveal\", \"classmethod\""), js);
+        assertTrue(evalBool(src + "\nCounter().reveal() is Counter"));
         assertTrue(evalBool(src));
     }
 
@@ -858,7 +847,7 @@ class PythonToJsCompilerTest {
                 Rect(3, 4).area
                 """;
         String js = py(src);
-        assertTrue(js.contains("get area()"), "@property → getter: " + js);
+        assertTrue(js.contains("\"area\", \"property\""), js);
         assertEquals(12, evalInt(src));
     }
 
@@ -936,7 +925,7 @@ class PythonToJsCompilerTest {
                 add(*nums)
                 """;
         String js = py(src);
-        assertTrue(js.contains("...nums"), "f(*args) → spread: " + js);
+        assertTrue(js.contains("...__nekoIter(nums)"), "f(*args) → spread: " + js);
         assertEquals(60, evalInt(src));
         assertEquals(6, evalInt("max(*[1, 2, 3], *[4, 5, 6])"));   // multiple *spreads
     }
@@ -1000,10 +989,16 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void delNameIsUnsupported() {
-        // `delete x;` is a SyntaxError in ESM strict mode (and JS var bindings cannot be unbound),
-        // so del on a plain name is a compile-time error; only del d[k] / del obj.attr are supported.
-        assertThrows(IllegalArgumentException.class, () -> py("x = 1\ndel x"));
+    void delNameUnbindsUntilTheNextAssignment() throws Exception {
+        assertEquals(3, evalInt("""
+                x = 1
+                del x
+                try:
+                    x
+                except NameError:
+                    x = 3
+                x
+                """));
     }
 
     @Test
@@ -1188,14 +1183,13 @@ class PythonToJsCompilerTest {
     @Test
     void knownSignatureAllowsOnlyItsDeclaredKeywords() throws Exception {
         assertEquals(1, evalInt("def f(a):\n    return a\nf(a=1)"));
-        assertThrows(IllegalArgumentException.class, () -> py("def f(a):\n    return a\nf(b=1)"));
-        assertThrows(IllegalArgumentException.class, () -> py("def f(a):\n    return a\nf(2, a=1)"));
+        for (String call : List.of("f(b=1)", "f(2, a=1)", "f()", "f(1, 2)")) {
+            assertEquals("invalid", evalString("def f(a): return a\ntry: " + call + "\nexcept TypeError: 'invalid'"), call);
+        }
     }
 
     @Test
-    void superWithKwargsIsRejected() {
-        // super().__init__(a=1) used to silently drop the kwarg; kwargs-to-super is unsupported
-        // (JS super() takes positionals only) → clear compile-time error instead of wrong behaviour.
+    void superWithKwargsBindsTheBaseSignature() throws Exception {
         String src = """
                 class A:
                     def __init__(self, a):
@@ -1203,8 +1197,9 @@ class PythonToJsCompilerTest {
                 class B(A):
                     def __init__(self):
                         super().__init__(a=1)
+                B().a
                 """;
-        assertThrows(IllegalArgumentException.class, () -> py(src));
+        assertEquals(1, evalInt(src));
     }
 
     @Test
@@ -1212,7 +1207,7 @@ class PythonToJsCompilerTest {
         // Regression: print(sep=) / sorted(reverse=) keep their special-cased handling.
         assertEquals(3, evalInt("sorted([3, 1, 9, 2], reverse=False)[2]"));
         String js = py("print(a, b, sep=':')");
-        assertTrue(js.contains(".join(\":\")"), js);
+        assertTrue(js.contains("__nekoPrint([a, b], {sep: \":\"}"), js);
     }
 
     // ---- multi-clause comprehensions (nested for / multiple if) ----
@@ -1275,7 +1270,7 @@ class PythonToJsCompilerTest {
                     def __enter__(self):
                         self.entered = True
                         return self
-                    def __exit__(self):
+                    def __exit__(self, exc_type, exc, tb):
                         self.exited = True
                 cm = CM()
                 with cm as obj:
@@ -1288,13 +1283,14 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void withWithoutManagerJustBinds() throws Exception {
-        // No __enter__/__exit__ → the context value is bound as-is (the common binding case).
-        String src = """
-                with {'a': 1, 'b': 2} as d:
-                    d['b']
-                """;
-        assertEquals(2, evalInt(src));
+    void withRequiresAContextManager() throws Exception {
+        assertEquals("invalid", evalString("""
+                try:
+                    with {'a': 1, 'b': 2} as d:
+                        d['b']
+                except TypeError:
+                    'invalid'
+                """));
     }
 
     @Test
@@ -1308,7 +1304,7 @@ class PythonToJsCompilerTest {
                     def __enter__(self):
                         log.append(self.tag + 'in')
                         return self.tag
-                    def __exit__(self):
+                    def __exit__(self, exc_type, exc, tb):
                         log.append(self.tag + 'out')
                 with CM('a') as x, CM('b') as y:
                     log.append(x + y)
@@ -1325,7 +1321,7 @@ class PythonToJsCompilerTest {
                 class CM:
                     def __enter__(self):
                         return self
-                    def __exit__(self):
+                    def __exit__(self, exc_type, exc, tb):
                         pass
                 def f():
                     with CM() as c:
@@ -1410,7 +1406,7 @@ class PythonToJsCompilerTest {
         assertFalse(evalBool("all([1, 0, 1])"));
         assertEquals(3, evalInt("sorted([3, 1, 2], reverse=True)[0]"));
         String js = py("print(a, b, sep=':')");
-        assertTrue(js.contains(".join(\":\")"), "print sep kwarg → join: " + js);
+        assertTrue(js.contains("__nekoPrint([a, b], {sep: \":\"}"), js);
     }
 
     @Test
@@ -1460,7 +1456,7 @@ class PythonToJsCompilerTest {
         String src = """
                 caught = False
                 try:
-                    None.foo
+                    None()
                 except Exception as e:
                     caught = True
                 caught
@@ -1515,7 +1511,7 @@ class PythonToJsCompilerTest {
                 """;
         String js = py(src);
         assertTrue(js.contains("__nekoTruthy"), "conditions must go through __nekoTruthy: " + js);
-        assertEquals("[list, dict, scalars]", evalString(src));
+        assertEquals("['list', 'dict', 'scalars']", evalString(src));
     }
 
     @Test
@@ -1633,10 +1629,8 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void bareListSortIsNumericAware() throws Exception {
-        // JS default sort is lexicographic ([10,2,1] → [1,10,2]); the bare .sort() call must lower
-        // to the same numeric-aware comparator as sorted().
-        assertEquals("[1, 2, 10]", evalString("str([10, 2, 1].sort())"));
+    void bareListSortMutatesInPlaceAndReturnsNone() throws Exception {
+        assertTrue(evalBool("xs = [10, 2, 1]\nxs.sort() is None and xs == [1, 2, 10]"));
     }
 
     @Test
@@ -1650,9 +1644,6 @@ class PythonToJsCompilerTest {
 
     @Test
     void builtinExceptionRaiseCatchPreservesMessage() throws Exception {
-        // raise ValueError('boom') → throw new ValueError("boom"); except ValueError matches the
-        // prelude class; e.message carries the text. JS Error stringification is "Name: message",
-        // so str(e) is "ValueError: boom" (message preserved; Python would give just "boom").
         String src = """
                 try:
                     raise ValueError('boom')
@@ -1660,21 +1651,21 @@ class PythonToJsCompilerTest {
                     e.message + '|' + str(e)
                 """;
         String js = py(src);
-        assertTrue(js.contains("throw new ValueError"), "raise ValueError(...) → throw new ValueError: " + js);
+        assertTrue(js.contains("throw __nekoException(new ValueError("), js);
         assertTrue(js.indexOf("class Exception extends Error") < js.indexOf("class ValueError extends Exception"),
                 "Exception must be declared before ValueError in the prelude: " + js);
-        assertEquals("boom|ValueError: boom", evalString(src));
+        assertEquals("boom|boom", evalString(src));
     }
 
     @Test
     void nativeJsErrorMatchesByTypeName() throws Exception {
-        // A JS-native TypeError (null.foo) is not an instance of the prelude classes; the
+        // A JS-native TypeError (calling null) is not an instance of the prelude classes; the
         // __nekoExcIs .name fallback lets `except TypeError` catch it, and a mismatched type
         // (`except ValueError`) must rethrow it to an outer catch.
         String src = """
                 caught = False
                 try:
-                    None.foo
+                    None()
                 except TypeError:
                     caught = True
                 caught
@@ -1684,7 +1675,7 @@ class PythonToJsCompilerTest {
                 caught = 'none'
                 try:
                     try:
-                        None.foo
+                        None()
                     except ValueError:
                         caught = 'wrong'
                 except TypeError:
@@ -1720,14 +1711,14 @@ class PythonToJsCompilerTest {
                 """;
         String js = py(src);
         assertTrue(js.contains("__nekoIter"), "for over a dict must go through __nekoIter: " + js);
-        assertEquals("[a, b, c]", evalString(src));
+        assertEquals("['a', 'b', 'c']", evalString(src));
     }
 
     @Test
     void emitterErrorIncludesPythonSourceLine() {
         // Emitter-side errors (not parser errors) must carry the offending Python source line so
         // mod authors can locate the failing statement.
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> py("x = 1\ndel x"));
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> py("x = [1]\nx[:] = []"));
         assertTrue(ex.getMessage().contains("python source line 2"), ex.getMessage());
         ex = assertThrows(IllegalArgumentException.class, () -> py("def f():\n    import os"));
         assertTrue(ex.getMessage().contains("python source line 2"), ex.getMessage());
@@ -1754,7 +1745,7 @@ class PythonToJsCompilerTest {
                     'caught'
                 """;
         String js = py(src);
-        assertTrue(js.contains("throw new MyError();"), "bare raise must instantiate the class: " + js);
+        assertTrue(js.contains("throw __nekoException(MyError);"), "bare raise must instantiate the class: " + js);
         assertEquals("caught", evalString(src));
         // A raise emitted inside a function body before the class definition is instantiated too; the class name is
         // registered during the pre-scan.
@@ -1782,7 +1773,7 @@ class PythonToJsCompilerTest {
                     e.message
                 """;
         String js = py(src);
-        assertTrue(js.contains("throw new VE("), "aliased exception call must be a constructor: " + js);
+        assertTrue(js.contains("throw __nekoException(new VE("), "aliased exception call must be a constructor: " + js);
         assertEquals("boom", evalString(src));
         String bare = """
                 VE = ValueError
@@ -1791,7 +1782,7 @@ class PythonToJsCompilerTest {
                 except ValueError:
                     'bare'
                 """;
-        assertTrue(py(bare).contains("throw new VE();"), "bare aliased raise must instantiate: " + py(bare));
+        assertTrue(py(bare).contains("throw __nekoException(VE);"), "bare aliased raise must instantiate: " + py(bare));
         assertEquals("bare", evalString(bare));
     }
 
@@ -1829,8 +1820,6 @@ class PythonToJsCompilerTest {
                 b = Box()
                 b.sort() is None
                 """;
-        String js = py(src);
-        assertFalse(js.contains("__nekoMethod("), "A known Python instance keeps its own method: " + js);
         assertTrue(evalBool(src));
         // A constructor-call receiver (statically decidable) and a call with arguments pass through directly.
         assertEquals(7, evalInt("class Box:\n    def sort(self, key=None):\n        return key\nBox().sort(7)"));
@@ -1841,7 +1830,7 @@ class PythonToJsCompilerTest {
     void bareListSortStillNumericAware() throws Exception {
         // Regression guard: an array receiver still gets the numeric comparator injected, because JS default sort is
         // lexicographic and would order [10, 2, 1] as [1, 10, 2].
-        assertEquals("[1, 2, 10]", evalString("str([10, 2, 1].sort())"));          // Literal receiver.
+        assertTrue(evalBool("[10, 2, 1].sort() is None"));
         String src = """
                 xs = [10, 2, 1]
                 xs.sort()
@@ -1867,8 +1856,6 @@ class PythonToJsCompilerTest {
                 b = Box()
                 b.pop(2)
                 """;
-        String js = py(indexed);
-        assertFalse(js.contains("__nekoMethod("), "A known Python instance keeps its own method: " + js);
         assertEquals(20, evalInt(indexed));
         assertEquals("copied", evalString("class Box:\n    def copy(self):\n        return 'copied'\nb = Box()\nb.copy()"));
         assertEquals(5, evalInt("class Box:\n    def insert(self, i, v):\n        return v\nb = Box()\nb.insert(0, 5)"));
@@ -1965,7 +1952,7 @@ class PythonToJsCompilerTest {
         assertTrue(ex.getMessage().contains("python source line 4"),
                 "elif condition error must report the elif line: " + ex.getMessage());
         // Errors in the body keep their own line numbers.
-        ex = assertThrows(IllegalArgumentException.class, () -> py("x = 1\nif x:\n    pass\nelif x:\n    del x\n"));
+        ex = assertThrows(IllegalArgumentException.class, () -> py("x = 1\nif x:\n    pass\nelif x:\n    x[:] = []\n"));
         assertTrue(ex.getMessage().contains("python source line 5"),
                 "elif body error must report the body line: " + ex.getMessage());
     }
@@ -2016,11 +2003,11 @@ class PythonToJsCompilerTest {
 
     @Test
     void sourceMapMapsFunctionDefToItsLine() throws Exception {
-        // def on line 1; the emitted `function f(...) {` (JS line 0) must map back to Python line 1.
         var result = PythonToJsCompiler.compile(Path.of("test.py"), "def f(x):\n    return x\nf(1)\n", CompileOptions.DEFAULT);
         var obj = JsonParser.parseString(result.sourceMap()).getAsJsonObject();
         var genToOrig = decodeMappings(obj.get("mappings").getAsString());
-        assertEquals(0, genToOrig.get(0), "the function header line must map to Python line 1");
+        int header = (int) result.code().lines().takeWhile(line -> !line.startsWith("var f = ")).count();
+        assertEquals(0, genToOrig.get(header), "the function header line must map to Python line 1");
     }
 
     @Test
@@ -2175,7 +2162,7 @@ class PythonToJsCompilerTest {
                         return 'user'
                 C().replace('a', 'b', 1)
                 """));
-        assertEquals("user", evalString("class C:\n    def replace(self, old, rep, count=2):\n        return 'user'\nC().replace('a')"));
+        assertEquals("user", evalString("class C:\n    def replace(self, old, rep=None, count=2):\n        return 'user'\nC().replace('a')"));
         assertEquals("user", evalString("class C:\n    def replace(self, old, rep, count=2):\n        return 'user'\nC().replace('a', 'b')"));
         assertEquals("user", evalString("class C:\n    def split(self, sep, maxsplit=0):\n        return 'user'\nC().split(',', 1)"));
         assertEquals("user", evalString("class C:\n    def zfill(self, width=0):\n        return 'user'\nC().zfill(5)"));
@@ -2255,33 +2242,23 @@ class PythonToJsCompilerTest {
     void reservedRenameAvoidsUserDefinedCollision() throws Exception {
         String src = """
                 new = 40
-                __neko$new = 2
-                new + __neko$new
+                __nekoFunction = 2
+                def sum_values(): return new + __nekoFunction
+                sum_values()
                 """;
-        String js = py(src);
-        assertTrue(js.contains("__neko$new_1"), "collision with user-defined __neko$new must be avoided: " + js);
+        assertTrue(py(src).contains("__neko$__nekoFunction"), py(src));
         assertEquals(42, evalInt(src));
+        assertThrows(IllegalArgumentException.class, () -> py("__neko$new = 2"));
     }
 
     @Test
     void reservedClassFieldIsNotRenamed() throws Exception {
-        // Class-body assignments are PROPERTY positions. Reserved-word field names are emitted with
-        // a computed property name so the JS stays valid (`["new"] = 5;`); class attributes are
-        // instance fields (see classBodyAssignBecomesInstanceField), so access goes through C().
-        String src = "class C:\n    new = 5\nC().new";
-        String js = py(src);
-        assertTrue(js.contains("[\"new\"] = 5;"), "reserved class field must use a computed name: " + js);
-        assertFalse(js.contains("static"), "class attribute must not be static: " + js);
-        assertEquals(5, evalInt(src));
+        assertTrue(evalBool("class C:\n    new = 5\nC().new == C.new == 5"));
     }
 
     @Test
-    void reservedClassFieldNamedConstructorUsesComputed() throws Exception {
-        String src = "class C:\n    constructor = 5\nC()[\"constructor\"]";
-        String js = py(src);
-        assertTrue(js.contains("[\"constructor\"] = 5;"), "constructor field must use a computed name: " + js);
-        assertFalse(js.contains("static"), "class attribute must not be static: " + js);
-        assertEquals(5, evalInt(src));
+    void reservedClassFieldNamedConstructorStaysAField() throws Exception {
+        assertTrue(evalBool("class C:\n    constructor = 5\nC().constructor == C.constructor == 5"));
     }
 
     @Test
@@ -2297,17 +2274,13 @@ class PythonToJsCompilerTest {
     }
 
     @Test
-    void reservedClassMethodNamedConstructorUsesComputed() throws Exception {
-        // A raw `constructor() {}` method would become the JS constructor, not a normal method.
-        // The computed form `["constructor"]() {}` keeps it callable as C().constructor().
+    void reservedClassMethodNamedConstructorStaysCallable() throws Exception {
         String src = """
                 class C:
                     def constructor(self):
                         return 7
                 C().constructor()
                 """;
-        String js = py(src);
-        assertTrue(js.contains("[\"constructor\"]()"), "constructor method must use a computed name: " + js);
         assertEquals(7, evalInt(src));
     }
 
@@ -2324,14 +2297,21 @@ class PythonToJsCompilerTest {
         String ns = py("import math_utils as new");
         assertTrue(ns.contains("import * as __neko$new from './math_utils';"), ns);
         String named = py("from math_utils import pi as new");
-        assertTrue(named.contains("import { pi as __neko$new } from './math_utils';"), named);
+        assertTrue(named.contains("var __neko$new = __nekoImport$new;"), named);
     }
 
     @Test
     void reservedWithTargetRenamed() throws Exception {
-        String js = py("with 5 as new:\n    pass\nnew");
-        assertTrue(js.contains("__neko$new"), "with-as target must use the safe name: " + js);
-        assertEquals(5, evalInt("with 5 as new:\n    pass\nnew"));
+        String src = """
+                class Manager:
+                    def __enter__(self): return 5
+                    def __exit__(self, *args): pass
+                with Manager() as new:
+                    pass
+                new
+                """;
+        assertTrue(py(src).contains("__neko$new"), py(src));
+        assertEquals(5, evalInt(src));
     }
 
     @Test
@@ -2376,14 +2356,14 @@ class PythonToJsCompilerTest {
     @Test
     void reservedStarArgsParamRenamed() throws Exception {
         String js = py("def first(*new):\n    return new[0]\nfirst(7, 8)");
-        assertTrue(js.contains("...__neko$new"), "star-args param must use the safe name: " + js);
+        assertTrue(js.contains("function(__neko$new)"), "star-args param must use the safe name: " + js);
         assertEquals(7, evalInt("def first(*new):\n    return new[0]\nfirst(7, 8)"));
     }
 
     @Test
     void reservedKwargsParamRenamed() throws Exception {
         String js = py("def get_x(**new):\n    return new['x']\nget_x(x=5)");
-        assertTrue(js.contains("var __neko$new = {};"), "kwargs param must use the safe name: " + js);
+        assertTrue(js.contains("function(__neko$new)"), "kwargs param must use the safe name: " + js);
         assertEquals(5, evalInt("def get_x(**new):\n    return new['x']\nget_x(x=5)"));
     }
 

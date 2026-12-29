@@ -47,6 +47,52 @@ public final class ValParser {
         if (matchKw("let")) return parseVarDecl(ValNode.DeclarationKind.LET, start, block);
         if (matchKw("var")) return parseVarDecl(ValNode.DeclarationKind.VAR, start, block);
         if (matchKw("function")) return parseFuncDecl(start);
+        if (matchKw("import")) {
+            if (imports(block)) return null;
+            pos = start;
+        }
+        if (matchKw("class")) {
+            skipWsCmt();
+            String name = readIdent();
+            if (name != null) declare(block, ValNode.DeclarationKind.LET, name, null, start);
+            skipWsCmt();
+            if (matchKw("extends")) {
+                ValNode base = parseExpr();
+                if (base != null) block.stmts().add(base);
+            }
+            skipWsCmt();
+            return parseBlock(true);
+        }
+        if (matchKw("catch")) {
+            skipWsCmt();
+            List<String> params = tryArrowParams();
+            skipWsCmt();
+            ValNode.Block body = parseBlock();
+            if (body != null) {
+                if (params != null) for (var name : params) declare(body, ValNode.DeclarationKind.LET, name, null, start);
+                return body;
+            }
+            pos = start;
+        }
+        if (matchKw("for")) {
+            skipWsCmt();
+            if (matchKw("await")) skipWsCmt();
+            if (peek() == '(') {
+                int begin = ++pos;
+                while (pos < n && peek() != ')') {
+                    int end = scanInitializer(pos, false, false);
+                    pos = end;
+                    if (peek() == ';') pos++;
+                    else break;
+                }
+                var loop = new ValParser(src, begin, pos).parseProgram();
+                if (peek() == ')') pos++;
+                ValNode body = parseStatement(loop);
+                if (body != null) loop.stmts().add(body);
+                return new ValNode.Block(loop.stmts(), null, loop.scope(), start, pos);
+            }
+            pos = start;
+        }
         ValNode e = parseExpr();
         skipSemi();
         return e;
@@ -54,19 +100,104 @@ public final class ValParser {
 
     // ---- declarations ----
 
+    private boolean imports(ValNode.Block block) {
+        int start = pos;
+        skipWsCmt();
+        if (peek() == '.' || peek() == '(') return false;
+        Map<String, String> names = new LinkedHashMap<>();
+        if (isIdStart(peek())) {
+            names.put(readIdent(), "default");
+            skipWsCmt();
+            if (match(",")) skipWsCmt();
+        }
+        if (match("*")) {
+            skipWsCmt();
+            if (!matchKw("as")) return false;
+            skipWsCmt();
+            if (!isIdStart(peek())) return false;
+            names.put(readIdent(), "*");
+        } else if (match("{")) {
+            skipWsCmt();
+            while (pos < n && !match("}")) {
+                String key = peek() == '\'' || peek() == '"' ? parseStringLiteral().value() : readIdent();
+                if (key == null) return false;
+                String local = key;
+                skipWsCmt();
+                if (matchKw("as")) {
+                    skipWsCmt();
+                    local = readIdent();
+                    if (local == null) return false;
+                }
+                names.put(local, key);
+                skipWsCmt();
+                match(",");
+                skipWsCmt();
+            }
+        }
+        skipWsCmt();
+        if (matchKw("from")) skipWsCmt();
+        if (peek() != '\'' && peek() != '"') return false;
+        String module = parseStringLiteral().value();
+        names.forEach((local, key) -> block.stmts().add(new ValNode.ImportBinding(local, key, module, start, pos)));
+        return true;
+    }
+
+    private void declare(ValNode.Block block, ValNode.DeclarationKind kind, String name, ValNode init, int start) {
+        var decl = new ValNode.VarDecl(kind, name, init, start, pos);
+        block.stmts().add(decl);
+        block.scope().put(name, decl);
+    }
+
+    private void pattern(ValNode.Block block, ValNode.DeclarationKind kind) {
+        boolean object = peek() == '{';
+        char close = object ? '}' : ']';
+        pos++;
+        while (pos < n) {
+            skipWsCmt();
+            if (peek() == close) { pos++; return; }
+            if (match(",")) continue;
+            if (match("...")) skipWsCmt();
+            int begin = pos;
+            if (peek() == '[' || peek() == '{') pattern(block, kind);
+            else {
+                String name = readIdent();
+                if (name == null) { pos++; continue; }
+                skipWsCmt();
+                if (object && match(":")) {
+                    skipWsCmt();
+                    begin = pos;
+                    if (peek() == '[' || peek() == '{') { pattern(block, kind); continue; }
+                    name = readIdent();
+                }
+                if (name != null) declare(block, kind, name, null, begin);
+            }
+            skipWsCmt();
+            if (match("=")) {
+                int end = scanInitializer(pos, true, false);
+                var fallback = new ValParser(src, pos, end).parseInitializer();
+                if (fallback != null) block.stmts().add(fallback);
+                pos = end;
+            }
+        }
+    }
+
     private ValNode.VarDecl parseVarDecl(ValNode.DeclarationKind kind, int start, ValNode.Block block) {
         int declarationStart = start;
         while (pos < n) {
             skipWsCmt();
-            if (!isIdStart(peek())) break;
-            String name = readIdent();
+            String name;
+            if (peek() == '[' || peek() == '{') {
+                pattern(block, kind);
+                name = null;
+            } else if (isIdStart(peek())) name = readIdent();
+            else break;
             skipWsCmt();
             ValNode init = null;
             if (peek() == '=') {
                 pos++;
                 skipWsCmt();
                 int initializerStart = pos;
-                int initializerEnd = scanInitializer(initializerStart, true);
+                int initializerEnd = scanInitializer(initializerStart, true, true);
                 init = new ValParser(src, initializerStart, initializerEnd).parseInitializer();
                 pos = initializerEnd;
             }
@@ -76,8 +207,10 @@ public final class ValParser {
             if (another || peek() == ';') pos++;
             ValNode.VarDecl decl = new ValNode.VarDecl(kind, name, init, declarationStart,
                     another ? declarationEnd : pos);
-            block.stmts().add(decl);
-            block.scope().put(name, decl);
+            if (name != null) {
+                block.stmts().add(decl);
+                block.scope().put(name, decl);
+            } else if (init != null) block.stmts().add(init);
             if (!another) return null;
             skipWsCmt();
             declarationStart = pos;
@@ -105,7 +238,7 @@ public final class ValParser {
         return fragments;
     }
 
-    private int scanInitializer(int start, boolean declaration) {
+    private int scanInitializer(int start, boolean stopAtComma, boolean asi) {
         int cursor = start;
         int depth = 0;
         boolean operandExpected = true;
@@ -129,7 +262,7 @@ public final class ValParser {
                 }
                 if (next == '*') {
                     int commentEnd = NekoSourceLexerBase.skipBlockComment(src, n, cursor + 2);
-                    if (declaration && depth == 0 && !operandExpected
+                    if (asi && depth == 0 && !operandExpected
                             && containsLineBreak(cursor, commentEnd) && !continuesInitializer(commentEnd)) return cursor;
                     cursor = commentEnd;
                     continue;
@@ -142,8 +275,8 @@ public final class ValParser {
             }
             if (depth == 0) {
                 if (current == ';' || current == '}' || current == ')' || current == ']') return cursor;
-                if (declaration && current == ',') return cursor;
-                if (declaration && NekoSourceLexerBase.isLineTerminator(current)
+                if (stopAtComma && current == ',') return cursor;
+                if (asi && NekoSourceLexerBase.isLineTerminator(current)
                         && !operandExpected && !continuesInitializer(cursor)) return cursor;
             }
             if (Character.isWhitespace(current)) { cursor++; continue; }
@@ -211,7 +344,8 @@ public final class ValParser {
         skipWsCmt();
         if (peek() != '(') return null;
         pos++;
-        List<String> params = parseParenParams();
+        var defaults = new ArrayList<ValNode>();
+        List<String> params = parseParenParams(defaults);
         if (params == null) {
             int depth = 1;
             while (pos < n && depth > 0) {
@@ -224,7 +358,8 @@ public final class ValParser {
         }
         skipWsCmt();
         ValNode.Block body = parseBlock();
-        List<ValNode> stmts = body != null ? body.stmts() : List.of();
+        List<ValNode> stmts = body != null ? body.stmts() : new ArrayList<>();
+        stmts.addAll(0, defaults);
         return new ValNode.FuncDecl(name != null ? name : "", params, stmts, start, pos);
     }
 
@@ -235,6 +370,13 @@ public final class ValParser {
         ValNode lhs = parseMemberChain();
         if (lhs instanceof ValNode.Identifier id && !containsLineBreak(id.end(), pos) && match("=>")) {
             return parseArrowBody(List.of(id.name()), saved);
+        }
+        if (lhs instanceof ValNode.Identifier id && peek() == '=' && peek(1) != '=' && peek(1) != '>') {
+            int start = ++pos;
+            int end = scanInitializer(start, true, true);
+            ValNode value = new ValParser(src, start, end).parseInitializer();
+            pos = end;
+            return new ValNode.Assignment(id.name(), value, saved, end);
         }
         if (lhs == null) { pos = saved; return null; }
         return lhs;
@@ -268,7 +410,12 @@ public final class ValParser {
             if (name != null) return new ValNode.Identifier(name, start, pos);
         }
         if (c == '\'' || c == '"') return parseStringLiteral();
-        if (c == '`') { int start = pos; skipTpl(); return new ValNode.Identifier("", start, pos); }
+        if (c == '`') return parseTemplate();
+        if (c == '/' && NekoSourceLexerBase.looksLikeRegexStart(src, n, pos)) {
+            int start = pos;
+            pos = NekoSourceLexerBase.skipRegex(src, n, pos + 1);
+            return new ValNode.Identifier("", start, pos);
+        }
         if (Character.isDigit(c) || (c == '.' && Character.isDigit(peek(1)))) return parseNumberLiteral();
         if (c == '[') return parseBracketContents();
         if (c == '{') return parseBlock(startsObjectLiteral());
@@ -328,7 +475,11 @@ public final class ValParser {
                 List<ValNode> args = new ArrayList<>();
                 while (pos < n && peek() != ')') {
                     int beforeArg = pos;
-                    ValNode a = parseExpr(); if (a != null) args.add(a);
+                    // A compound argument is still one argument for overload resolution.
+                    int end = scanInitializer(pos, true, false);
+                    ValNode a = new ValParser(src, pos, end).parseInitializer();
+                    if (a != null) args.add(a);
+                    pos = end;
                     skipWsCmt(); if (peek() == ',') pos++; skipWsCmt();
                     if (pos == beforeArg) pos++;
                 }
@@ -361,7 +512,7 @@ public final class ValParser {
         if (peek() == '{') { ValNode.Block b = parseBlock(); body.addAll(b.stmts()); }
         else {
             int expressionStart = pos;
-            int expressionEnd = scanInitializer(expressionStart, true);
+            int expressionEnd = scanInitializer(expressionStart, true, true);
             ValNode expression = new ValParser(src, expressionStart, expressionEnd).parseInitializer();
             if (expression != null) body.add(expression);
             pos = expressionEnd;
@@ -397,13 +548,15 @@ public final class ValParser {
             key = readMethodKey();
             skipWsCmt();
         }
-        List<String> params = key == null ? null : tryArrowParams();
+        var defaults = new ArrayList<ValNode>();
+        List<String> params = key == null || !match("(") ? null : parseParenParams(defaults);
         skipWsCmt();
         if (params == null || peek() != '{') {
             pos = start;
             return null;
         }
         ValNode.Block body = parseBlock();
+        body.stmts().addAll(0, defaults);
         return new ValNode.ObjectMethod(key, params, body, start, pos);
     }
 
@@ -434,7 +587,7 @@ public final class ValParser {
             // Only property positions admit a method. A call followed by a statement
             // block in a function or control-flow body must keep its call diagnostics.
             ValNode s = propertyStart ? tryObjectMethod() : null;
-            propertyStart = false;
+            propertyStart = s != null;
             if (s == null) s = parseStatement(block);
             if (s != null) stmts.add(s);
             if (pos == before) pos++;
@@ -446,13 +599,13 @@ public final class ValParser {
         int saved = pos;
         if (peek() == '(') {
             pos++;
-            List<String> ps = parseParenParams();
+            List<String> ps = parseParenParams(null);
             if (ps != null) return ps;
         }
         pos = saved; return null;
     }
 
-    private List<String> parseParenParams() {
+    private List<String> parseParenParams(List<ValNode> defaults) {
         List<String> params = new ArrayList<>();
         skipWsCmt();
         while (pos < n) {
@@ -461,6 +614,13 @@ public final class ValParser {
             if (!isIdStart(peek())) return null;
             params.add(readIdent());
             skipWsCmt();
+            if (defaults != null && match("=")) {
+                int end = scanInitializer(pos, true, false);
+                ValNode value = new ValParser(src, pos, end).parseInitializer();
+                if (value != null) defaults.add(value);
+                pos = end;
+                skipWsCmt();
+            }
             if (match(",")) { skipWsCmt(); continue; }
             if (match(")")) return params;
             return null;
@@ -485,47 +645,29 @@ public final class ValParser {
 
     private ValNode.StringLiteral parseStringLiteral() {
         int start = pos;
-        char quote = peek();
-        pos++;
-        StringBuilder value = new StringBuilder();
-        while (pos < n) {
-            char c = src.charAt(pos++);
-            if (c == quote) {
-                return new ValNode.StringLiteral(value.toString(), start, pos);
-            }
-            if (c != '\\' || pos >= n) {
-                value.append(c);
-                continue;
-            }
-            char escaped = src.charAt(pos++);
-            switch (escaped) {
-                case 'n' -> value.append('\n');
-                case 'r' -> value.append('\r');
-                case 't' -> value.append('\t');
-                case 'b' -> value.append('\b');
-                case 'f' -> value.append('\f');
-                case 'v' -> value.append('\u000B');
-                case '0' -> value.append('\0');
-                case '\n' -> { /* line continuation */ }
-                case '\r' -> { if (peek() == '\n') pos++; }
-                case 'x' -> value.append(readHexEscape(2, 'x'));
-                case 'u' -> value.append(readHexEscape(4, 'u'));
-                default -> value.append(escaped);
-            }
-        }
-        return new ValNode.StringLiteral(value.toString(), start, pos);
+        pos = NekoSourceLexerBase.skipString(src, n, start, peek());
+        String raw = src.substring(start, pos);
+        String value = NekoSourceLexerBase.decodeString(raw);
+        return new ValNode.StringLiteral(value == null ? raw : value, start, pos);
     }
 
-    private char readHexEscape(int digits, char prefix) {
-        if (pos + digits > n) return prefix;
-        int value = 0;
-        for (int i = 0; i < digits; i++) {
-            int digit = Character.digit(src.charAt(pos + i), 16);
-            if (digit < 0) return prefix;
-            value = value * 16 + digit;
+    private ValNode parseTemplate() {
+        int start = pos++;
+        var expressions = new ArrayList<ValNode>();
+        while (pos < n) {
+            char c = src.charAt(pos++);
+            if (c == '\\') pos = Math.min(pos + 1, n);
+            else if (c == '`') break;
+            else if (c == '$' && peek() == '{') {
+                int begin = ++pos;
+                int end = scanInitializer(begin, false, false);
+                var value = new ValParser(src, begin, end).parseInitializer();
+                if (value != null) expressions.add(value);
+                pos = end;
+                if (peek() == '}') pos++;
+            }
         }
-        pos += digits;
-        return (char) value;
+        return new ValNode.Block(expressions, null, Map.of(), start, pos);
     }
 
     // ---- lexer utils ----
@@ -533,7 +675,6 @@ public final class ValParser {
     private void skipWs() { while (pos < n && Character.isWhitespace(src.charAt(pos))) pos++; }
     private void skipWsCmt() { pos = NekoSourceLexerBase.skipCommentOrWhitespace(src, n, pos); }
     private void skipSemi() { skipWs(); if (pos < n && src.charAt(pos) == ';') pos++; }
-    private void skipTpl() { pos = NekoSourceLexerBase.skipTemplate(src, n, pos); }
     private char peek() { return pos < n ? src.charAt(pos) : '\0'; }
     private char peek(int a) { return pos + a < n ? src.charAt(pos + a) : '\0'; }
     private boolean match(String kw) {

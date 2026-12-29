@@ -114,7 +114,7 @@ print(total(1, 2, 3))               # 6
 print(describe('gem', color='red')) # gem (red)
 ```
 
-编译器能确定本文件中的函数或方法签名时，可以写 `greet(name='x')`。未知参数名会报错，除非函数用 `**kwargs` 接收额外参数。调用导入的函数、Java 对象或其他未知目标时，请用位置参数。内置函数支持 `print(sep=...)`、`sorted(key=..., reverse=...)`、`min(key=...)` 和 `max(key=...)`。
+本文件中的 Python 函数和方法可以用 `greet(name='x')` 这样的关键字调用。运行时按实际调用的函数检查参数。重复传值、漏传必需参数，或传入 `**kwargs` 未接收的未知参数时，会抛出 `TypeError`。导入的函数和 Java 对象请用位置参数。内置函数支持 `print(sep=...)`、`sorted(key=..., reverse=...)`、`min(key=..., default=...)` 和 `max(key=..., default=...)`。
 
 默认值在执行函数定义时从左到右计算一次。如果默认值是列表，多次调用会共用同一个列表。需要独立列表时，用 `None` 作默认值，并在函数内新建列表。
 
@@ -148,11 +148,11 @@ c = LoudCounter(5).add(3)
 print(c, c.doubled)   # Counter(8) 16
 ```
 
-几点区别：
+定义类时要注意以下几点。
 
 - 只支持一个父类。
 - `@property` 只读，不能写 setter。
-- 类体里直接写的 `x = 5` 是每个实例各有一份，用 `self.x` 读，不是 Python 那种共享的类属性。
+- 在类体里写 `x = 5` 会创建共享的类属性。用 `C.x` 或 `self.x` 读取。给 `self.x` 赋值只会修改当前实例。
 - 在 `@classmethod` 里可以用 `cls(...)` 创建实例。通过子类调用时，返回的是子类实例。
 
 <a id="wiki-section-8"></a>
@@ -208,7 +208,7 @@ def parse_count(text):
         print('checked', text)
 ```
 
-多个 `except`、`except (A, B)`、`else`、`finally`、裸 `raise` 都支持。`ValueError`、`TypeError`、`KeyError` 等常见内置异常都可以抛出和捕获。取错误信息请用 `e.message`；`str(e)` 会带上类名，比如 `ValueError: ...`。
+支持多个 `except`、`except (A, B)`、`else` 和 `finally`。可以按基类捕获异常，例如 `except LookupError` 能捕获 `KeyError`。`str(e)` 返回异常消息。处理异常时，裸 `raise` 会重新抛出当前异常。如果没有正在处理的异常，就会抛出 `RuntimeError`。
 
 <a id="wiki-section-11"></a>
 ### match / case
@@ -226,7 +226,7 @@ def describe(point):
             return 'something else'
 ```
 
-支持字面量、`_`、捕获名字、`|`、列表模式（可带 `*rest`）、字典模式、`case ... if 条件`。类模式只能写关键字形式，比如 `case Point(x=0):`。字典模式的值只能是一个名字，不能再嵌套模式。
+支持字面量、`_`、捕获、`|`、带 `*rest` 的序列模式、嵌套字典模式和 `if` 守卫。类模式可以写成 `case Point(x=0):`。如果类定义了 `__match_args__ = ('x', 'y')`，还可以写 `case Point(0, y):`。内置类型支持 `case int(n):` 等写法。守卫求值前已绑定捕获的名字。
 
 <a id="wiki-section-12"></a>
 ### with 和装饰器
@@ -237,7 +237,7 @@ class Timer:
         print('start')
         return self
 
-    def __exit__(self):
+    def __exit__(self, exc_type, exc, tb):
         print('stop')
 
 with Timer() as t:
@@ -255,7 +255,7 @@ def base(x):
 print(base(20))   # 42
 ```
 
-`__exit__` 不会收到异常参数，只做清理用。装饰器只能写名字（`@double`、`@pkg.helper`），不能带参数（`@deco(1)` 会报错）。
+`with` 要求对象实现 `__enter__` 和 `__exit__`。成功进入的上下文按相反顺序退出。正常退出时 `__exit__` 接收三个 `None`，异常退出时接收异常类型、异常对象和 `None`。返回真值可以抑制异常。装饰器支持 `@double`、`@pkg.helper` 这样的名字，不支持 `@deco(1)`。
 
 <a id="wiki-section-13"></a>
 ## 在文件之间导入
@@ -278,9 +278,9 @@ kit = make_kit('starter', ['minecraft:bread'])
 规则：
 
 - 本地模块的路径相对当前文件。`foo` 就是同目录的 `foo.py`（或 `foo.js`），`lib.kits` 就是 `lib/kits.py`。
-- `import` 只能写在文件顶层，不能写在函数里。
+- `import` 只能写在模块顶层。写在其他语句之后的导入会在执行到该行时加载模块。`from counter import value` 绑定导入时的值。要读取模块后续赋给 `value` 的新值，请用 `import counter` 和 `counter.value`。
 - 不支持 `from .foo import x` 这种以点开头的写法，也不支持 `from foo import *`（`from nekojs import *` 除外）。
-- 如果本地文件中定义的类没有对应的模块声明，请在那个文件里提供创建函数（比如上面的 `make_kit`），再导入这个函数。
+- 可以直接导入本地 Python 文件中定义的类，写 `from models import Point` 后调用 `Point(3)`。
 - 没有 Python 标准库。`import math`、`from typing import List` 会被当成导入同目录的文件而报错。数学函数可以直接用 JavaScript 的 `Math`，比如 `Math.floor(x)`。
 
 **加载插件注册的模块**　`nekojs.modules` 下的导入会在运行时加载模块。比如，`node:path` 可以这样使用。
@@ -301,19 +301,19 @@ print(join("data", "recipes"))
 | 写法 | 能用吗 | 说明 |
 |---|---|---|
 | `if` / `elif` / `else`、`for`、`while`、`for ... else` | 能 | |
-| `def`、默认参数、`*args`、`**kwargs`、`lambda` | 能 | `lambda` 里不能用 `**kwargs` |
+| `def`、默认参数、`*args`、`**kwargs`、`lambda` | 能 | 默认值在执行定义时求值一次 |
 | `class`、`super()`、`@staticmethod` / `@classmethod` / `@property` | 能 | 只支持一个父类 |
 | 推导式、生成器、`yield` / `yield from` | 能 | |
 | f-string、`%` 格式化、`format()` | 能 | `str.format` 方法不能用 |
-| `try` / `except` / `else` / `finally`、`raise` | 能 | `raise ... from ...` 的 `from` 部分会被忽略 |
+| `try` / `except` / `else` / `finally`、`raise` | 能 | `raise ... from ...` 的原因保存在 `e.cause` 中 |
 | `match` / `case` | 部分 | 见上文 |
 | `with`、装饰器 | 能 | 装饰器不能带参数 |
 | 切片 `xs[1:3]`、`xs[::-1]`、`xs[-1]` | 能 | |
 | `a, b = b, a`、`a = b = 0`、`+=` 等 | 能 | 每层解包可以有一个星号目标，如 `a, *rest = xs` |
 | 海象运算符 `:=` | 能 | 可以直接引入新变量 |
-| `assert`、`del d[k]`、`del obj.attr` | 能 | `del x`（删除变量）不能用 |
+| `assert`、`del x`、`del d[k]`、`del obj.attr` | 能 | 不支持删除切片或导入的绑定 |
 | 类型注解 `x: int = 5`、`-> str` | 能 | 会被忽略，不做检查 |
-| `import` / `from ... import ...` | 能 | 只能导入脚本目录里的文件 |
+| `import` / `from ... import ...` | 能 | 支持脚本目录中的文件和已注册的模块 |
 
 <a id="wiki-section-15"></a>
 ## 内置函数和方法
@@ -337,13 +337,13 @@ print(join("data", "recipes"))
 
 `d.get(key(), fallback())` 先调用 `key()`，再调用 `fallback()`，各一次。即使键存在，也会调用 `fallback()`。如果只想在缺少键时计算默认值，先把键存到 `k`，再写 `d[k] if k in d else fallback()`。
 
-`xs += [2]` 会直接扩展列表。如果之前写过 `seen = xs`，那么 `seen` 也能看到新增的 `2`。想保留原列表时，用 `xs = xs + [2]`。
+`xs += [2]` 会扩展原列表，`xs.sort()` 会原地排序并返回 `None`。需要新列表时用 `xs + [2]` 或 `sorted(xs)`。元组是只读的，`t += (2,)` 会让 `t` 指向新元组。
 
-字典合并 `a | b` 会创建新对象，`a |= b` 会原地修改左侧字典，同名键采用右侧值。`list(d)` 和 `iter(d)` 遍历字典的自有键。集合支持 `|`、`&`、`-`、`^` 和相应的原地运算。
+`a | b` 创建新字典，`a |= b` 更新原字典，重复键采用右侧的值。`list(d)` 和 `iter(d)` 按插入顺序遍历键。`keys()`、`values()` 和 `items()` 会反映后续修改。遍历时要增删键，请先用 `list(d)` 复制键。集合支持 `|`、`&`、`-`、`^` 及其原地运算。
 
 列表和普通字典的 `==` 会递归比较内容，`is` 判断对象身份。字符串的长度、索引和切片按 Unicode 码点计算。`i = -1` 时，`'🍊x'[i]` 得到 `'x'`。`round(2.5)` 得到 `2`，正好在中间时向偶数舍入。
 
-`range` 按需生成数值。`map`、`filter`、`enumerate` 和 `zip` 返回迭代器。`any` 和 `all` 短路后仍可继续读取同一迭代器。耗尽时，`next(it)` 抛出 `StopIteration`，`next(it, None)` 返回 `None`。
+`range` 按需生成数值，切片仍是 `range`。`map`、`filter`、`enumerate` 和 `zip` 返回迭代器。`any` 和 `all` 短路后仍可继续读取同一迭代器。耗尽时，`next(it)` 抛出 `StopIteration`，`next(it, None)` 返回 `None`。
 
 <a id="wiki-section-16"></a>
 ## 和标准 Python 不一样的地方
@@ -352,10 +352,10 @@ print(join("data", "recipes"))
 
 | 写法 | 区别 | 建议 |
 |---|---|---|
-| 字典的键 | 只能是字符串，数字键会变成字符串，不能用元组当键 | 用字符串做键 |
-| 列表和元组 | 两者都用数组表示，无法可靠区分 | 不要依赖类型区分或元组的不可变性 |
-| 集合成员 | 使用 JavaScript `Set` 的成员判断，容器按引用判断 | 优先使用字符串或数字元素 |
-| 元组 `t` 的 `t += (2,)` | 元组和列表都用数组表示。`+=` 会修改原数组，指向它的其他变量也会看到变化 | 想保留原值时用 `t = t + (2,)` |
+| 字典键 | Python 字典区分数字键和字符串键。JavaScript 对象和 JSON 无法完整保留这种区别 | 传给其他语言或写入 JSON 时优先使用字符串键 |
+| 列表和元组 | 传到 JavaScript 时，两者都是数组。元组对应的数组被冻结 | 用 `isinstance(x, tuple)` 判断元组。需要修改时用 `list(x)` 复制 |
+| 集合成员和字典键 | 容器通常按引用判断。`True` 与 `1`、`False` 与 `0` 分别相等 | 优先使用字符串或数字 |
+| `int` 和 `float` | 两者都使用 JavaScript 数值。跨函数或模块时，`2.0` 可能会被识别为整数 | 需要固定的小数位时用 `f'{value:.1f}'` |
 | 大整数 | 整数字面量和 `int` 转换的绝对值上限为 `2^53 - 1`。一般算术仍采用 JavaScript 数值 | 避免依赖任意精度运算 |
 | 函数里给外层变量赋值 | 会新建一个局部变量；也没有 `global` / `nonlocal` | 把要修改的数据放进字典或列表里改 |
 | `print(..., end='')` | `end` 被忽略，每次都换行 | 先拼好字符串再打印 |
@@ -398,8 +398,8 @@ python transpile failed in server_scripts/foo.py: python parse error at line 12,
 <a id="wiki-section-20"></a>
 ## 已知问题
 
-- `with` 会按逆序清理成功进入的上下文。`__exit__` 不接收异常三元组，也不能抑制异常。
-- 类体赋值会创建实例字段。需要多个实例共享状态时，请使用模块变量。
+- 上下文管理器的 `__exit__` 收到的回溯参数始终是 `None`。需要定位异常时，请查看 NekoJS 错误日志。
+- 仅在某个分支内定义的名字，只有该分支执行后才有值。需要导出的名字建议在所有分支里都赋值。
 
 <a id="wiki-section-21"></a>
 ## 接下来

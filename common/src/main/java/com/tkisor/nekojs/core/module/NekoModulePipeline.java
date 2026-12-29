@@ -176,7 +176,7 @@ public final class NekoModulePipeline {
                     CjsStaticAnalyzer.analyze(code));
         } else {
             NekoEsmModuleAst ast = new NekoEsmParser(file, code).parse();
-            if (requestedMode == NekoModuleMode.AUTO && !ast.module()) {
+            if (requestedMode == NekoModuleMode.AUTO && !compiled.esModule() && !ast.module()) {
                 prepared = NekoPreparedModule.commonJs(languageId, sourcePath, code, map,
                         CjsStaticAnalyzer.analyze(code));
             } else {

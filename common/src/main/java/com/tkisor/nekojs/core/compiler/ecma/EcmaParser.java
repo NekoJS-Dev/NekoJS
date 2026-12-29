@@ -40,6 +40,7 @@ final class EcmaParser {
     private int depth;
     private int module = -1;
     private int schemaCharacters = 4 << 20;
+    private final List<AutoAccessor> accessors = new ArrayList<>();
 
     EcmaParser(SourceText source, EcmaDialect dialect, CompileOptions options) {
         this(new EcmaScanner(source), dialect, options, null);
@@ -55,7 +56,7 @@ final class EcmaParser {
         tags = dialect.tags;
         types = new TypeParser(in);
         expr = new ExpressionParser(this);
-        jsx = new JsxParser(this);
+        jsx = new JsxParser(this, probeFrom == null ? JsxPragmas.read(this) : probeFrom.jsx.pragmas);
         declarations = new Declarations(this);
         checks = probeFrom == null && typed && options.checkTypes()
                 ? new LocalChecks(scanner.source) : null;
@@ -65,7 +66,7 @@ final class EcmaParser {
         api = new EcmaModuleApi(in);
         types.retainSignatures();
         parse();
-        return api.finish();
+        return api.finish(scope);
     }
 
     private int parse() {
@@ -108,8 +109,13 @@ final class EcmaParser {
         MappedWriter out = new MappedWriter(in.source);
         out.copy(0, prefix);
         jsx.prelude(out, prefix);
+        for (var field : accessors) field.prepare(names, out);
         body.print(out);
-        return out.finish(findings);
+        // Ambient and type-only declarations can disappear from the emitted text.
+        // A CommonJS script can still use them to describe its own exports.
+        boolean esModule = options.modulesAllowed() && declarations.hasModuleDeclaration()
+                && commonJs.stream().noneMatch(ref -> ref.scope().resolve(ref.name()) == null);
+        return out.finish(findings, esModule);
     }
 
     /// A string literal can also be the first operand of a larger expression.
@@ -143,15 +149,13 @@ final class EcmaParser {
         var ref = new Reference(token.start(), scope, name);
         if (typed) declarations.reference(ref);
         if (scope != null && declarations.hasQualifiedBindings()) {
-            boolean call = in.is("(") || in.is("`") || in.is("<") || in.is("?.") && in.next().is("(");
             tree.replace(token.start(), token.end(), out -> {
                 String target = ref.scope().qualifiedName(name, token.start());
                 if (target.equals(name)) {
                     out.copy(token.start(), token.end());
                 } else {
                     if (shorthand) target = name + ": " + target;
-                    else if (call) target = "(0, " + target + ")";
-                    out.anchored(target, token.start());
+                        out.anchored(target, token.start());
                 }
             });
         }
@@ -186,7 +190,7 @@ final class EcmaParser {
         enter();
         try {
             if (in.eat(";")) return null;
-            if (in.is("{")) { block(); return null; }
+            if (in.is("{")) { scope.runtime = true; block(); return null; }
             if (declarations.statement()) return null;
             scope.runtime = true;
             switch (in.peek().text()) {
@@ -276,9 +280,12 @@ final class EcmaParser {
 
     /// Only a single, direct return can supply an implicit result type. Conditional paths,
     /// nested scopes, and fallthrough are intentionally left to explicit annotations.
-    Value block() {
+    Value block() { return block(false); }
+
+    private Value block(boolean functionBody) {
         in.require("{");
         scope = new Scope(scope, false);
+        scope.body = functionBody;
         Value direct = null;
         if (api != null && in.is("return")) {
             Value value = statement();
@@ -323,7 +330,7 @@ final class EcmaParser {
             in.require("]");
             return literal ? key : null;
         }
-        if (in.eat("#")) { in.name(); return null; }
+        if (in.eat("#")) { names.reserve(in.name().text()); return null; }
         if (!in.peek().name() && !in.peek().string() && in.peek().kind() != EcmaScanner.Kind.NUMBER) {
             throw in.error("Expected a property name");
         }
@@ -433,7 +440,7 @@ final class EcmaParser {
                 paramsApi.add(new TypeRef.Parameter(param, ref, optional || defaults, rest));
                 if (property && simple) fields.add(new TypeRef.Field(start, param, ref, optional, readonly));
             }
-            if (simple && type != null) scope.bind(params.getFirst().text()).annotation = type;
+            if (simple && type != null) scope.bind(params.getFirst().text()).annotate(scope, type);
             signature.add(simple && !optional && !defaults && !rest && type != null ? type : new TypeRef.Opaque(start));
             if (!in.eat(",")) { in.require(")"); break; }
         }
@@ -463,7 +470,7 @@ final class EcmaParser {
         return valid;
     }
 
-    Value arrow() {
+    Value arrow(boolean noIn) {
         int at = in.start();
         scope = new Scope(scope, true);
         boolean async = in.is("async") && !in.next().is("=>") && in.eat("async");
@@ -472,17 +479,24 @@ final class EcmaParser {
         List<Token> single = null;
         if (in.is("(")) params = parameters(false);
         else single = binding(scope);
+        int annotation = in.pos();
+        int mark = tree.mark();
         TypeRef returns = annotation();
+        if (returns != null && in.text.substring(annotation, in.pos()).lines().count() > 1) {
+            // A line terminator between the parameters and the arrow is forbidden.
+            tree.discard(mark);
+            tree.replace(annotation, in.pos(), out -> out.synthetic(" "));
+        }
         if (!async) scope.returns = returns;
         in.require("=>");
         Value result;
-        if (in.is("{")) result = block();
+        if (in.is("{")) result = block(true);
         else {
-            result = expr.assignment();
+            result = expr.assignment(noIn);
             expect(scope.returns, result);
         }
         Value value = !async && params != null && checks != null
-                ? new FunctionValue(at, new Scope.Signature(scope, params.types(), returns)) : new Unknown(at);
+                ? new FunctionValue(at, new Scope.Signature(scope, generics, params.types(), returns)) : new Unknown(at);
         if (api != null) {
             var parameters = params != null ? params.parameters()
                     : List.of(new TypeRef.Parameter(single.getFirst().text(), new TypeRef.Opaque(at), false, false));
@@ -518,9 +532,9 @@ final class EcmaParser {
         if (symbol != null) {
             symbol.overloaded |= symbol.declared;
             symbol.declared = true;
-            if (!async && !generator) symbol.signature = new Scope.Signature(scope, params.types, returns);
+            if (!async && !generator) symbol.signature = new Scope.Signature(scope, generic, params.types, returns);
         }
-        Value result = block();
+        Value result = block(true);
         var value = api == null ? null : new Typed(start, scope, signature, async || generator ? null : result);
         scope = scope.parent;
         return new ParsedFunction(name, value, false);
@@ -530,6 +544,15 @@ final class EcmaParser {
         Token next = in.next();
         return next.name() || next.string() || next.is("#") || next.is("[") || next.is("*")
                 || next.kind() == EcmaScanner.Kind.NUMBER;
+    }
+
+    private boolean indexSignature() {
+        int mark = in.pos();
+        in.take();
+        in.take();
+        boolean signature = in.is(":");
+        in.reset(mark);
+        return signature;
     }
 
     record ParsedClass(Token name, Constructed value) {}
@@ -544,6 +567,10 @@ final class EcmaParser {
         var generic = generics();
         var description = api != null && name != null ? new EcmaModuleApi.ClassDescription() : null;
         boolean derived = in.eat("extends");
+        // Only plain data classes have a closed instance shape. Other classes
+        // still bind their type name and shadow imports, builtins and outer aliases.
+        List<TypeRef.Field> data = typed && api == null && name != null && declaration && !derived
+                ? new ArrayList<>() : null;
         if (derived) expr.heritage();
         if (typed && in.is("implements")) {
             int start = in.take().start();
@@ -560,7 +587,9 @@ final class EcmaParser {
             boolean elided = false;
             if (in.is("static") && in.next().is("{")) {
                 in.take();
+                scope = new Scope(scope, true);
                 block();
+                scope = scope.parent;
                 continue;
             }
             boolean async = false;
@@ -569,7 +598,7 @@ final class EcmaParser {
             boolean readonly = false;
             boolean getter = false;
             boolean setter = false;
-            while (memberFollows()) {
+            while (memberFollows() && (!in.next().newline() || in.is("static") || in.is("get") || in.is("set"))) {
                 String modifier = in.peek().text();
                 if (typed && (MODIFIERS.contains(modifier) || modifier.equals("abstract") || modifier.equals("declare"))) {
                     elided |= modifier.equals("abstract") || modifier.equals("declare");
@@ -584,16 +613,37 @@ final class EcmaParser {
                     in.take();
                 } else break;
             }
+            if (typed && in.is("[") && in.next().name() && indexSignature()) {
+                if (!isStatic) data = null;
+                types.balanced("[", "]");
+                in.require(":");
+                types.type();
+                endStatement();
+                tree.discard(mark);
+                tree.erase(start, in.pos());
+                continue;
+            }
+            boolean accessor = typed && in.is("accessor") && !in.next().newline() && memberFollows() && in.eat("accessor");
             boolean generator = in.eat("*");
+            if (accessor && (generator || async || getter || setter)) throw in.error("Expected an accessor field");
+            int keyMark = tree.mark();
+            int keyStart = in.start();
+            boolean computed = in.is("[");
             Token key = propertyName();
+            int keyEnd = in.pos();
+            var accessorKey = accessor ? tree.region(keyMark, computed ? keyStart + 1 : keyStart,
+                    computed ? keyEnd - 1 : keyEnd) : null;
             boolean visible = description != null && !hidden && key != null && !setter;
+            if (!isStatic && (hidden || key == null || elided || accessor)) data = null;
             boolean optional = typed && in.is("?");
             flag("?");
             flag("!");
             if (in.is("(") || typed && in.is("<")) {
-                boolean constructor = !isStatic && key != null && key.is("constructor");
+                if (accessor) throw in.source.error(keyStart, "An accessor field cannot be a method");
+                boolean constructor = !isStatic && key != null && "constructor".equals(Literals.string(key));
                 var method = method(constructor, derived, async || generator, start, mark);
                 parameterFields.addAll(method.properties());
+                if (!isStatic && (!constructor || !method.properties().isEmpty())) data = null;
                 if (visible) {
                     if (constructor) description.constructor(method);
                     else {
@@ -607,11 +657,23 @@ final class EcmaParser {
                 TypeRef type = annotation();
                 Value initializer = in.eat("=") ? expr.assignment() : null;
                 if (initializer != null) expect(type, initializer);
+                if (data != null && !isStatic) {
+                    TypeRef field = type == null ? EcmaModuleApi.inferred(initializer, start) : type;
+                    data.add(new TypeRef.Field(start, Literals.string(key), field, optional, readonly));
+                }
                 if (visible) {
                     if (type == null) type = EcmaModuleApi.inferred(initializer, start);
                     description.field(new TypeRef.Field(start, Literals.string(key), type, optional, readonly, isStatic), false);
                 }
+                int fieldEnd = in.pos();
                 endStatement();
+                if (accessor && !elided) {
+                    var field = new AutoAccessor(start, accessorKey, tree.region(keyMark, keyEnd, fieldEnd),
+                            computed, isStatic, name == null ? null : name.text());
+                    accessors.add(field);
+                    tree.discard(mark);
+                    tree.replace(start, in.pos(), field);
+                }
             }
             if (elided) {
                 tree.discard(mark);
@@ -628,6 +690,10 @@ final class EcmaParser {
             });
         }
         scope = scope.parent;
+        if (typed && name != null && declaration && description == null) {
+            TypeRef type = data == null || data.isEmpty() ? new TypeRef.Opaque(at) : new TypeRef.Shape(at, data);
+            scope.bindType(name.text(), generic, type);
+        }
         var value = description == null ? null : description.finish(at, scope, name.text(), generic);
         return new ParsedClass(name, value);
     }
@@ -649,7 +715,7 @@ final class EcmaParser {
             in.eat(";");
             tree.discard(mark);
             tree.erase(start, in.pos());
-        } else if (params.properties.isEmpty()) result = block();
+        } else if (params.properties.isEmpty()) result = block(true);
         else {
             fields = params.properties;
             constructorBody(derived, fields);
@@ -660,6 +726,8 @@ final class EcmaParser {
 
     private void constructorBody(boolean derived, List<Token> properties) {
         int body = in.require("{").start();
+        scope = new Scope(scope, false);
+        scope.body = true;
         int insertion = derived ? -1 : in.pos();
         int insertionMark = tree.mark();
         boolean directives = !derived;
@@ -674,6 +742,7 @@ final class EcmaParser {
                 insertionMark = tree.mark();
             }
         }
+        scope = scope.parent;
         if (derived && (insertion < 0 || scope.superCalls != 1)) {
             throw in.source.error(body, "Parameter properties require exactly one standalone top-level super() call");
         }

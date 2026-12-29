@@ -237,4 +237,52 @@ class LocalTypeCheckingTest {
         assertTrue(failure.getMessage().contains("Schema output limit"), failure.getMessage());
         assertTrue(failure.line() >= 3 && failure.line() <= 68);
     }
+
+    @Test void hoistedValuesKeepTheTypeEnvironmentOfTheirDeclaration() {
+        String input = """
+                type Port = number;
+                function check() {
+                    { type Port = string; var port: Port = "ok"; }
+                    port = "still ok";
+                    port = 12;
+                }
+                const a: -0 = 0, b: 0 = -0;
+                const obj: { toString: () => string } = {};
+                """;
+        var issues = check(input, false);
+        assertEquals(1, issues.size(), issues.toString());
+        assertEquals(input.indexOf("12"), issues.getFirst().position().offset());
+        assertTrue(issues.getFirst().message().contains("expects string"));
+    }
+
+    @Test void importedArrayCannotFallThroughToTheBuiltinSchema() {
+        for (String form : List.of("import { Array }", "import type { Array }", "import Array")) {
+            String code = "import { Schema } from 'nekojs:types'; " + form
+                    + " from './addon'; export const check = Schema.of<Array<number>>();";
+            var failure = assertThrows(NekoCompileException.class, () -> compile(code, false, false));
+            assertTrue(failure.getMessage().contains("NEKO-1035"), failure::getMessage);
+        }
+    }
+
+    @Test
+    void jsxChildrenAndExplicitTypeArgumentsUseTheComponentSignature() {
+        String source = """
+                function Count<T>(props: {children: T}) { return <label/> }
+                const a = <Count<number>>three</Count>
+                const b = <Count<number>>{3}</Count>
+                const c = <Count<number> children="four"/>
+                const d = <Count<number[]>>{1}{2}</Count>
+                Count<number>({ children: 'five' })
+                """;
+        for (var runtime : JsxRuntime.values()) {
+            var options = new CompileOptions(runtime, true, CompileOptions.Purpose.USER_MODULE, true);
+            var findings = EcmaDialect.TSX.compile(Path.of("count.tsx"), source, options).findings();
+            assertEquals(3, findings.size(), findings.toString());
+            assertTrue(findings.stream().allMatch(f -> f.message().contains("number")), findings.toString());
+        }
+        var failure = assertThrows(NekoCompileException.class, () -> check(
+                "declare const enum Tags { A = 'label' } const node = <Tags.A/>", true));
+        assertTrue(failure.getMessage().contains("no runtime value"), failure.getMessage());
+    }
+
 }

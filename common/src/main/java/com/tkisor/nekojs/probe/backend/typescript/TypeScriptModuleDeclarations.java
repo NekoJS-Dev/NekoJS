@@ -92,6 +92,9 @@ public final class TypeScriptModuleDeclarations {
             }
             out.append(" from '").append(link.specifier()).append("';\n");
         }
+        for (var addition : api.augmentations()) {
+            if (addition.language().equals("typescript")) out.append(addition.source().strip().indent(4));
+        }
         for (var definition : api.types()) {
             doc(out, definition.documentation());
             if (authored(definition)) {

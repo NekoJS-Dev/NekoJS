@@ -6,6 +6,7 @@ import com.tkisor.nekojs.api.event.ScriptBindingSchema;
 import com.tkisor.nekojs.core.compiler.NekoScriptLanguage;
 import com.tkisor.nekojs.core.compiler.ScriptCompilerRegistry;
 import com.tkisor.nekojs.core.config.SandboxConfig;
+import com.tkisor.nekojs.core.module.esm.NekoEsmLinkException;
 import com.tkisor.nekojs.core.plugin.ScriptCompilersPoint;
 import com.tkisor.nekojs.testfixture.TestPlatformInit;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,6 +48,10 @@ class NekoModulePipelinePreflightGateTest {
                 if (output.contains("missing")) {
                     assertTrue(diagnostics.stream().anyMatch(d -> message(d).contains("missing")),
                             "Generated JS typos must still be checked");
+                    assertTrue(diagnostics.stream().filter(d -> message(d).contains("missing"))
+                            .allMatch(d -> d.throwable() instanceof NekoEsmLinkException failure
+                                    && failure.diagnostic().line() == -1 && failure.diagnostic().column() == -1),
+                            "Generated-only diagnostics must not claim an authored position");
                 } else {
                     assertTrue(diagnostics.isEmpty(), diagnostics.toString());
                 }
@@ -100,7 +106,8 @@ class NekoModulePipelinePreflightGateTest {
     void pythonSourcePreparesWithoutJsPreflightMisfires() throws Exception {
         ScriptCompilerRegistry registry = ScriptCompilersPoint.createBundledRegistry();
 
-        assertTrue(prepare(registry, "python.py", "# comment\ndef greet():\n    return 7\nFixture.valid()\ngreet()\n").isEmpty());
+        var valid = prepare(registry, "python.py", "# comment\ndef greet():\n    return 7\nFixture.valid()\ngreet()\n");
+        assertTrue(valid.isEmpty(), valid.toString());
         assertTrue(prepare(registry, "python.py", "Fixture.missing()\n").stream()
                 .anyMatch(d -> message(d).contains("missing")));
     }
@@ -135,4 +142,27 @@ class NekoModulePipelinePreflightGateTest {
     private static String message(ScriptBindingSchema.Diagnostic diagnostic) {
         return diagnostic.throwable().getMessage();
     }
+
+    @Test
+    void generatedPythonHelpersDoNotMaskInvalidHostCalls() throws Exception {
+        var registry = ScriptCompilersPoint.createBundledRegistry();
+        String source = """
+                class Box:
+                    def __init__(self, value=3): self.value = value
+                    def render(self): return f'{self.value:.2f}'
+                data = {1: Box(), '2': [1, 2]}
+                try:
+                    text = data[1].render()
+                    values = sorted([v * 2 for v in data['2']])
+                except (ValueError, TypeError): pass
+                Fixture.valid()
+                """;
+        var valid = prepare(registry, "helpers.py", source);
+        assertTrue(valid.isEmpty(), valid.toString());
+        var invalid = prepare(registry, "helpers.py", source + "Fixture.missing()\nTypo.call()\n");
+        assertEquals(2, invalid.size(), invalid.toString());
+        assertTrue(invalid.stream().anyMatch(d -> message(d).contains("missing")));
+        assertTrue(invalid.stream().anyMatch(d -> message(d).contains("Typo")));
+    }
+
 }

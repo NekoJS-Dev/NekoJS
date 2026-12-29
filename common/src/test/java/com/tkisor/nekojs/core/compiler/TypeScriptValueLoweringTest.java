@@ -19,15 +19,15 @@ class TypeScriptValueLoweringTest {
     @Test
     void combinedFlagsReferenceEarlierMembersInsteadOfOuterVariables() {
         String js = emit("const R=8; enum F { R=1, W=2, RW=R|W, Combined=(RW << 1) | F.R }");
-        assertTrue(js.contains("F[\"RW\"] = F.R|F.W"), js);
-        assertTrue(js.contains("F[\"Combined\"] = (F.RW << 1) | F.R"), js);
+        assertTrue(js.contains("F[\"RW\"] = 3"), js);
+        assertTrue(js.contains("F[\"Combined\"] = 7"), js);
     }
 
     @Test
     void aliasesOfStringMembersDoNotAddReverseKeys() {
         String js = emit("enum Names { Red='red', Alias=Names.Red, Other=Alias }");
-        assertTrue(js.contains("Names[\"Alias\"] = Names.Red;"), js);
-        assertTrue(js.contains("Names[\"Other\"] = Names.Alias;"), js);
+        assertTrue(js.contains("Names[\"Alias\"] = \"red\";"), js);
+        assertTrue(js.contains("Names[\"Other\"] = \"red\";"), js);
         assertFalse(js.contains("Names[Names["), js);
     }
 
@@ -58,12 +58,12 @@ class TypeScriptValueLoweringTest {
                 namespace Outer { export namespace Inner { export const b = 2; } }
                 namespace Outer.Inner.Leaf { export const c = 3; }
                 """);
-        assertTrue(js.contains("Inner.a = a;"), js);
-        assertTrue(js.contains("Inner.b = b;"), js);
-        assertTrue(js.contains("Leaf.c = c;"), js);
+        assertTrue(js.contains("Inner.a = 1;"), js);
+        assertTrue(js.contains("Inner.b = 2;"), js);
+        assertTrue(js.contains("Leaf.c = 3;"), js);
         assertTrue(js.contains("var Leaf = Inner.Leaf;"), js);
         assertTrue(js.indexOf("var Inner = Outer.Inner;") != js.lastIndexOf("var Inner = Outer.Inner;"), js);
-        assertFalse(js.contains("Outer.a = a;"), js);
+        assertFalse(js.contains("Outer.a = 1;"), js);
         assertFalse(js.contains("namespace "), js);
     }
 
@@ -76,7 +76,7 @@ class TypeScriptValueLoweringTest {
                 export namespace Values { export const b = 2; }
                 """);
         assertFalse(js.contains("var Box;"), js);
-        assertTrue(js.contains("Box.tag = tag;"), js);
+        assertTrue(js.contains("Box.tag = 4;"), js);
         assertTrue(js.contains("export var Values;"), js);
         assertTrue(js.indexOf("export var Values;") == js.lastIndexOf("export var Values;"), js);
         assertFalse(js.contains("export ("), js);
@@ -129,9 +129,55 @@ class TypeScriptValueLoweringTest {
                 """);
         assertFalse(js.contains("var Item"), js);
         assertFalse(js.contains("Groups.hidden"), js);
-        assertTrue(js.contains("Private.hidden = hidden;"), js);
+        assertTrue(js.contains("Private.hidden = 7;"), js);
         assertTrue(js.contains("Groups.fetchInfo = fetchInfo;"), js);
         assertFalse(js.contains("export async"), js);
         assertTrue(js.indexOf("export var Code;") == js.lastIndexOf("export var Code;"), js);
     }
+
+    @Test void reopenedNamespacesUseLivePropertiesAndIsolatedBodyScopes() {
+        var js = emit("""
+                let registered = 0;
+                namespace N {
+                    { registered++ }
+                    export var x = 7;
+                    export let uninitialized: number;
+                    export let {a, b=a+1} = {a:2, b:undefined};
+                    export const [c,d=c] = [4];
+                    export const op = function(this:unknown) { return this === N };
+                    export const receiver = op();
+                    export function read() { return limit }
+                    export const early = read();
+                    export const limit = 1;
+                }
+                namespace N {
+                    export var x: number;
+                    export function param(v=x){ var x=4; return v }
+                    class K { static { var x=1 } }
+                }
+                namespace B { { registered++ } }
+                Reflect.set(N,"limit",42)
+                ;[registered,N.x,'uninitialized' in N,N.param(),N.a,N.b,N.c,N.d,N.receiver,
+                    N.early === undefined,N.read()].join(',')
+                """);
+        try (var execution = CompilerExecutionAssertions.eval(js)) {
+            org.junit.jupiter.api.Assertions.assertEquals("2,7,false,7,2,3,4,4,true,true,42", execution.value().asString());
+        }
+    }
+
+    @Test void enumConstantsAreStableAcrossReopeningAndRuntimeWrites() {
+        var js = emit("""
+                enum E { E=5, B=E+1, ["Wolf"]=7, ["Cat"] }
+                Reflect.set(E, "Wolf", 12);
+                enum E { More=Wolf+1 }
+                enum Text { Prefix=`foo`, S=Prefix+1 }
+                enum Copy { Word=Text.S, Key=`k${E.B}` }
+                enum Numbers { Zero=-0 }
+                ;[E.B,E[8],E.More,Copy.Word,Copy.Key,Object.keys(Copy).length,Object.is(-0,Numbers.Zero)].join(',')
+                """);
+        try (var execution = CompilerExecutionAssertions.eval(js)) {
+            org.junit.jupiter.api.Assertions.assertEquals("6,More,8,foo1,k6,2,false", execution.value().asString());
+        }
+    }
+
 }

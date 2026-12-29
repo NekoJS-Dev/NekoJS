@@ -195,7 +195,7 @@ class PythonRuntimeSemanticsTest {
                 """, "[7,9,7,[2,3],3]");
     }
 
-    @Test void failedMatchCandidatesArePrivateAndGettersAreReadOnlyOnce() throws Exception {
+    @Test void guardsObserveCommittedCapturesAndGettersAreReadOnlyOnce() throws Exception {
         python("""
                 result = []
                 class Point:
@@ -223,7 +223,7 @@ class PythonRuntimeSemanticsTest {
                 match [1, 7]:
                     case [0, n] | [1, n]: result.append(n)
                 result.append(x)
-                """, "[\"subject\",\"read\",17,\"skipped\",3,7,2]");
+                """, "[\"subject\",\"read\",2,\"skipped\",3,7,2]");
     }
 
     @Test void decoratorsAreReadTopDownBeforeDefaultsThenAppliedBottomUp() throws Exception {
@@ -281,11 +281,10 @@ class PythonRuntimeSemanticsTest {
                 """, "[true,[0,1],[2],true,[0,1,2,3]]");
     }
 
-    @Test void nestedFunctionCannotBreakItsParentsLoopOrReraiseItsException() {
+    @Test void controlFlowCannotEscapeItsLexicalScope() {
         for (String source : new String[]{
                 "for i in [1]:\n    def invalid(): break",
                 "while True:\n    def invalid(): continue",
-                "try: pass\nexcept:\n    def invalid(): raise",
                 "yield 3", "return 1",
                 "match [1,1]:\n    case [x,x]: pass",
                 "match [1,2]:\n    case [1,x] | [2,y]: pass"}) {
@@ -326,7 +325,7 @@ class PythonRuntimeSemanticsTest {
     @Test void largeRangesStayLazyAndLoopsLeaveGeneratorsResumable() throws Exception {
         python("""
                 large = range(1000000000, 0, -2)
-                result = [len(large), large[0], large[-1], large[1:4], bool(range(0))]
+                result = [len(large), large[0], large[-1], list(large[1:4]), large[1:4].step, bool(range(0))]
                 def values():
                     yield 1
                     yield 2
@@ -339,7 +338,7 @@ class PythonRuntimeSemanticsTest {
                         result.append(x+y)
                 except ValueError:
                     result.append('short')
-                """, "[500000000,1000000000,2,[999999998,999999996,999999994],false,2,3,\"short\"]");
+                """, "[500000000,1000000000,2,[999999998,999999996,999999994],-2,false,2,3,\"short\"]");
     }
 
     @Test void withUnwindsOnlyEnteredManagersAndMethodsRespectEvaluationOrder() throws Exception {
@@ -351,7 +350,7 @@ class PythonRuntimeSemanticsTest {
                         result.append('enter ' + self.name)
                         if self.name == 'b': raise ValueError('b')
                         return self
-                    def __exit__(self):
+                    def __exit__(self, exc_type, exc, tb):
                         result.append('exit ' + self.name)
                 try:
                     with Manager('a'), Manager('b'): pass

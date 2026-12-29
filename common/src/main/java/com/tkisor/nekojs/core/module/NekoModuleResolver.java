@@ -63,7 +63,8 @@ public final class NekoModuleResolver {
             Path parent = pathFromLoaderPath(parentPath);
             Path baseDirectory = Files.isDirectory(parent) ? parent : parent.getParent();
             if (baseDirectory == null) baseDirectory = root;
-            return resolveFileModule(baseDirectory.resolve(specifier).normalize());
+            boolean relative = specifier.startsWith("./") || specifier.startsWith("../");
+            return resolveFileModule(baseDirectory.resolve(specifier).normalize(), null, relative ? parent : null);
         }
         if (specifier.contains(":")) throw new IOException("MODULE_NOT_FOUND: " + specifier);
         if (!strict) return resolveBareModule(specifier);
@@ -103,6 +104,10 @@ public final class NekoModuleResolver {
     }
 
     private NekoResolvedModule resolveFileModule(Path requested, Path containmentRoot) throws IOException {
+        return resolveFileModule(requested, containmentRoot, null);
+    }
+
+    private NekoResolvedModule resolveFileModule(Path requested, Path containmentRoot, Path importer) throws IOException {
         ResolutionRoots roots = resolutionRoots(containmentRoot);
         Path verified = verifyModulePath(requested, roots);
         if (Files.isRegularFile(verified)) {
@@ -112,6 +117,12 @@ public final class NekoModuleResolver {
             return moduleRecord(verified, roots);
         }
         if (hasExtension(verified)) {
+            for (Path alternative : filePolicy.sourceCandidates(importer, verified)) {
+                Path candidate = verifyModulePath(alternative, roots);
+                if (Files.isRegularFile(candidate) && filePolicy.isSupportedScriptFile(candidate)) {
+                    return moduleRecord(candidate, roots);
+                }
+            }
             throw new IOException("Module file does not exist: " + loaderPath(verified));
         }
 
@@ -167,6 +178,16 @@ public final class NekoModuleResolver {
     }
 
     private record ResolutionRoots(Path gameDir, Path containment) {}
+
+    /// createRequire accepts both import.meta.filename and import.meta.url.
+    /// Record their children under the same ID as the statically linked parent.
+    String dependencyParent(String path) throws IOException {
+        if (path == null || path.isBlank()) return path;
+        String normalized = path.replace('\\', '/');
+        boolean externalForm = normalized.startsWith("file:") || normalized.startsWith("/")
+                || normalized.startsWith("./") || normalized.length() > 2 && normalized.startsWith(":/", 1);
+        return externalForm ? loaderPath(pathFromLoaderPath(normalized)) : normalized;
+    }
 
     private Path pathFromLoaderPath(String path) throws IOException {
         return verifyModulePath(parseLoaderPath(path));

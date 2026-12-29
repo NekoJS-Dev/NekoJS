@@ -45,22 +45,24 @@ public final class EventCallbackSourceValidator {
         }
 
         Set<String> reported = new HashSet<>();
-        scanNode(ast, schema, file, source, reported, view);
+        scanNode(ast, parsed.bindingFacts(ast), schema, file, source, reported, view);
     }
 
-    private static void scanNode(ValNode node,
+    private static void scanNode(ValNode node, PreflightBindings bindings,
                                   Map<String, ScriptBindingSchema.BindingMembers> schema,
                                   Path file, String source, Set<String> reported,
                                   ScriptBindingSchema.View view) {
         if (node == null) return;
         if (node instanceof ValNode.CallExpr call) {
             if (call.callee() instanceof ValNode.MemberAccess access
-                    && access.object() instanceof ValNode.Identifier ident
-                    && schema.containsKey(ident.name())) {
-                        checkCallbackArgs(call, ident.name(), schema, file, source, reported, view);
+                    && access.object() instanceof ValNode.Identifier ident) {
+                String group = bindings.hostName(ident);
+                if (group != null && schema.containsKey(group)) {
+                    checkCallbackArgs(call, group, schema, file, source, reported, view);
+                }
             }
         }
-        node.forEachChild(child -> scanNode(child, schema, file, source, reported, view));
+        node.forEachChild(child -> scanNode(child, bindings, schema, file, source, reported, view));
     }
 
     /// Accepts event members from either the managed schema or the reflected platform class.
@@ -240,7 +242,10 @@ public final class EventCallbackSourceValidator {
     }
 
     private static void resolveStatement(ValNode node, Env env, TypeContext context) {
-        if (node instanceof ValNode.Block block) {
+        if (node instanceof ValNode.Assignment assignment) {
+            resolveStatement(assignment.value(), env, context);
+            env.put(assignment.name(), new Binding.Unknown());
+        } else if (node instanceof ValNode.Block block) {
             resolveBody(block.stmts(), new Env(env), context);
         } else if (node instanceof ValNode.ArrowFunc arrow) {
             Env local = new Env(env);
@@ -345,6 +350,7 @@ public final class EventCallbackSourceValidator {
             List<Class<?>> nextClasses = new ArrayList<>();
             boolean anyKnown = false;
             for (Class<?> c : classes) {
+                if (GuestMembers.stringMember(c, member)) return new ResolvedValue.Unknown();
                 JavaMemberIndex.ExposedMembers exposed = JavaMemberIndex.exposedMembersOf(c);
                 if (exposed.hasMember(member)) {
                     anyKnown = true;
@@ -388,6 +394,7 @@ public final class EventCallbackSourceValidator {
             List<Class<?>> nextClasses = new ArrayList<>();
             boolean anyKnown = false;
             for (Class<?> c : classes) {
+                if (GuestMembers.stringMember(c, member)) return new ResolvedValue.Unknown();
                 JavaMemberIndex.ExposedMembers exposed = JavaMemberIndex.exposedMembersOf(c);
                 List<Type> returns = exposed.callReturnTypes(member, argCount);
                 if (!returns.isEmpty()) {
@@ -407,7 +414,8 @@ public final class EventCallbackSourceValidator {
                 }
                 return new ResolvedValue.Unknown();
             }
-            return new ResolvedValue.JavaTypes(new LinkedHashSet<>(nextClasses));
+            Set<Class<?>> result = new LinkedHashSet<>(nextClasses);
+            return GuestMembers.dynamic(result) ? new ResolvedValue.Unknown() : new ResolvedValue.JavaTypes(result);
         }
         if (obj instanceof ResolvedValue.NamedMembers named) {
             if (!named.memberNames().contains(member) && context.reported.add(member)) {

@@ -67,7 +67,7 @@ class PythonSourceBoundaryTest {
         String formatted = PythonToJsCompiler.compile(file, "s = f'{{ok}} {a != b} {value!r:05}'", CompileOptions.DEFAULT).code();
         assertTrue(formatted.contains("{ok} "), formatted);
         assertTrue(formatted.contains("!__nekoEqual(a, b)"), formatted);
-        assertTrue(formatted.contains("__nekoFmt(value, \"05\", \"r\")"), formatted);
+        assertTrue(formatted.contains("__nekoFmt(value, \"05\", \"r\", null)"), formatted);
         String commented = PythonToJsCompiler.compile(file, "s = f'''{one() # } ignored\n}'''", CompileOptions.DEFAULT).code();
         assertTrue(commented.contains("one()"), commented);
         assertFalse(commented.contains("ignored"), commented);

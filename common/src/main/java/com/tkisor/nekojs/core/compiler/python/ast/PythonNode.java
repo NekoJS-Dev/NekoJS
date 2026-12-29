@@ -64,7 +64,7 @@ public sealed interface PythonNode {
     record TupleLit(List<PythonNode> elements) implements PythonNode {}
     record DictLit(List<PythonNode> keys, List<PythonNode> values) implements PythonNode {}
     record SetLit(List<PythonNode> elements) implements PythonNode {}
-    record Lambda(List<Param> params, PythonNode body) implements PythonNode {}
+    record Lambda(List<Param> params, PythonNode body, boolean generator) implements PythonNode {}
     record ListComp(PythonNode element, List<CompClause> clauses) implements PythonNode {}
     record DictComp(PythonNode key, PythonNode value, List<CompClause> clauses) implements PythonNode {}
     record SetComp(PythonNode element, List<CompClause> clauses) implements PythonNode {}
@@ -102,6 +102,6 @@ public sealed interface PythonNode {
     record CapturePat(String name) implements Pattern {}                                        // bare name; "_" → wildcard (no bind)
     record OrPat(List<Pattern> alts) implements Pattern {}                                      // a | b | c
     record SequencePat(List<Pattern> elements, String starName, int starIndex) implements Pattern {}  // [a, *r, b]; starName null → no star
-    record MappingPat(List<PythonNode> keys, List<String> valueNames, String restName) implements Pattern {}  // {"k": v, **r}
-    record ClassPat(String className, Map<String, Pattern> keyword) implements Pattern {}       // Cls() / Cls(x=p, ...)
+    record MappingPat(List<PythonNode> keys, List<Pattern> values, String restName) implements Pattern {}
+    record ClassPat(Name root, String suffix, List<Pattern> positional, Map<String, Pattern> keyword) implements Pattern {}
 }

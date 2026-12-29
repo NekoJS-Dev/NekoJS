@@ -25,8 +25,12 @@ public final class MappedWriter {
     }
 
     public ScriptCompileResult finish(List<ScriptCompileResult.Finding> findings) {
+        return finish(findings, false);
+    }
+
+    public ScriptCompileResult finish(List<ScriptCompileResult.Finding> findings, boolean esModule) {
         return new ScriptCompileResult(code.toString(),
-                NekoSourceMapBuilder.buildV3Json(source.name(), source.text(), mappings.toString(), false), findings);
+                NekoSourceMapBuilder.buildV3Json(source.name(), source.text(), mappings.toString(), false), findings, esModule);
     }
 
     public void synthetic(String text) {

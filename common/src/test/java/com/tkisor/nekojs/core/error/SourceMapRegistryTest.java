@@ -32,6 +32,27 @@ class SourceMapRegistryTest {
     }
 
     @Test
+    void virtualMapsResolveRelativeSourcesBesideThePreparedFileWithoutReplacingIt() {
+        var prepared = registry.root().resolve("server_scripts/views/bundle.widget");
+        var virtual = registry.root().resolve(".native_esm_modules/a4d.mjs");
+        String map = """
+                {"version":3,"file":"bundle.widget","sources":["view.tpl"],
+                 "sourcesContent":["source text"],"mappings":"AAIA"}
+                """;
+        registry.register(prepared.toString(), map, 0, "compiled-v1");
+        registry.registerVirtual(virtual, prepared, map.replace("AAIA", ";AAIA"), 0);
+        assertNull(registry.getMappedPosition(virtual.toString(), 1, 1).path);
+        OriginalPosition mapped = registry.getMappedPosition(virtual.toUri().toString(), 2, 1);
+        assertEquals("server_scripts/views/view.tpl", mapped.path);
+        assertEquals(5, mapped.line);
+        assertEquals("source text", mapped.sourceContent);
+        assertEquals(5, registry.getMappedPosition(prepared.toString(), 1, 1).line);
+        assertEquals("compiled-v1", registry.mappedCacheRevision(prepared.toString()));
+        registry.clear(prepared.toString());
+        assertNull(registry.getMappedPosition(virtual.toString(), 2, 1).path);
+    }
+
+    @Test
     void suffixOnlyQueryDoesNotResolve() {
         registry.register("startup_scripts/foo.ts", minimalMap("startup_scripts/foo.ts"));
         OriginalPosition p = registry.getMappedPosition("other/foo.ts", 1, 0);

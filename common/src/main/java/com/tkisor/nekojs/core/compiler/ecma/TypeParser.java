@@ -5,6 +5,7 @@ import com.tkisor.nekojs.core.types.TypeRef;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static com.tkisor.nekojs.core.compiler.ecma.EcmaScanner.Kind.NUMBER;
 import static com.tkisor.nekojs.core.types.TypeRef.*;
@@ -22,7 +23,9 @@ final class TypeParser {
     /// intentionally keep treating callable shapes as opaque.
     void retainSignatures() { describe = true; }
 
-    TypeRef type() {
+    TypeRef type() { return type(true); }
+
+    private TypeRef type(boolean conditional) {
         enter();
         try {
             int at = in.start();
@@ -34,8 +37,8 @@ final class TypeParser {
                 while (in.eat("|")) choices.add(intersection());
                 first = new Union(at, choices);
             }
-            if (!in.peek().newline() && in.eat("extends")) {
-                type();
+            if (conditional && !in.peek().newline() && in.eat("extends")) {
+                type(false);
                 in.require("?");
                 type();
                 in.require(":");
@@ -138,8 +141,13 @@ final class TypeParser {
         if (in.eat("true")) return new Literal(at, true);
         if (in.eat("false")) return new Literal(at, false);
         if (in.eat("null")) return new Literal(at, null);
+        if (in.eat("infer")) {
+            in.name();
+            if (in.eat("extends")) type(false);
+            return new Opaque(at);
+        }
         if (in.is("readonly") || in.is("keyof") || in.is("typeof") || in.is("unique")
-                || in.is("infer") || in.is("asserts")) {
+                || in.is("asserts") && !in.next().newline() && in.next().name()) {
             boolean readonly = in.take().is("readonly");
             enter();
             try {
@@ -177,14 +185,20 @@ final class TypeParser {
         return List.copyOf(args);
     }
 
-    List<String> parameters() {
+    List<String> parameters() { return parameters(null); }
+
+    List<String> parameters(java.util.Map<String, TypeRef> defaults) {
         if (!in.eat("<")) return List.of();
         var params = new ArrayList<String>();
         do {
             while ((in.is("const") || in.is("in") || in.is("out")) && in.next().name()) in.take();
-            params.add(in.name().text());
+            String name = in.name().text();
+            params.add(name);
             if (in.eat("extends")) type();
-            if (in.eat("=")) type();
+            if (in.eat("=")) {
+                TypeRef argument = type();
+                if (defaults != null) defaults.put(name, argument);
+            }
         } while (in.eat(",") && in.ch(in.start()) != '>');
         in.closeAngle();
         return List.copyOf(params);
@@ -239,8 +253,10 @@ final class TypeParser {
             if ((in.is("+") || in.is("-")) && in.next().is("readonly")) in.take();
             boolean readonly = in.is("readonly") && !in.next().is(":") && !in.next().is("?")
                     && !in.next().is("(") && in.eat("readonly");
-            boolean getter = in.is("get") && in.next().name();
-            if ((in.is("get") || in.is("set")) && in.next().name()) in.take();
+            boolean accessor = (in.is("get") || in.is("set"))
+                    && (in.next().name() || in.next().string() || in.next().is("[") || in.next().kind() == NUMBER);
+            boolean getter = accessor && in.is("get");
+            if (accessor) in.take();
             int member = in.start();
             String name = null;
             boolean computed = in.is("[");
@@ -283,18 +299,30 @@ final class TypeParser {
 
     /// Signature-only and ambient regions cannot contain runtime expressions.
     void balanced(String open, String close) {
+        balanced(open, close, null);
+    }
+
+    /// Ambient namespace bodies are kept verbatim. Follow their type names even
+    /// when no portable signature in the module refers to the same definitions.
+    void balanced(String open, String close, Set<String> references) {
         in.require(open);
         enter();
         try {
+            boolean member = false;
             while (!in.eat(close)) {
-                if (in.is("(")) balanced("(", ")");
-                else if (in.is("{")) balanced("{", "}");
-                else if (in.is("[")) balanced("[", "]");
+                var token = in.peek();
+                if (in.is("(")) balanced("(", ")", references);
+                else if (in.is("{")) balanced("{", "}", references);
+                else if (in.is("[")) balanced("[", "]", references);
                 else if (in.eat("`")) {
                     while (in.templateSegment()) { type(); in.require("}"); }
                 } else if (in.done() || in.is("}") || in.is("]") || in.is(")")) {
                     throw in.error("Expected '" + close + "'");
-                } else in.take();
+                } else {
+                    in.take();
+                    if (references != null && token.name() && !member && !in.is(":")) references.add(token.text());
+                }
+                member = token.is(".");
             }
         } finally { depth--; }
     }

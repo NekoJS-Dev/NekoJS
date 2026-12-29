@@ -80,7 +80,8 @@ final class PipelinePreflight {
         for (Report report : reports) {
             var diagnostic = report.diagnostic();
             var mapped = report.authoredPosition();
-            var position = mapped == null ? diagnostic.position() : mapped.position();
+            var position = mapped != null ? mapped.position()
+                    : report.stage() == Stage.SOURCE ? diagnostic.position() : null;
             var path = mapped == null ? file : resolvePath(mapped.path(), file);
             var key = new Finding(report.origin(), report.providerId(), report.providerRevision(), report.stage(), diagnostic.code(),
                     diagnostic.dedupKey(), diagnostic.message(), diagnostic.severity(), path,
@@ -111,7 +112,7 @@ final class PipelinePreflight {
     }
 
     private static Throwable asDiagnostic(Path file, Position position, String message) {
-        if (position == null) return new IllegalArgumentException(message);
+        if (position == null) return new NekoEsmLinkException(new NekoEsmDiagnostic(file, null, -1, -1, message));
         // Source coordinates retain the original UTF-16 offset; a mapped point may only have line/column.
         var span = position.offset() < 0 ? new NekoEsmSpan(0, 0)
                 : new NekoEsmSpan(position.offset(), position.offset());

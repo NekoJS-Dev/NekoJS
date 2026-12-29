@@ -2,6 +2,7 @@ package com.tkisor.nekojs.core.module.esm;
 
 import com.tkisor.nekojs.core.compiler.NekoSourceLexerBase;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,10 +16,34 @@ public final class NekoEsmLexer {
     }
 
     public List<NekoEsmToken> tokenize() {
+        return tokenize(false);
+    }
+
+    /// Keep literal text opaque while exposing executable template substitutions
+    /// as balanced groups, with offsets in the original source.
+    public List<NekoEsmToken> expressions() {
+        return tokenize(true);
+    }
+
+    private List<NekoEsmToken> tokenize(boolean expressions) {
+        var substitutions = new ArrayDeque<Integer>();
+        int braces = 0;
         List<NekoEsmToken> tokens = new ArrayList<>();
         int i = 0;
         while (i < length) {
             char c = source.charAt(i);
+            if (i == 0 && source.startsWith("#!")) {
+                i = skipLineComment(i + 2);
+                continue;
+            }
+            if (expressions && c == '}' && !substitutions.isEmpty() && substitutions.peek() == braces) {
+                substitutions.pop();
+                tokens.add(token(NekoEsmTokenKind.PUNCTUATOR, i, i + 1, "}", null));
+                i = templateText(tokens, substitutions, braces, i + 1, false);
+                continue;
+            }
+            if (c == '{') braces++;
+            if (c == '}') braces--;
             if (Character.isWhitespace(c)) {
                 i++;
                 continue;
@@ -40,12 +65,19 @@ public final class NekoEsmLexer {
                 }
             }
             if (c == '\'' || c == '"') {
-                StringRead string = readString(i, c);
-                tokens.add(token(NekoEsmTokenKind.STRING, i, string.end, source.substring(i, string.end), string.value));
-                i = string.end;
+                int end = NekoSourceLexerBase.skipString(source, length, i, c);
+                String raw = source.substring(i, end);
+                String value = NekoSourceLexerBase.decodeString(raw);
+                if (value == null) throw new IllegalArgumentException("Invalid string literal at offset " + i);
+                tokens.add(token(NekoEsmTokenKind.STRING, i, end, raw, value));
+                i = end;
                 continue;
             }
             if (c == '`') {
+                if (expressions) {
+                    i = templateText(tokens, substitutions, braces, i, true);
+                    continue;
+                }
                 int end = skipTemplate(i);
                 tokens.add(token(NekoEsmTokenKind.TEMPLATE, i, end, source.substring(i, end), null));
                 i = end;
@@ -55,6 +87,12 @@ public final class NekoEsmLexer {
                 int end = readIdentifierEnd(i + 1);
                 tokens.add(token(NekoEsmTokenKind.IDENTIFIER, i, end, source.substring(i, end), source.substring(i, end)));
                 i = end;
+                continue;
+            }
+            if (expressions && (source.startsWith("=>", i) || source.startsWith("?.", i)
+                    || source.startsWith("??", i) || NekoSourceLexerBase.isUpdateOperator(source, length, i))) {
+                tokens.add(token(NekoEsmTokenKind.PUNCTUATOR, i, i + 2, source.substring(i, i + 2), null));
+                i += 2;
                 continue;
             }
             if (source.startsWith("...", i)) {
@@ -73,27 +111,21 @@ public final class NekoEsmLexer {
         return new NekoEsmToken(kind, text, value, new NekoEsmSpan(start, end));
     }
 
-    private StringRead readString(int start, char quote) {
-        StringBuilder value = new StringBuilder();
-        int i = start + 1;
+    private int templateText(List<NekoEsmToken> tokens, ArrayDeque<Integer> substitutions, int depth, int start, boolean opening) {
+        int i = opening ? start + 1 : start;
         while (i < length) {
-            char c = source.charAt(i);
-            if (c == '\\') {
-                if (i + 1 < length) {
-                    value.append(source.charAt(i + 1));
-                    i += 2;
-                    continue;
-                }
-                i++;
-                continue;
+            char c = source.charAt(i++);
+            if (c == '\\') i = Math.min(i + 1, length);
+            else if (c == '`') break;
+            else if (c == '$' && peek(i) == '{') {
+                tokens.add(token(NekoEsmTokenKind.TEMPLATE, start, i, source.substring(start, i), null));
+                tokens.add(token(NekoEsmTokenKind.PUNCTUATOR, i, i + 1, "{", null));
+                substitutions.push(depth);
+                return i + 1;
             }
-            if (c == quote) {
-                return new StringRead(i + 1, value.toString());
-            }
-            value.append(c);
-            i++;
         }
-        return new StringRead(length, value.toString());
+        if (start < i) tokens.add(token(NekoEsmTokenKind.TEMPLATE, start, i, source.substring(start, i), null));
+        return i;
     }
 
     private int skipTemplate(int start) {
@@ -108,11 +140,17 @@ public final class NekoEsmLexer {
     private boolean looksLikeRegexStart(List<NekoEsmToken> tokens) {
         if (tokens.isEmpty()) return true;
         NekoEsmToken previous = tokens.get(tokens.size() - 1);
-        if (previous.kind() == NekoEsmTokenKind.IDENTIFIER || previous.kind() == NekoEsmTokenKind.STRING || previous.kind() == NekoEsmTokenKind.TEMPLATE || previous.kind() == NekoEsmTokenKind.REGEX) {
+        if (previous.kind() == NekoEsmTokenKind.IDENTIFIER) {
+            int state = tokens.size() > 1 && (tokens.get(tokens.size() - 2).text(".") || tokens.get(tokens.size() - 2).text("?."))
+                    ? NekoSourceLexerBase.STATE_AFTER_DOT : NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+            return NekoSourceLexerBase.stateAfterIdentifier(source, previous.span().start(), previous.span().end(), state)
+                    == NekoSourceLexerBase.STATE_REGEX_ALLOWED;
+        }
+        if (previous.kind() == NekoEsmTokenKind.STRING || previous.kind() == NekoEsmTokenKind.TEMPLATE || previous.kind() == NekoEsmTokenKind.REGEX) {
             return false;
         }
         String text = previous.text();
-        return "(".equals(text) || "{".equals(text) || "[".equals(text) || "=".equals(text) || ":".equals(text) || ",".equals(text) || ";".equals(text) || "!".equals(text) || "&".equals(text) || "|".equals(text) || "?".equals(text) || "+".equals(text) || "-".equals(text) || "*".equals(text) || "~".equals(text) || "^".equals(text) || "<".equals(text) || ">".equals(text);
+        return "=>".equals(text) || "...".equals(text) || "??".equals(text) || "(".equals(text) || "{".equals(text) || "[".equals(text) || "=".equals(text) || ":".equals(text) || ",".equals(text) || ";".equals(text) || "!".equals(text) || "&".equals(text) || "|".equals(text) || "?".equals(text) || "+".equals(text) || "-".equals(text) || "*".equals(text) || "~".equals(text) || "^".equals(text) || "<".equals(text) || ">".equals(text);
     }
 
     private int skipLineComment(int start) {
@@ -135,5 +173,4 @@ public final class NekoEsmLexer {
         return NekoSourceLexerBase.isIdentifierStart(c);
     }
 
-    private record StringRead(int end, String value) {}
 }

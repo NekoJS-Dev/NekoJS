@@ -21,6 +21,25 @@ class NekoModuleResolverTest {
     Path gameDir;
 
     @Test
+    void resolvesRelativeEmittedNamesFromTypedSourcesOnlyAfterAnExactMiss() throws Exception {
+        var resolver = resolverFor(gameDir);
+        Path scripts = Files.createDirectories(gameDir.resolve("nekojs/server_scripts"));
+        Path source = Files.writeString(scripts.resolve("base.ts"), "");
+        Path view = Files.writeString(scripts.resolve("base.tsx"), "");
+        Files.writeString(scripts.resolve("types.d.ts"), "");
+        String parent = "server_scripts/main.ts";
+        assertEquals(source.toRealPath(), resolver.resolve(parent, "./base.js").path());
+        assertEquals(source.toRealPath(), resolver.resolveForRequire("server_scripts/main.tsx", "./base.js").path());
+        assertThrows(IOException.class, () -> resolver.resolve("server_scripts/main.js", "./base.js"));
+        assertThrows(IOException.class, () -> resolver.resolve(parent, "./types.d.js"));
+        assertThrows(IOException.class, () -> resolver.resolveEntry("server_scripts/base.js"));
+        Files.delete(source);
+        assertEquals(view.toRealPath(), resolver.resolve(parent, "./base.js").path());
+        Path js = Files.writeString(scripts.resolve("base.js"), "");
+        assertEquals(js.toRealPath(), resolver.resolve(parent, "./base.js").path());
+    }
+
+    @Test
     void resolvesBareUserNodeModuleAsScript() throws Exception {
         NekoModuleResolver resolver = resolverFor(gameDir);
         Path runtime = gameDir.resolve("nekojs/node_modules/nekojs/user-lib.js");

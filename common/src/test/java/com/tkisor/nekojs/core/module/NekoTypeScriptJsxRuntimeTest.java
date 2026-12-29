@@ -686,4 +686,124 @@ class NekoTypeScriptJsxRuntimeTest {
         constructor.setAccessible(true);
         return constructor.newInstance(gameDir);
     }
+
+    @Test
+    void classicFactoryAndExternalTransformsShareTheRegisteredRuntime() throws Exception {
+        write("external.js", """
+                import { createElement } from 'nekojs';
+                import { Fragment } from 'nekojs/jsx-runtime';
+                export const label = __nekoJsxFactory('label', { id: 'title' }, 'Hello');
+                const list = __nekoJsxFactory(__nekoJsxFragment, null, [label]);
+                const keyed = createElement('label', {...label.props, key: 'first'}, 'Hello');
+                export const valid = list.type === Fragment && list.children[0] === label
+                    && keyed.key === 'first' && !('key' in keyed.props) && keyed.children[0] === 'Hello';
+                """);
+        var exports = asValue(host.loadEntry("./server_scripts/src/external.js"));
+        var value = exports.getMember("label");
+        assertTrue(value.getMember("$$nekoJsx").asBoolean());
+        assertEquals("label", value.getMember("type").asString());
+        assertEquals("label", value.getMember("tag").asString());
+        assertEquals("title", value.getMember("props").getMember("id").asString());
+        assertEquals("Hello", value.getMember("children").getArrayElement(0).asString());
+        assertTrue(exports.getMember("valid").asBoolean());
+    }
+
+    @Test
+    void leadingPragmasSelectTheFactoryAndFragmentForOneFile() throws Exception {
+        boot(new SandboxConfig(false, false, false, false, true, true, true, true,
+                SandboxConfig.PACK_SYNC_OFF, false, false));
+        write("custom.tsx", """
+                /** @jsxRuntime classic */
+                /** @jsx Kit.render */
+                /** @jsxFrag Kit.group */
+                const Kit = {
+                  group: 'group', prefix: 'custom:',
+                  render(type: string, props: object | null, child?: string) {
+                    return this.prefix + type + (child ? '/' + child : '')
+                  }
+                }
+                export const result = <><label/></>
+                """);
+        var custom = asValue(host.loadEntry("./server_scripts/src/custom.tsx"));
+        assertEquals("custom:group/custom:label", custom.getMember("result").asString());
+        write("same-dir.tsx", """
+                const example = '/** @jsx fake */'
+                /** @jsxRuntime classic */
+                /** @jsx fake */
+                export const result = <label/>.type
+                """);
+        var other = asValue(host.loadEntry("./server_scripts/src/same-dir.tsx"));
+        assertEquals("label", other.getMember("result").asString());
+    }
+
+    @Test
+    void automaticPragmaUsesTheSelectedRuntimeAndClassicSurvivesTopLevelShadowing() throws Exception {
+        Files.createDirectories(paths.serverScripts().resolve("src/custom"));
+        write("custom/jsx-runtime.js", """
+                export const Fragment = 'group'
+                export function jsx(tag, props) { return tag + (props ? ':' + props.children : '') }
+                """);
+        write("auto.jsx", """
+                /* @jsxRuntime automatic */
+                /* @jsxImportSource ./custom */
+                export const result = <><button/></>
+                """);
+        var auto = asValue(host.loadEntry("./server_scripts/src/auto.jsx"));
+        assertEquals("group:button", auto.getMember("result").asString());
+        write("shadow.tsx", """
+                const globalThis = {}, __nekoJsxFactory = false, __nekoJsxFragment = false
+                export const result = <><label/></>.children[0].type
+                """);
+        var shadow = asValue(host.loadEntry("./server_scripts/src/shadow.tsx"));
+        assertEquals("label", shadow.getMember("result").asString());
+    }
+
+    @Test
+    void tagExpressionsAndTokenBoundariesWorkInBothRuntimes() throws Exception {
+        for (boolean automatic : new boolean[]{false, true}) {
+            if (automatic) boot(new SandboxConfig(false, false, false, false, true, true, true, true,
+                    SandboxConfig.PACK_SYNC_OFF, false, false));
+            write("tags.tsx", """
+                    function étiquette() { return<label /* caption */ text="&copy; &eacute; &Omega;"/> }
+                    const Kit = { Row: étiquette };
+                    function render(this: typeof étiquette, globalThis: object) {
+                      const c = <this/>;
+                      const q = <Kit . Row>hello\s\s\s
+                    </Kit . Row>;
+                      return c.type === étiquette && q.type === c.type && q.props.children === 'hello'
+                         && typeof<label/> === 'object' && <étiquette/>.type().props.text === '© é Ω';
+                    }
+                    function* rows() { yield<label/> }
+                    function fail() { throw<button/> }
+                    let caught;
+                    try { fail() } catch (e) { caught = e.type }
+                    export const ok = render.call(étiquette, {}) && rows().next().value.type === 'label'
+                        && caught === 'button';
+                    """);
+            var exports = asValue(host.loadEntry("./server_scripts/src/tags.tsx"));
+            assertTrue(exports.getMember("ok").asBoolean());
+        }
+    }
+
+    @Test
+    void snapshotsPreserveAliasesRejectCyclesAndAvoidRedundantSignalWrites() throws Exception {
+        write("snapshot.js", """
+                import { UI, jsx } from 'nekojs/jsx-runtime';
+                const shared = { id: 1, ['__proto__']: 'safe' };
+                const props = jsx('row', { first: shared, second: [shared], other: { id: 1 } }).props;
+                const s = UI.createSignal(shared);
+                const own = s.get();
+                shared.id = 2;
+                shared.child = shared;
+                let rejected = false;
+                try { jsx('row', { shared }) } catch (e) { rejected = e.message.includes('cycles') }
+                export const ok = rejected && props.first === props.second[0] && props.first !== props.other
+                    && props.first.hasOwnProperty('id') && props.first.__proto__ === 'safe'
+                    && props.first.id === 1 && Object.isFrozen(props.first)
+                    && s.set(own) === false && s.update(v => v) === false && s.get() === own
+                    && s.set({id: 3}) === true && s.get().id === 3;
+                """);
+        assertTrue(asValue(host.loadEntry("./server_scripts/src/snapshot.js")).getMember("ok").asBoolean());
+    }
+
 }

@@ -1,8 +1,8 @@
 package com.tkisor.nekojs.core.compiler.ecma;
 
 import com.tkisor.nekojs.core.compiler.MappedWriter;
-import com.tkisor.nekojs.api.compiler.CompileOptions.JsxRuntime;
 import com.tkisor.nekojs.core.compiler.js.JsCode;
+import com.tkisor.nekojs.core.types.TypeRef;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -19,24 +19,40 @@ import static com.tkisor.nekojs.core.compiler.js.JsCode.*;
 /// including its scopes, syntax tree and type context.
 final class JsxParser {
     private static final Pattern LINE_BREAK = Pattern.compile("\\r\\n?|\\n");
-    private static final Pattern ENTITY = Pattern.compile("&(amp|lt|gt|quot|apos|nbsp|#[0-9]{1,8}|#[xX][a-fA-F0-9]{1,6});");
+    private static final Pattern ENTITY = Pattern.compile("&([A-Za-z][A-Za-z0-9]*|#[0-9]{1,8}|#[xX][a-fA-F0-9]{1,6});");
     private enum Helper { jsx, jsxs, Fragment, orderedElement }
     private record Item(int at, JsCode code, Value value, boolean spread) {}
     private record Attribute(int at, String name, Item item) {}
     private final EcmaParser p;
     private final EcmaScanner in;
-    private final boolean auto;
+    final JsxPragmas pragmas;
+    private final Set<Scope> classicScopes = new HashSet<>();
+    private String classicOwner = "globalThis.";
     private final EnumMap<Helper, String> helpers = new EnumMap<>(Helper.class);
 
-    JsxParser(EcmaParser parser) {
+    JsxParser(EcmaParser parser, JsxPragmas pragmas) {
         p = parser;
         in = p.in;
-        auto = p.options.jsxRuntime() == JsxRuntime.AUTOMATIC;
+        this.pragmas = pragmas;
     }
 
     boolean automaticUsed() { return !helpers.isEmpty(); }
 
     void prelude(MappedWriter out, int prefix) {
+        if (!pragmas.automatic()) {
+            if (classicScopes.stream().noneMatch(scope -> scope.resolve("globalThis") != null)) return;
+            if (prefix > 0) out.synthetic("\n");
+            String name = p.names.allocate("__jsxRuntime");
+            if (p.scope.resolve("globalThis") == null) {
+                out.synthetic("const " + name + " = globalThis;\n");
+            } else if (p.scope.resolve("global") == null) {
+                out.synthetic("const " + name + " = global;\n");
+            } else {
+                out.synthetic("const " + name + " = { __nekoJsxFactory, __nekoJsxFragment };\n");
+            }
+            classicOwner = name + ".";
+            return;
+        }
         if (helpers.isEmpty()) return;
         var imports = new StringJoiner(", ");
         for (Helper helper : helpers.keySet()) {
@@ -47,7 +63,7 @@ final class JsxParser {
             }
         }
         if (prefix > 0) out.synthetic("\n");
-        out.synthetic("import { " + imports + " } from 'nekojs/jsx-runtime';\n");
+        out.synthetic("import { " + imports + " } from " + quote(pragmas.runtime()) + ";\n");
         if (helpers.containsKey(Helper.orderedElement)) {
             out.synthetic("function " + helpers.get(Helper.orderedElement)
                     + "(factory, type, before, key, after) { return factory(type, {...before, ...after}, key); }\n");
@@ -63,6 +79,8 @@ final class JsxParser {
         int at = in.start();
         in.reset(at);
         JsCode node = parseElement();
+        // Replacing '<' removes a token boundary in expressions like return<label/>.
+        if (at > 0 && EcmaScanner.wordPart(in.text.codePointBefore(at))) p.tree.insert(at, " ");
         p.tree.replace(at, in.pos(), node);
     }
 
@@ -70,17 +88,16 @@ final class JsxParser {
         p.enter();
         try {
             int at = in.pos();
-            if (auto) p.moduleAt(at);
+            if (pragmas.automatic()) p.moduleAt(at);
             consume('<');
             boolean fragment = current() == '>';
             String tag = fragment ? "" : name(true);
             boolean intrinsic = !fragment && (tag.contains(":") || tag.contains("-")
-                    || !tag.contains(".") && Character.isLowerCase(tag.codePointAt(0)));
-            if (!fragment && !intrinsic) p.names.reserve(tag.split("\\.", 2)[0]);
-            if (p.typed && current() == '<') p.types.arguments();
+                    || !tag.contains(".") && !tag.equals("this") && tag.charAt(0) >= 'a' && tag.charAt(0) <= 'z');
+            List<TypeRef> typeArguments = p.typed && current() == '<' ? p.types.arguments() : List.of();
             List<Attribute> attrs = new ArrayList<>(3);
             Set<String> seen = new HashSet<>();
-            spaces();
+            in.skipTrivia();
             while (current() != '>' && current() != '/') {
                 int key = in.pos();
                 if (current() == '{') {
@@ -89,31 +106,37 @@ final class JsxParser {
                 } else {
                     String name = name(false);
                     if (!seen.add(name)) throw in.source.error(key, "Duplicate JSX attribute '" + name + "'");
-                    spaces();
+                    in.skipTrivia();
                     Item value;
                     if (current() == '=') {
                         consume('=');
-                        spaces();
+                        in.skipTrivia();
                         value = attributeValue();
                     } else value = new Item(key, new Text("true", key), new Scalar(key, true), false);
                     attrs.add(new Attribute(key, name, value));
                 }
-                spaces();
+                in.skipTrivia();
             }
             boolean selfClosing = current() == '/';
             if (selfClosing) consume('/');
             consume('>');
             List<Item> children = selfClosing ? List.of() : children(at, tag);
-            if (p.checks != null && auto && !fragment && !intrinsic && !tag.contains(".")) {
+            if (p.checks != null && !fragment && !intrinsic && !tag.contains(".")) {
                 var entries = new ArrayList<Property>();
                 for (var attr : attrs) {
                     if (!"key".equals(attr.name)) entries.add(new Property(attr.name, attr.item.value));
                 }
-                if (!children.isEmpty()) entries.add(new Property("children", new Unknown(at)));
-                p.checks.call(new Reference(at, p.scope, tag), List.of(new Fields(at, entries)));
+                if (!children.isEmpty()) {
+                    var first = children.getFirst();
+                    Value body = children.stream().anyMatch(Item::spread) ? new Unknown(first.at)
+                            : children.size() == 1 ? first.value
+                            : new Elements(first.at, children.stream().map(Item::value).toList());
+                    entries.add(new Property("children", body));
+                }
+                p.checks.call(new Reference(at, p.scope, tag), typeArguments, List.of(new Fields(at, entries)));
             }
             JsCode type = fragment ? null : intrinsic ? new Text(quote(tag), at) : component(tag, at);
-            return auto ? automatic(at, type, attrs, children) : classic(at, type, attrs, children);
+            return pragmas.automatic() ? automatic(at, type, attrs, children) : classic(at, type, attrs, children);
         } finally { p.leave(); }
     }
 
@@ -121,6 +144,8 @@ final class JsxParser {
         Scope scope = p.scope;
         int dot = tag.indexOf('.');
         String base = dot < 0 ? tag : tag.substring(0, dot);
+        p.names.reserve(base);
+        if (p.typed) p.declarations.reference(new Reference(at + 1, scope, base));
         String suffix = tag.substring(base.length());
         return out -> out.anchored(scope.qualifiedName(base, at) + suffix, at);
     }
@@ -188,19 +213,25 @@ final class JsxParser {
             throw in.source.error(close, "Mismatched JSX closing tag, expected '</" + tag
                     + ">' for element opened at " + (pos.line() + 1) + ":" + (pos.column() + 1));
         }
-        spaces();
+        in.skipTrivia();
         consume('>');
         return List.copyOf(items);
     }
 
     private JsCode classic(int at, JsCode type, List<Attribute> attrs, List<Item> children) {
         List<JsCode> args = new ArrayList<>(children.size() + 2);
+        if (type == null && pragmas.fragment() != null) type = component(pragmas.fragment(), at);
         if (type != null) {
             args.add(type);
             args.add(props(at, attrs, List.of(), false));
         }
         for (var child : children) args.add(child.code);
-        return new Call(new Text(type == null ? "globalThis.__nekoJsxFragment" : "globalThis.__nekoJsxFactory", at), args, at);
+        if (type != null && pragmas.factory() != null) {
+            return new Call(component(pragmas.factory(), at), args, at);
+        }
+        classicScopes.add(p.scope);
+        String factory = type == null ? "__nekoJsxFragment" : "__nekoJsxFactory";
+        return new Call(out -> out.anchored(classicOwner + factory, at), args, at);
     }
 
     private JsCode automatic(int at, JsCode type, List<Attribute> attrs, List<Item> children) {
@@ -260,27 +291,27 @@ final class JsxParser {
         in.reset(in.pos() + 1);
     }
 
-    private void spaces() {
-        while (Character.isWhitespace(current())) in.reset(in.pos() + 1);
-    }
-
     private String name(boolean tag) {
-        int start = in.pos();
-        int end = start;
-        do {
-            if (end == in.text.length() || !EcmaScanner.wordStart(in.text.codePointAt(end))) {
-                throw in.source.error(end, "Expected a JSX name");
+        StringBuilder result = new StringBuilder();
+        while (true) {
+            in.skipTrivia();
+            int start = in.pos();
+            if (start == in.text.length() || !EcmaScanner.wordStart(in.text.codePointAt(start))) {
+                throw in.source.error(start, "Expected a JSX name");
             }
+            int end = start;
             while (end < in.text.length()) {
                 int cp = in.text.codePointAt(end);
                 if (cp != '-' && !EcmaScanner.wordPart(cp)) break;
                 end += Character.charCount(cp);
             }
-            if (in.ch(end) != ':' && !(tag && in.ch(end) == '.')) break;
-            end++;
-        } while (true);
-        in.reset(end);
-        return in.text.substring(start, end);
+            result.append(in.text, start, end);
+            in.reset(end);
+            in.skipTrivia();
+            if (current() != ':' && !(tag && current() == '.')) return result.toString();
+            result.append(current());
+            in.reset(in.pos() + 1);
+        }
     }
 
     private static String normalize(String raw) {
@@ -288,7 +319,6 @@ final class JsxParser {
         if (raw.isBlank()) return "";
         String[] lines = LINE_BREAK.split(raw, -1);
         int last = lines.length - 1;
-        while (last >= 0 && lines[last].isBlank()) last--;
         StringJoiner words = new StringJoiner(" ");
         for (int i = 0; i <= last; i++) {
             String line = lines[i];
@@ -307,16 +337,9 @@ final class JsxParser {
         while (matcher.find()) {
             out.append(raw, previous, matcher.start());
             String entity = matcher.group(1);
-            int value = switch (entity) {
-                case "amp" -> '&';
-                case "lt" -> '<';
-                case "gt" -> '>';
-                case "quot" -> '"';
-                case "apos" -> '\'';
-                case "nbsp" -> 160;
-                default -> entity.charAt(1) == 'x' || entity.charAt(1) == 'X'
-                        ? Integer.parseInt(entity.substring(2), 16) : Integer.parseInt(entity.substring(1));
-            };
+            int value = entity.charAt(0) != '#' ? JsxEntities.codePoint(entity)
+                    : entity.charAt(1) == 'x' || entity.charAt(1) == 'X'
+                    ? Integer.parseInt(entity.substring(2), 16) : Integer.parseInt(entity.substring(1));
             if (Character.isValidCodePoint(value) && (value < 0xd800 || value > 0xdfff)) out.appendCodePoint(value);
             else out.append(matcher.group());
             previous = matcher.end();

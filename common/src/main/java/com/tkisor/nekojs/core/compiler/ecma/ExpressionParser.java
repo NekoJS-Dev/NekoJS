@@ -1,6 +1,7 @@
 package com.tkisor.nekojs.core.compiler.ecma;
 
 import com.tkisor.nekojs.api.compiler.NekoCompileException;
+import com.tkisor.nekojs.core.compiler.js.JsCode;
 import com.tkisor.nekojs.core.types.TypeRef;
 
 import java.util.ArrayList;
@@ -18,7 +19,6 @@ final class ExpressionParser {
     private final EcmaScanner in;
     private final Syntax tree;
     private final boolean typed;
-    private boolean noIn;
 
     ExpressionParser(EcmaParser parser) {
         p = parser;
@@ -31,12 +31,8 @@ final class ExpressionParser {
     Value assignment() { return parse(2); }
     Value heritage() { return parse(16); }
 
-    Value forInitializer() {
-        boolean previous = noIn;
-        noIn = true;
-        try { return expression(); }
-        finally { noIn = previous; }
-    }
+    Value forInitializer() { return parse(1, true); }
+    Value assignment(boolean noIn) { return parse(2, noIn); }
 
     private int precedence(String op) {
         return switch (op) {
@@ -50,8 +46,7 @@ final class ExpressionParser {
             case "^" -> 7;
             case "&" -> 8;
             case "==", "!=", "===", "!==" -> 9;
-            case "in" -> noIn ? 0 : 10;
-            case "instanceof", "<", ">", "<=", ">=" -> 10;
+            case "in", "instanceof", "<", ">", "<=", ">=" -> 10;
             case "as", "satisfies" -> typed && !in.peek().newline() ? 10 : 0;
             case "<<", ">>", ">>>" -> 11;
             case "+", "-" -> 12;
@@ -61,11 +56,19 @@ final class ExpressionParser {
         };
     }
 
-    private Value parse(int minimum) {
+    private Value parse(int minimum) { return parse(minimum, false); }
+
+    /// The NoIn grammar applies only to the enclosing initializer, including the
+    /// alternative of a conditional. Nested expression containers re-enable in.
+    private Value parse(int minimum, boolean noIn) {
         p.enter();
         try {
             int at = in.start();
-            Value left = primary();
+            int operandMark = tree.mark();
+            boolean unary = PREFIX.contains(in.peek().text()) && !in.is("new");
+            int binding = 16;
+            Value left = primary(noIn);
+            List<TypeRef> callTypes = List.of();
             while (true) {
                 var token = in.peek();
                 String op = token.text();
@@ -107,6 +110,7 @@ final class ExpressionParser {
                     int mark = in.pos();
                     List<TypeRef> args = typeArguments();
                     if (args != null) {
+                        if (left instanceof Reference && in.is("(")) callTypes = args;
                         if (left instanceof Member m && m.name().equals("of") && m.directEnd() == mark && in.is("(")) {
                             if (in.next().is(")")) {
                                 int end = in.pos();
@@ -127,13 +131,13 @@ final class ExpressionParser {
                     var args = arguments();
                     if (left instanceof Reference ref) {
                         if (ref.name().equals("super")) p.scope.functionScope().superCalls++;
-                        if (p.checks != null) p.checks.call(ref, args);
+                        if (p.checks != null) p.checks.call(ref, callTypes, args);
                     }
                     left = p.api == null ? new Invocation(at, left) : p.api.invocation(at, left, args);
                     continue;
                 }
                 if (in.eat("`")) {
-                    template();
+                    template(token.start());
                     left = new Unknown(at);
                     continue;
                 }
@@ -146,11 +150,18 @@ final class ExpressionParser {
                     left = new Unknown(at);
                     continue;
                 }
-                int level = precedence(op);
+                int level = noIn && token.is("in") ? 0 : precedence(op);
                 if (level < minimum) return left;
                 in.take();
                 if (op.equals("as") || op.equals("satisfies")) {
                     var target = p.types.type();
+                    int following = precedence(in.peek().text());
+                    if (following > binding || following == 14 && (binding == 14 || unary)) {
+                        var operand = tree.region(operandMark, at, token.start());
+                        tree.replace(at, token.start(), JsCode.compose(at, "(", operand, ")"));
+                        binding = 16;
+                        unary = false;
+                    }
                     tree.erase(token.start(), in.pos());
                     if (op.equals("as")) {
                         if (p.api == null) left = new Unknown(at);
@@ -161,12 +172,14 @@ final class ExpressionParser {
                     else p.expect(target, left);
                     continue;
                 }
+                binding = level;
+                unary = false;
                 if (op.equals("?")) {
                     assignment();
                     in.require(":");
-                    assignment();
+                    assignment(noIn);
                 } else {
-                    Value right = parse(level == 2 || level == 14 ? level : level + 1);
+                    Value right = parse(level == 2 || level == 14 ? level : level + 1, noIn);
                     if (op.equals("=") && left instanceof Reference ref && p.checks != null) {
                         p.checks.assign(ref, right);
                     }
@@ -189,18 +202,22 @@ final class ExpressionParser {
         try {
             var args = p.types.arguments();
             var after = in.peek();
-            if (after.newline() || switch (after.text()) {
-                case "(", "`", ".", "?.", ")", "]", "}", "{", ";", ",", "", ":", "?", "!",
-                        "as", "satisfies", "&&", "||", "??", "implements" -> true;
-                default -> false;
-            }) return args;
+            // A unary operator can start the right side of a comparison. In particular,
+            // a < b > !(x) is not an instantiation followed by a non-null assertion.
+            boolean follows = switch (after.text()) {
+                case "+", "-", "<", ">", ">>", ">>>" -> false;
+                case "(", "`", ".", "?.", ")", "]", "}", "{", ";", ",", "", ":", "?", "implements" -> true;
+                case "=" -> after.start() > in.pos();
+                default -> after.newline() || precedence(after.text()) > 0;
+            };
+            if (follows) return args;
         } catch (NekoCompileException ignored) {
             // Only the type cursor has advanced. The caller restores the value grammar.
         }
         return null;
     }
 
-    private Value primary() {
+    private Value primary(boolean noIn) {
         var token = in.peek();
         int at = token.start();
         String op = token.text();
@@ -210,12 +227,9 @@ final class ExpressionParser {
             if (p.api != null) return function.value();
         } else if ((op.equals("(") || op.equals("async") || typed && op.equals("<")
                 || token.name() && in.next().is("=>")) && arrowAhead()) {
-            return p.arrow();
+            return p.arrow(noIn);
         } else if (in.eat("(")) {
-            boolean old = noIn;
-            noIn = false;
             Value value = expression();
-            noIn = old;
             in.require(")");
             return value;
         } else if (op.equals("<") && p.tags) {
@@ -223,8 +237,9 @@ final class ExpressionParser {
         } else if (typed && in.eat("<")) {
             TypeRef target = p.types.type();
             in.closeAngle();
-            tree.erase(at, in.pos());
-            Value operand = parse(15);
+            tree.replace(at, in.pos(), new JsCode.Text("(", at));
+            Value operand = parse(15, noIn);
+            tree.insert(in.pos(), ")");
             if (p.api != null) {
                 if (target instanceof TypeRef.Named name && name.name().equals("const")) return operand;
                 return new Typed(at, p.scope, target);
@@ -242,7 +257,7 @@ final class ExpressionParser {
         } else if (in.eat("{")) {
             return object(at);
         } else if (in.eat("`")) {
-            template();
+            return template(at);
         } else if (op.equals("/") || op.equals("/=")) {
             in.regexp();
         } else if (op.equals("function")) {
@@ -284,12 +299,24 @@ final class ExpressionParser {
     }
 
     private boolean endOfExpression() {
-        return in.done() || in.is(")") || in.is(";") || in.is("}") || in.is("]") || in.is(",");
+        return in.done() || in.is(")") || in.is(";") || in.is("}") || in.is("]") || in.is(",") || in.is(":");
     }
 
-    private void template() {
-        while (in.templateSegment()) {
-            expression();
+    private Value template(int at) {
+        var constants = p.scope.enumConstants;
+        Value value = constants == null ? new Unknown(at) : new Constant(at, "");
+        while (true) {
+            int start = in.pos();
+            boolean interpolation = in.templateSegment();
+            if (constants != null) {
+                String text = in.text.substring(start, in.pos() - (interpolation ? 2 : 1));
+                String cooked = com.tkisor.nekojs.core.compiler.NekoSourceLexerBase.decodeString(
+                        "`" + text.replace("\r\n", "\n").replace('\r', '\n') + "`");
+                value = constants.binary(at, "+", value, new Constant(at, cooked));
+            }
+            if (!interpolation) return value;
+            Value item = expression();
+            if (constants != null) value = constants.binary(at, "+", value, item);
             in.require("}");
         }
     }

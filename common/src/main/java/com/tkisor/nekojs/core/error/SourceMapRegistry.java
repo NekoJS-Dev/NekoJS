@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.tkisor.nekojs.api.ScriptType;
+import com.tkisor.nekojs.core.compiler.SourceMapRanges;
 import com.tkisor.nekojs.core.compiler.SourceMapVlq;
 import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 
@@ -14,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -62,7 +64,17 @@ public final class SourceMapRegistry implements NekoSourceMapView {
     public void register(String scriptPath, String sourceMapJson, int prependedLineCount, String cacheKey) {
         if (scriptPath == null) return;
         String generatedPath = normalizeLookupPath(scriptPath);
-        NormalizedSourceMap sourceMap = parse(generatedPath, sourceMapJson, prependedLineCount);
+        publish(generatedPath, parse(generatedPath, sourceMapJson, prependedLineCount), cacheKey, true);
+    }
+
+    /// Keep relative sources anchored to the prepared file. A virtual module has its own
+    /// generated coordinates and must never replace the prepared artifact's lookup entry.
+    public void registerVirtual(Path virtualFile, Path preparedFile, String sourceMapJson, int prependedLineCount) {
+        var map = parse(normalizeLookupPath(preparedFile.toString()), sourceMapJson, prependedLineCount);
+        publish(normalizeLookupPath(virtualFile.toString()), map, null, false);
+    }
+
+    private void publish(String generatedPath, NormalizedSourceMap sourceMap, String cacheKey, boolean aliasFile) {
         if (mappings.size() > CACHE_HARD_CAP) {
             LOGGER.warning("SourceMapRegistry exceeded " + CACHE_HARD_CAP + " entries; clearing to bound memory");
             mappings.clear();
@@ -74,7 +86,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
         } else {
             revisions.remove(generatedPath);
         }
-        if (sourceMap.file != null && !sourceMap.file.isBlank()) {
+        if (aliasFile && sourceMap.file != null && !sourceMap.file.isBlank()) {
             mappings.put(sourceMap.file, sourceMap);
             if (cacheKey != null && !cacheKey.isBlank()) {
                 revisions.put(sourceMap.file, cacheKey);
@@ -192,14 +204,18 @@ public final class SourceMapRegistry implements NekoSourceMapView {
             if (mappings == null || mappings.isEmpty()) {
                 return new NormalizedSourceMap(generatedPath, file, prependedLineCount, List.of(), sources, sourcesContent, names);
             }
-            return new NormalizedSourceMap(generatedPath, file, prependedLineCount, parseMappings(mappings, sources.size(), names.size()), sources, sourcesContent, names);
+            var ranges = new SourceMapRanges.Reader(stringMember(root, "rangeMappings"));
+            var lines = parseMappings(mappings, sources.size(), names.size(), ranges);
+            return new NormalizedSourceMap(generatedPath, file, prependedLineCount, lines, sources, sourcesContent, names);
         } catch (Exception e) {
             LOGGER.warning("Failed to parse source map for " + generatedPath + ": " + e.getMessage() + "; stack traces will point at generated code");
             return NormalizedSourceMap.empty(generatedPath, prependedLineCount);
         }
     }
 
-    private static List<MappingLine> parseMappings(String mappings, int sourceCount, int nameCount) {
+    private static List<MappingLine> parseMappings(String mappings, int sourceCount, int nameCount,
+                                                   SourceMapRanges.Reader ranges) {
+        BitSet ranged = null;
         List<MappingLine> lineMappings = new ArrayList<>();
         // Pack each segment's five fields into one line array instead of allocating a record.
         // Copy completed lines so reusing the scratch buffer cannot change published mappings.
@@ -220,6 +236,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
             while (end < mappings.length() && mappings.charAt(end) != ',' && mappings.charAt(end) != ';') {
                 end++;
             }
+            boolean range = end > start && ranges.nextSegment();
             int count = SourceMapVlq.decodeSegmentLegacyIntWrap(mappings, start, end, values);
             if (count > 0) {
                 generatedColumn += values[0];
@@ -243,6 +260,10 @@ public final class SourceMapRegistry implements NekoSourceMapView {
                         entries = Arrays.copyOf(entries, entries.length * 2);
                     }
                     if (entrySize > 0 && generatedColumn < entries[entrySize - MAPPING_ENTRY_WIDTH]) ordered = false;
+                    if (range && entrySourceIndex >= 0) {
+                        if (ranged == null) ranged = new BitSet();
+                        ranged.set(entrySize / MAPPING_ENTRY_WIDTH);
+                    }
                     entries[entrySize++] = generatedColumn;
                     entries[entrySize++] = entrySourceIndex;
                     entries[entrySize++] = originalLine;
@@ -251,11 +272,13 @@ public final class SourceMapRegistry implements NekoSourceMapView {
                 }
             }
             if (end == mappings.length()) {
-                lineMappings.add(new MappingLine(Arrays.copyOf(entries, entrySize), ordered));
+                lineMappings.add(new MappingLine(Arrays.copyOf(entries, entrySize), ordered, ranged));
                 break;
             }
             if (mappings.charAt(end) == ';') {
-                lineMappings.add(new MappingLine(Arrays.copyOf(entries, entrySize), ordered));
+                lineMappings.add(new MappingLine(Arrays.copyOf(entries, entrySize), ordered, ranged));
+                ranges.nextLine();
+                ranged = null;
                 entrySize = 0;
                 ordered = true;
                 generatedColumn = 0;
@@ -446,7 +469,7 @@ public final class SourceMapRegistry implements NekoSourceMapView {
         return value;
     }
 
-    private record MappingLine(int[] entries, boolean ordered) {
+    private record MappingLine(int[] entries, boolean ordered, BitSet ranged) {
         int segment(int column) {
             if (!ordered) {
                 // Some third-party maps contain backwards deltas. Keep their
@@ -493,7 +516,8 @@ public final class SourceMapRegistry implements NekoSourceMapView {
 
             var line = lineMappings.get(lineIndex);
             int[] entries = line.entries();
-            int bestMatch = line.segment(Math.max(0, jsColumn - 1));
+            int column = Math.max(0, jsColumn - 1);
+            int bestMatch = line.segment(column);
             if (bestMatch < 0 || entries[bestMatch + 1] < 0) {
                 return new OriginalPosition(adjustedLine > 0 ? adjustedLine : jsLine, jsColumn, null);
             }
@@ -502,7 +526,9 @@ public final class SourceMapRegistry implements NekoSourceMapView {
             String path = sourceIndex >= 0 && sourceIndex < sources.size() ? sources.get(sourceIndex) : null;
             String sourceContent = sourceIndex >= 0 && sourceIndex < sourcesContent.size() ? sourcesContent.get(sourceIndex) : null;
             String name = nameIndex >= 0 && nameIndex < names.size() ? names.get(nameIndex) : null;
-            return new OriginalPosition(path, entries[bestMatch + 2] + 1, entries[bestMatch + 3] + 1, name, sourceContent);
+            int advance = line.ranged() != null && line.ranged().get(bestMatch / MAPPING_ENTRY_WIDTH)
+                    ? Math.max(0, column - entries[bestMatch]) : 0;
+            return new OriginalPosition(path, entries[bestMatch + 2] + 1, entries[bestMatch + 3] + 1 + advance, name, sourceContent);
         }
     }
 

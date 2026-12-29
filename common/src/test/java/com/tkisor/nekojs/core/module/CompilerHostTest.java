@@ -103,6 +103,326 @@ class CompilerHostTest {
         return Files.writeString(paths.testScripts().resolve(file), text);
     }
 
+    @Test void deferredImportsLinkEarlyAndShareTheLiveNamespaceUntilReload() throws Exception {
+        var leaf = write("leaf.ts", """
+                globalThis.loaded = (globalThis.loaded ?? 0) + 1
+                export let sample = 3
+                export function bump() { sample++ }
+                export const then = 'hidden'
+                """);
+        write("other.ts", "import defer * as later from './leaf.ts'; export { later }");
+        var entry = write("delay.ts", """
+                import defer * as lazy from './leaf.js'
+                import { later } from './other.ts'
+                export const identity = lazy === later
+                export const tag = Object.prototype.toString.call(lazy)
+                export const ignoresThen = lazy.then === undefined
+                export const before = globalThis.loaded ?? 0
+                export const initial = lazy.sample
+                later.bump()
+                export const changed = lazy.sample
+                export const after = globalThis.loaded
+                export const names = Object.keys(later).join(',')
+                export const readonly = !Reflect.set(lazy, 'sample', 12)
+                export function read() { return lazy.sample }
+                """);
+        try (var scripts = new Generation()) {
+            var result = scripts.load("delay.ts");
+            assertTrue(result.getMember("identity").asBoolean());
+            assertTrue(result.getMember("ignoresThen").asBoolean());
+            assertEquals("[object Deferred Module]", result.getMember("tag").asString());
+            assertEquals(0, result.getMember("before").asInt());
+            assertEquals(3, result.getMember("initial").asInt());
+            assertEquals(4, result.getMember("changed").asInt());
+            assertEquals(1, result.getMember("after").asInt());
+            assertEquals("bump,sample", result.getMember("names").asString());
+            assertTrue(result.getMember("readonly").asBoolean());
+            assertEquals(4, result.invokeMember("read").asInt());
+            assertEquals(List.of("test_scripts/delay.ts"), scripts.host.affectedEntries(leaf.toString()));
+            Files.writeString(leaf, "export let sample = 10; export function bump() { sample++ }");
+            scripts.host.invalidateAffectedModules(leaf.toString());
+            result = scripts.load("delay.ts");
+            assertEquals(11, result.invokeMember("read").asInt());
+            assertThrows(IOException.class, () -> scripts.host.deferredNamespace(entry.toString()));
+        }
+    }
+
+    @Test void deferredErrorsAreMemoizedAndMissingModulesStillFailToLink() throws Exception {
+        write("broken.ts", "globalThis.count = (globalThis.count ?? 0) + 1; throw Error('broken'); export const value = 1");
+        write("lazy.mjs", """
+                import defer * as data from './broken.ts';
+                export const before = globalThis.count ?? 0;
+                const problems = [];
+                for (let i = 0; i < 2; i++) {
+                    try { data.value; } catch (e) { problems.push(e) }
+                }
+                export const result = [problems.length, problems[0] === problems[1], globalThis.count].join(',');
+                """);
+        write("poison.ts", "throw Error('deferred'); export const value = 2");
+        write("callback.ts", """
+                import defer * as data from './poison.ts'
+                export function read() {
+                    try { return data.value }
+                    catch (error) { return error.message }
+                }
+                """);
+        write("uncaught.ts", "import defer * as data from './broken.ts'; data.value");
+        write("real.ts", "import defer * as data from './broken.ts'; try { data.value } catch {} throw Error('outer')");
+        write("missing.ts", "import defer * as pending from './unknown.ts'; export const x = 2");
+        write("normal.ts", "export default 3");
+        write("called.ts", "import defer from './normal.ts'; export const value = defer");
+        try (var scripts = new Generation()) {
+            var callback = scripts.load("callback.ts");
+            Value result = scripts.load("lazy.mjs");
+            assertEquals("deferred", callback.invokeMember("read").asString());
+            assertEquals(0, result.getMember("before").asInt());
+            assertEquals("2,true,1", result.getMember("result").asString());
+            assertTrue(assertThrows(IOException.class, () -> scripts.load("uncaught.ts")).getMessage().contains("broken"));
+            assertTrue(assertThrows(IOException.class, () -> scripts.load("real.ts")).getMessage().contains("outer"));
+            assertThrows(IOException.class, () -> scripts.load("missing.ts"));
+            assertEquals(3, scripts.load("called.ts").getMember("value").asInt());
+        }
+    }
+
+    @Test void deferredGraphsWaitForAsyncDescendantsBeforeReadingSyncParents() throws Exception {
+        write("async.ts", "await Promise.resolve(); globalThis.trace = 'async'; export const n = 10");
+        write("sync.ts", "import { n } from './async.ts'; globalThis.trace += ':sync'; export const x = n + 1");
+        Path entry = write("late.ts", """
+                import defer * as late from './sync.ts'
+                const trace = globalThis.trace
+                export const result = [trace, late.x, globalThis.trace].join('|')
+                """);
+        try (var scripts = new Generation()) {
+            assertThrows(IOException.class, () -> scripts.load("late.ts"));
+            Value module = (Value) scripts.host.loadEntryAsync(entry.toString()).get(10, TimeUnit.SECONDS);
+            assertEquals("async|11|async:sync", module.getMember("result").asString());
+        }
+    }
+
+    @Test void dynamicImportsTrackTransitiveStaticEdgesAcrossLanguagesAndReloads() throws Exception {
+        Path leaf = write("leaf.ts", "export const value = 42;");
+        write("middle.py", "from leaf import value\nanswer = value\n");
+        write("target.ts", "export { answer } from './middle.py';");
+        Path entry = write("entry.ts", """
+                const name = './target.ts';
+                export const result = (await import(name)).answer;
+                """);
+        try (var scripts = new Generation()) {
+            var host = scripts.host;
+            Value first = (Value) host.loadEntryAsync(entry.toString()).get(10, TimeUnit.SECONDS);
+            assertEquals(42, first.getMember("result").asInt());
+            assertEquals(List.of("test_scripts/entry.ts"), host.affectedEntries(leaf.toString()));
+            Files.writeString(leaf, "export const value = 43;");
+            host.invalidateAffectedModules(leaf.toString());
+            Value next = (Value) host.loadEntryAsync(entry.toString()).get(10, TimeUnit.SECONDS);
+            assertEquals(43, next.getMember("result").asInt());
+        }
+    }
+
+    @Test void dynamicImportsUseTheModuleHostAndRejectFailuresAsPromises() throws Exception {
+        write("value.ts", "export const value = 42;");
+        Path entry = write("entry.ts", """
+                function load(String, globalThis, id) { return import(id); }
+                const missing = import('./missing.ts');
+                const indirect = load(() => './value.ts', null, './missing.ts');
+                const invalid = load(null, null, {toString() { throw Error('conversion'); }});
+                const valid = load(() => './missing.ts', null, './value.ts');
+                export const promises = [missing, indirect, invalid, valid].every(p => p instanceof Promise);
+                export const results = (await Promise.allSettled([missing, indirect, invalid, valid]))
+                    .map(p => p.status).join(',');
+                export const result = (await valid).value;
+                """);
+        try (var scripts = new Generation()) {
+            Value module = (Value) scripts.host.loadEntryAsync(entry.toString()).get(10, TimeUnit.SECONDS);
+            assertTrue(module.getMember("promises").asBoolean());
+            assertEquals("rejected,rejected,rejected,fulfilled", module.getMember("results").asString());
+            assertEquals(42, module.getMember("result").asInt());
+        }
+    }
+
+    @Test void importMetaHasOneWritableIdentityPerModuleAndGeneration() throws Exception {
+        Path entry = write("meta.ts", """
+                const original = import.meta;
+                export const initial = [original.url, import.meta['url'], import.meta.url];
+                export const same = original === import.meta && Object.getPrototypeOf(original) === null;
+                export const resolve = original.resolve === import.meta.resolve;
+                import.meta.url = 'custom';
+                export const changed = original.url;
+                """);
+        try (var scripts = new Generation()) {
+            for (int run = 0; run < 2; run++) {
+                Value module = scripts.load("meta.ts");
+                for (int i = 0; i < 3; i++) {
+                    assertEquals(entry.toUri().toString(), module.getMember("initial").getArrayElement(i).asString());
+                }
+                assertTrue(module.getMember("same").asBoolean());
+                assertTrue(module.getMember("resolve").asBoolean());
+                assertEquals("custom", module.getMember("changed").asString());
+                scripts.host.invalidateAffectedModules(entry.toString());
+            }
+        }
+    }
+
+    @Test void caughtOptionalDependenciesDoNotMaskLaterFailures() throws Exception {
+        write("entry.cjs", """
+                try { require('./optional.cjs'); } catch (error) {}
+                throw Error('actual failure');
+                """);
+        Path async = write("async.ts", """
+                export {};
+                try { await import('./optional.ts'); } catch (error) {}
+                throw Error('actual failure');
+                """);
+        try (var scripts = new Generation()) {
+            var sync = assertThrows(NekoModuleError.class, () -> scripts.load("entry.cjs"));
+            assertEquals(NekoModuleError.Stage.EXECUTE, sync.stage());
+            assertTrue(sync.getMessage().contains("actual failure"), sync::getMessage);
+            var failure = assertThrows(java.util.concurrent.ExecutionException.class,
+                    () -> scripts.host.loadEntryAsync(async.toString()).get(10, TimeUnit.SECONDS));
+            var staged = assertInstanceOf(NekoModuleError.class, failure.getCause());
+            assertEquals(NekoModuleError.Stage.EXECUTE, staged.stage());
+            assertTrue(staged.getMessage().contains("actual failure"), staged::getMessage);
+        }
+    }
+
+    @Test void multilineRequestsAndSharedStarOriginsResolveOnce() throws Exception {
+        write("base.ts", """
+                export const first = 1,
+                    answer = 42
+                """);
+        write("left.ts", """
+                import
+                  { answer as local }
+                  from './b\\u0061se.ts'
+                export { local as result }
+                """);
+        write("right.ts", """
+                export { answer as result }
+                  /* path */ from
+                  './b\\u{61}se.ts'
+                """);
+        write("hub.ts", """
+                export * from './left.ts'
+                export * from './right.ts'
+                export * from './right.ts'
+                """);
+        write("read.ts", "import { result } from './hub.ts'; export default result;");
+        write("other.ts", "export const result = 42;");
+        write("ambiguous.ts", "export * from './left.ts'; export * from './other.ts';");
+        write("invalid.ts", "import { result } from './ambiguous.ts'; export default result;");
+        try (var scripts = new Generation()) {
+            assertEquals(42, scripts.load("read.ts").getMember("default").asInt());
+            var failure = assertThrows(NekoModuleError.class, () -> scripts.load("invalid.ts"));
+            assertTrue(failure.getMessage().contains("Ambiguous ESM star export"), failure::getMessage);
+        }
+    }
+
+    @Test void hoistedVariablesCanShareParametersButLexicalBindingsCannot() throws Exception {
+        write("vars.ts", """
+                export function fromBlock(a: number) { if (a) { var a = 9; } return a; }
+                export function direct(a: number) { var a = 2; return a; }
+                """);
+        write("bad.mjs", "export function bad(a) { let a = 2; return a; }");
+        try (var scripts = new Generation()) {
+            var good = scripts.load("vars.ts");
+            assertEquals(9, good.getMember("fromBlock").execute(1).asInt());
+            assertEquals(2, good.getMember("direct").execute(1).asInt());
+            assertThrows(NekoModuleError.class, () -> scripts.load("bad.mjs"));
+        }
+    }
+
+    @Test void commonJsFileNamespaceIncludesLiteralKeysAndReservedNames() throws Exception {
+        write("bridge.js", """
+                #!/usr/bin/env node
+                module.exports = { answer: 42, namespace: 7, 'key-name': 3 };
+                module.exports.delete = 2;
+                module.exports['class'] = 4;
+                """);
+        write("fromjs.ts", """
+                import value, * as all from './bridge.js';
+                import { delete as drop, namespace as n, 'key-name' as key } from './bridge.js';
+                export const result = [all.answer, n, drop, key, all.class, value === all.default].join(',');
+                """);
+        write("frompy.py", "import bridge\nanswer = bridge.answer\n");
+        try (var scripts = new Generation()) {
+            assertEquals("42,7,2,3,4,true", scripts.load("fromjs.ts").getMember("result").asString());
+            assertEquals(42, scripts.load("frompy.py").getMember("answer").asInt());
+        }
+    }
+
+    @Test void jsonAttributesAreCheckedBeforeLoadingTheSyntheticModule() throws Exception {
+        write("data.json", "{\"answer\":42}");
+        write("data.ts", "export default {answer: 13}");
+        write("json.ts", """
+                import data from './data.json' with { 'type': 'json', }
+                export { default as other } from './data.json' with { type: "json" }
+                export const result = data.answer;
+                """);
+        write("mismatch.ts", "import data from './data.ts' with {type:'json'}; export default data;");
+        write("unknown.ts", "import data from './data.json' with {type:'css'}; export default data;");
+        try (var scripts = new Generation()) {
+            Value good = scripts.load("json.ts");
+            assertEquals(42, good.getMember("result").asInt());
+            assertEquals(42, good.getMember("other").getMember("answer").asInt());
+            assertThrows(NekoModuleError.class, () -> scripts.load("mismatch.ts"));
+            assertThrows(NekoModuleError.class, () -> scripts.load("unknown.ts"));
+        }
+    }
+
+    @Test void dynamicJsonOptionsAreEvaluatedOnceAndInvalidOptionsRejectBeforeExecution() throws Exception {
+        write("data.json", "{\"answer\":42}");
+        write("side.ts", "globalThis.ran = true; export default 1;");
+        var entry = write("reader.ts", """
+                const trace = [];
+                const name = {toString() { trace.push('name'); return './data.json'; }};
+                const options = {get with() { trace.push('with'); return {type: 'json'}; }};
+                const good = await import(name, options);
+                export const answer = good.default.answer;
+                const results = await Promise.allSettled([
+                    import('./side.ts', {with: {type: 'json'}}),
+                    import('./data.json', {with: {type: 'css'}}),
+                    import('./data.json', {with: null}),
+                    import('./data.json', {get with(){ throw Error('getter'); }}),
+                    import('./data.json', 1),
+                    import('./data.json', {with: {}})
+                ]);
+                export const statuses = results.map(r => r.status).join(',');
+                export const order = trace.join(',');
+                export const ran = !!globalThis.ran;
+                """);
+        try (var scripts = new Generation()) {
+            Value result = (Value) scripts.host.loadEntryAsync(entry.toString()).get(10, TimeUnit.SECONDS);
+            assertEquals(42, result.getMember("answer").asInt());
+            assertEquals("name,with", result.getMember("order").asString());
+            assertEquals("rejected,rejected,rejected,rejected,rejected,fulfilled", result.getMember("statuses").asString());
+            assertFalse(result.getMember("ran").asBoolean());
+        }
+    }
+
+    @Test void jsonImportsAndRequireShareStateUntilTheFileChanges() throws Exception {
+        var file = write("state.json", "{\"n\":1}");
+        var entry = write("reader.ts", """
+                import state from './state.json' with { type: 'json' };
+                import { createRequire } from 'node:module';
+                const load = createRequire(import.meta.url);
+                const other = load('./state.json');
+                const dynamic = await import('./state.json');
+                export const same = other === state && dynamic.default === state;
+                export const initial = state.n;
+                other.n += 10;
+                export const updated = state.n;
+                """);
+        try (var scripts = new Generation()) {
+            for (int expected = 1; expected <= 2; expected++) {
+                Value result = (Value) scripts.host.loadEntryAsync(entry.toString()).get(10, TimeUnit.SECONDS);
+                assertTrue(result.getMember("same").asBoolean());
+                assertEquals(expected, result.getMember("initial").asInt());
+                assertEquals(expected + 10, result.getMember("updated").asInt());
+                if (expected == 1) Files.writeString(file, "{\"n\":2}");
+            }
+        }
+    }
+
     private String title(Value module) {
         Value tree = module.getMember("tree");
         assertEquals("panel", tree.getMember("type").asString());
@@ -403,6 +723,48 @@ class CompilerHostTest {
         }
     }
 
+    @Test void schemasRespectLocalTypesEnumMembersAndNamespaceReopening() throws Exception {
+        write("models.ts", """
+                import {Schema} from "nekojs:types"
+                type Port = {port:number}
+                namespace Device { export interface Port {id:string} }
+                namespace Device { export const input = Schema.of<Port>() }
+                class Array<T> { payload!: T }
+                function shadow() { class Port { label!: string }; return Schema.of<Port>() }
+                interface Root { slot:string }
+                interface Left extends Root {}
+                interface Right extends Root {}
+                interface Data extends Left, Right {slot:"hot"}
+                interface Data {value:number}
+                enum Mode { Open="open", Closed="closed" }
+                enum Index { First=2**3 }
+                enum Index { Next=First+1 }
+                type A = {kind:Mode.Open, size:number}
+                type B = {kind:Mode.Closed, id:string}
+                type Events = A | B
+                type Box<T=string, U=T> = {value:U}
+                const checks = [
+                    [Device.input, {id:"x"}, {port:1}],
+                    [Schema.of<Device.Port>(), {id:"x"}, {port:1}],
+                    [shadow(), {label:"ok"}, {port:1}],
+                    [Schema.of<Array<number>>(), {payload:2}, [2]],
+                    [Schema.of<Box>(), {value:"s"}, {value:1}],
+                    [Schema.of<Index>(), 9, 7],
+                    [Schema.of<Mode.Open>(), "open", "closed"],
+                    [Schema.of<Data>(), {slot:"hot",value:1}, {slot:"cold",value:1}],
+                    [Schema.of<Data>(), {slot:"hot",value:1}, {slot:"hot"}],
+                    [Schema.of<Events | A>(), {kind:"open",size:3}, {kind:"open",id:"x"}],
+                    [Schema.of<{0x10:number; 1_000:string; 1.0:boolean}>(),
+                        {16:1,1000:"x",1:true}, {"0x10":1,"1_000":"x","1.0":true}]
+                ];
+                export const failures = checks.flatMap(([schema,good,bad],i) =>
+                    schema.safeParse(good).ok && !schema.safeParse(bad).ok ? [] : [i]).join(",");
+                """);
+        try (var gen = new Generation()) {
+            assertEquals("", gen.load("models.ts").getMember("failures").asString());
+        }
+    }
+
     @Test void schemaExportIsAnOrdinaryValueUsableFromPythonAndJsx() throws Exception {
         write("config.ts", """
                 import { Schema as Data } from "nekojs:types"
@@ -475,6 +837,36 @@ class CompilerHostTest {
             assertTrue(error.sourcePath().endsWith("logic.py"), error.detail());
             assertEquals(2, error.sourceLine(), error.detail());
             assertTrue(error.sourceColumn() >= 5, error.detail());
+        }
+    }
+
+    @Test void typeOnlyModulesRetainTheirFormatWithoutLoadingErasedDependencies() throws Exception {
+        write("input.ts", """
+                import type { Missing } from './absent.ts'
+                globalThis.inputIsEsm = this === undefined
+                """);
+        write("output.tsx", """
+                export interface Spec { name: string }
+                globalThis.outputIsEsm = this === undefined
+                """);
+        write("forward.ts", """
+                export type { Missing } from './absent.ts'
+                globalThis.forwardIsEsm = this === undefined
+                """);
+        write("legacy.ts", """
+                export type Config = { ok: boolean }
+                module.exports = { ok: this !== undefined }
+                """);
+        write("main.mjs", """
+                import './input.ts'
+                import './output.tsx'
+                import './forward.ts'
+                import legacy from './legacy.ts'
+                export const modes = [globalThis.inputIsEsm, globalThis.outputIsEsm,
+                    globalThis.forwardIsEsm, legacy.ok].join(',')
+                """);
+        try (var gen = new Generation()) {
+            assertEquals("true,true,true,true", gen.load("main.mjs").getMember("modes").asString());
         }
     }
 

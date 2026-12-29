@@ -1,5 +1,6 @@
 package com.tkisor.nekojs.core.module.esm;
 
+import com.tkisor.nekojs.core.fs.ScriptPathProvider;
 import com.tkisor.nekojs.core.module.NekoModulePipelineCache;
 import com.tkisor.nekojs.core.module.NekoModuleResolver;
 import com.tkisor.nekojs.core.compiler.NekoModuleMode;
@@ -54,14 +55,16 @@ public final class NekoEsmLinker {
         if (position.path == null) {
             return new NekoEsmDiagnostic(generated.file(), null, -1, -1, generated.message());
         }
-        if (prepared.code().equals(position.sourceContent)) return generated;
+        Path file = preparationCache.authoredPath(position.path, generated.file());
+        if (file.equals(generated.file()) && prepared.code().equals(position.sourceContent)
+                && generated.line() == position.line && generated.column() == position.column) return generated;
         NekoEsmSpan span = null;
         if (position.sourceContent != null) {
-            var source = new SourceText(generated.file(), position.sourceContent, "python".equals(prepared.languageId()));
+            var source = new SourceText(file, position.sourceContent, "python".equals(prepared.languageId()));
             int start = source.offset(position.line - 1, position.column - 1);
             span = new NekoEsmSpan(start, start);
         }
-        return new NekoEsmDiagnostic(generated.file(), span, position.line, position.column, generated.message());
+        return new NekoEsmDiagnostic(file, span, position.line, position.column, generated.message());
     }
 
     private NekoEsmLinkMetadata linkStages(String moduleId, Path path, NekoPreparedModule prepared) throws IOException {
@@ -74,9 +77,10 @@ public final class NekoEsmLinker {
         validateLocalExports(path, prepared.code(), ast);
         validateDuplicateExports(path, prepared.code(), ast);
         List<NekoEsmResolvedDependency> dependencies = resolveDependencies(moduleId, path, prepared);
-        validateDependencyExports(path, prepared.code(), dependencies);
+        var graph = new ExportGraph();
+        validateDependencyExports(path, prepared.code(), dependencies, graph);
         return new NekoEsmLinkMetadata(dependencies, localExports(ast), indirectExports(ast), starExports(ast),
-                exportShape(moduleId, path, prepared, new LinkedHashSet<>()));
+                graph.exports(moduleId, path, prepared).shape());
     }
 
     private void validateDuplicateLocalBindings(Path path, String source, NekoEsmModuleAst ast) throws NekoEsmLinkException {
@@ -90,12 +94,20 @@ public final class NekoEsmLinker {
             Map<String, NekoEsmLocalBinding> seen = lexicalScopes.computeIfAbsent(scopeId, ignored -> new LinkedHashMap<>());
             NekoEsmLocalBinding previous = seen.putIfAbsent(binding.name(), binding);
             if (previous != null) {
-                if ("var".equals(previous.kind()) && "var".equals(binding.kind())) {
+                if ("var".equals(previous.kind()) && "var".equals(binding.kind())) continue;
+                var scope = scopes.get(scopeId);
+                if (scope != null && scope.kind() == NekoEsmScopeKind.FUNCTION
+                        && functionBinding(previous.kind()) && functionBinding(binding.kind())
+                        && !("param".equals(previous.kind()) && "param".equals(binding.kind()))) {
                     continue;
                 }
                 throw diagnostic(path, source, binding.span(), "Duplicate local ESM binding '" + binding.name() + "'");
             }
         }
+    }
+
+    private static boolean functionBinding(String kind) {
+        return "param".equals(kind) || "var".equals(kind) || kind.contains("function");
     }
 
     private int normalizedDuplicateScopeId(String source, NekoEsmLocalBinding binding, Map<Integer, NekoEsmScope> scopes) {
@@ -192,16 +204,16 @@ public final class NekoEsmLinker {
     private List<NekoEsmResolvedDependency> resolveDependencies(String moduleId, Path path, NekoPreparedModule prepared) throws IOException {
         var dependencies = new ArrayList<NekoEsmResolvedDependency>();
         for (NekoEsmStatement statement : prepared.esmAst().staticDependencies()) {
-            String specifier = specifier(statement);
+            String specifier = statement.specifier();
             dependencies.add(new NekoEsmResolvedDependency(statement, specifier,
                     resolveDependency(moduleId, path, prepared, statement)));
         }
         return List.copyOf(dependencies);
     }
 
-    private void validateDependencyExports(Path path, String source, List<NekoEsmResolvedDependency> dependencies) throws IOException {
+    private void validateDependencyExports(Path path, String source, List<NekoEsmResolvedDependency> dependencies, ExportGraph graph) throws IOException {
         for (NekoEsmResolvedDependency dependency : dependencies) {
-            NekoEsmExportShape exports = exportShape(dependency.resolved(), new LinkedHashSet<>());
+            NekoEsmExportShape exports = graph.exports(dependency.resolved()).shape();
             NekoEsmStatement statement = dependency.statement();
             if (statement instanceof NekoEsmImportDecl importDecl) {
                 validateImport(path, source, importDecl, exports);
@@ -238,70 +250,132 @@ public final class NekoEsmLinker {
         }
     }
 
-    private NekoEsmExportShape exportShape(NekoResolvedModule resolved, Set<String> visiting) throws IOException {
-        if (resolved.special()) {
-            return NekoEsmExportShape.unresolved();
-        }
-        if (resolved.json()) {
-            return NekoEsmExportShape.of(Set.of("default"));
-        }
-        if (!visiting.add(resolved.id())) {
-            return NekoEsmExportShape.unresolved();
-        }
-        try {
-            NekoPreparedModule prepared = prepare(resolved.path());
-            if (prepared.mode() != NekoModuleMode.ESM || prepared.esmAst() == null) {
-                return NekoEsmExportShape.unresolved();
-            }
-            return exportShape(resolved.id(), resolved.path(), prepared, visiting);
-        } finally {
-            visiting.remove(resolved.id());
+    /// Star exports conflict only when their ultimate bindings differ. Keep aliases attached
+    /// to their original module and local name until the public export shape is requested.
+    private record Origin(String module, String local) {}
+
+    private record Bindings(Map<String, Origin> names, Set<String> ambiguous, boolean unknown) {
+        private static final Bindings UNKNOWN = new Bindings(Map.of(), Set.of(), true);
+        private static final Bindings EMPTY = new Bindings(Map.of(), Set.of(), false);
+
+        NekoEsmExportShape shape() {
+            return new NekoEsmExportShape(names.keySet(), ambiguous, unknown);
         }
     }
 
-    private NekoEsmExportShape exportShape(String moduleId, Path path, NekoPreparedModule prepared, Set<String> visiting) throws IOException {
-        NekoEsmModuleAst ast = prepared.esmAst();
-        Set<String> explicitExports = new LinkedHashSet<>(localExports(ast));
-        explicitExports.addAll(indirectExports(ast));
-        Set<String> exports = new LinkedHashSet<>(explicitExports);
-        Set<String> ambiguous = new LinkedHashSet<>();
-        Set<String> starProvided = new LinkedHashSet<>();
-        for (NekoEsmExportDecl exportDecl : starExports(ast)) {
-            NekoEsmExportShape dependencyExports = exportShape(
-                    resolveDependency(moduleId, path, prepared, exportDecl), visiting);
-            if (dependencyExports.unknown()) {
-                return NekoEsmExportShape.unresolved();
+    private final class ExportGraph {
+        private final Map<String, Bindings> complete = new LinkedHashMap<>();
+        private final Set<String> visiting = new LinkedHashSet<>();
+        private int cycles;
+
+        Bindings exports(NekoResolvedModule resolved) throws IOException {
+            if (resolved.special()) return Bindings.UNKNOWN;
+            if (resolved.json()) {
+                return new Bindings(Map.of("default", new Origin(resolved.id(), "default")), Set.of(), false);
             }
-            for (String name : dependencyExports.names()) {
-                if ("default".equals(name) || explicitExports.contains(name)) {
-                    continue;
-                }
-                if (!starProvided.add(name)) {
-                    ambiguous.add(name);
-                    exports.remove(name);
-                } else if (!ambiguous.contains(name)) {
-                    exports.add(name);
-                }
+            Bindings cached = complete.get(resolved.id());
+            if (cached != null) return cached;
+            var prepared = preparationCache.prepare(resolved.path());
+            if (prepared.mode() != NekoModuleMode.ESM || prepared.esmAst() == null) return Bindings.UNKNOWN;
+            return exports(resolved.id(), resolved.path(), prepared);
+        }
+
+        Bindings exports(String id, Path path, NekoPreparedModule prepared) throws IOException {
+            if (!visiting.add(id)) {
+                cycles++;
+                return Bindings.EMPTY;
+            }
+            int before = cycles;
+            try {
+                var result = collect(id, path, prepared);
+                // An edge back to a parent omits that parent's bindings in this traversal.
+                if (before == cycles) complete.put(id, result);
+                return result;
+            } finally {
+                visiting.remove(id);
             }
         }
-        return NekoEsmExportShape.of(exports, ambiguous);
-    }
 
-    private NekoPreparedModule prepare(Path path) throws IOException {
-        return preparationCache.prepare(path);
+        private Bindings collect(String id, Path path, NekoPreparedModule prepared) throws IOException {
+            var ast = prepared.esmAst();
+            Map<String, Origin> names = new LinkedHashMap<>();
+            for (var declaration : ast.exports()) {
+                switch (declaration.kind()) {
+                    case RE_EXPORT_ALL -> {}
+                    case RE_EXPORT_NAMESPACE -> names.put(declaration.namespaceName(),
+                            origin(resolveDependency(id, path, prepared, declaration), null));
+                    case RE_EXPORT_LIST -> {
+                        var target = resolveDependency(id, path, prepared, declaration);
+                        for (var item : declaration.bindings()) names.put(item.local(), origin(target, item.imported()));
+                    }
+                    case LIST -> {
+                        for (var item : declaration.bindings()) {
+                            names.put(item.local(), local(id, path, prepared, item.imported()));
+                        }
+                    }
+                    case DEFAULT_NAMED_DECLARATION -> names.put("default", new Origin(id, declaration.localName()));
+                    case DEFAULT_EXPRESSION, DEFAULT_ANONYMOUS_DECLARATION -> names.put("default", new Origin(id, "*default*"));
+                    case DECLARATION -> {
+                        for (String name : explicitExportNames(declaration)) names.put(name, new Origin(id, name));
+                    }
+                }
+            }
+            Set<String> explicit = Set.copyOf(names.keySet());
+            Set<String> ambiguous = new LinkedHashSet<>();
+            for (var star : starExports(ast)) {
+                var target = exports(resolveDependency(id, path, prepared, star));
+                if (target.unknown()) return Bindings.UNKNOWN;
+                for (String name : target.ambiguous()) {
+                    if (!explicit.contains(name)) ambiguous.add(name);
+                }
+                target.names().forEach((name, binding) -> {
+                    if ("default".equals(name) || explicit.contains(name)) return;
+                    Origin prior = names.putIfAbsent(name, binding);
+                    if (prior != null && !prior.equals(binding)) ambiguous.add(name);
+                });
+            }
+            names.keySet().removeAll(ambiguous);
+            return new Bindings(names, ambiguous, false);
+        }
+
+        private Origin local(String id, Path path, NekoPreparedModule prepared, String name) throws IOException {
+            for (var declaration : prepared.esmAst().imports()) {
+                String imported;
+                if (name.equals(declaration.defaultName())) imported = "default";
+                else if (name.equals(declaration.namespaceName())) imported = null;
+                else {
+                    var binding = declaration.namedBindings().stream().filter(item -> item.local().equals(name)).findFirst();
+                    if (binding.isEmpty()) continue;
+                    imported = binding.get().imported();
+                }
+                return origin(resolveDependency(id, path, prepared, declaration), imported);
+            }
+            return new Origin(id, name);
+        }
+
+        private Origin origin(NekoResolvedModule target, String name) throws IOException {
+            String id = target.special() ? target.specifier() : target.id();
+            if (name == null) return new Origin(id, null);
+            return exports(target).names().getOrDefault(name, new Origin(id, name));
+        }
     }
 
     private NekoResolvedModule resolveDependency(String parent, Path path, NekoPreparedModule prepared,
                                                  NekoEsmStatement statement) throws IOException {
-        String specifier = specifier(statement);
+        String specifier = statement.specifier();
         try {
-            return resolver.resolve(parent, specifier);
+            var resolved = resolver.resolve(parent, specifier);
+            if (statement.request().requiresJson() && !resolved.json()) {
+                throw new IOException("JSON import requires a JSON module: " + specifier);
+            }
+            return resolved;
         } catch (NekoModuleError staged) {
             throw staged;
         } catch (IOException failure) {
             var location = authored(prepared, NekoEsmDiagnostic.fromSource(path, prepared.code(),
                     statement.specifierSpan() == null ? statement.span() : statement.specifierSpan(), failure.getMessage()));
-            throw NekoModuleError.resolve(parent, specifier, location.line(), location.column(), failure);
+            String source = path.equals(location.file()) ? parent : ScriptPathProvider.authoredPath(location.file());
+            throw NekoModuleError.resolve(source, specifier, location.line(), location.column(), failure);
         }
     }
 
@@ -347,15 +421,6 @@ public final class NekoEsmLinker {
         return List.copyOf(exports);
     }
 
-    private String specifier(NekoEsmStatement statement) {
-        if (statement instanceof NekoEsmImportDecl importDecl) {
-            return importDecl.specifier();
-        }
-        if (statement instanceof NekoEsmExportDecl exportDecl) {
-            return exportDecl.specifier();
-        }
-        return null;
-    }
 
     private NekoEsmSpan bindingSpan(String source, NekoEsmSpan fallback, String name) {
         if (source == null || fallback == null || name == null || name.isBlank()) {

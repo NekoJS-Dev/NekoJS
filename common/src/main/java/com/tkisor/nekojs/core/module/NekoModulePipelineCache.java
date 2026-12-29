@@ -450,6 +450,15 @@ public final class NekoModulePipelineCache implements AutoCloseable {
         return sourceMaps.artifactPositions(path, prepared.diagnosticSourceMap());
     }
 
+    /// Resolve a normalized source-map path against the script root, including sibling sources.
+    public Path authoredPath(String source, Path fallback) {
+        try {
+            return sourceMaps.root().resolve(source).normalize();
+        } catch (java.nio.file.InvalidPathException invalid) {
+            return fallback;
+        }
+    }
+
     NekoEsmVirtualModuleRegistry virtualModules() {
         return virtualModules;
     }

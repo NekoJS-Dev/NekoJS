@@ -29,7 +29,7 @@ class PythonComparisonTest {
         assertEquals(1, outer.steps().size());
         assertInstanceOf(PythonNode.Compare.class, outer.left());
         String js = compile("(1 < 2) == True");
-        assertTrue(js.stripTrailing().endsWith("__nekoEqual((1 < 2), true);"), js);
+        assertTrue(js.stripTrailing().endsWith("__nekoEqual(__nekoOrder(1, 2, \"<\"), true);"), js);
     }
 
     @Test
@@ -54,17 +54,18 @@ class PythonComparisonTest {
         assertTrue(js.contains("!__nekoIn("), js);
         assertTrue(js.contains("==="), js);
         assertTrue(js.contains("!== c"), js);
-        assertFalse(js.contains(" is "), js);
-        assertFalse(js.contains(" not in "), js);
+        String chain = js.substring(js.lastIndexOf("!__nekoIn("));
+        assertFalse(chain.contains(" is "), js);
+        assertFalse(chain.contains(" not in "), js);
     }
 
     @Test
     void propertyAccessIsNotRepeatedAndDoesNotCaptureAnOuterName() throws Exception {
         String js = compile("__nekoCmp < obj.value <= __nekoCmp1");
-        assertTrue(js.contains("__nekoCmp <"), js);
-        assertTrue(js.contains("<= __nekoCmp1"), js);
-        assertEquals(js.indexOf("obj.value"), js.lastIndexOf("obj.value"), js);
-        assertTrue(js.contains("obj.value"), js);
+        assertTrue(js.contains("__nekoOrder(__nekoCmp, "), js);
+        assertTrue(js.contains(", __nekoCmp1, \"<=\")"), js);
+        assertEquals(js.indexOf("__nekoAttr(obj, \"value\")"), js.lastIndexOf("__nekoAttr(obj, \"value\")"), js);
+        assertTrue(js.contains("__nekoAttr(obj, \"value\")"), js);
         assertFalse(js.contains("let __nekoCmp;"), js);
         assertFalse(js.contains("let __nekoCmp1;"), js);
     }
@@ -82,8 +83,8 @@ class PythonComparisonTest {
     @Test
     void suspendingOperandsRemainInAGenerator() throws Exception {
         String js = compile("def g():\n    return 0 < (yield 1) < (yield 2)");
-        assertTrue(js.contains("function* g("), js);
-        assertFalse(js.contains("yield*"), js);
+        assertTrue(js.contains("__nekoGenerator, function*("), js);
+        assertFalse(js.substring(js.lastIndexOf("function*(")).contains("yield*"), js);
         assertTrue(js.contains("yield 1"), js);
         assertEquals(js.indexOf("yield 1"), js.lastIndexOf("yield 1"), js);
         assertTrue(js.indexOf("&&") < js.indexOf("yield 2"), js);

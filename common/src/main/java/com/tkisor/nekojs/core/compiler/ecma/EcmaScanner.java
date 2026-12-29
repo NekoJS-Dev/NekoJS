@@ -6,6 +6,7 @@ import com.tkisor.nekojs.core.compiler.source.SourceText;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 /// Lazy token cursor. The parser enters regular expressions, template segments and JSX explicitly.
 /// The next token depends only on the current raw offset, so an offset is a complete checkpoint.
@@ -106,8 +107,21 @@ final class EcmaScanner {
                 || Character.isUnicodeIdentifierPart(c) && !Character.isIdentifierIgnorable(c);
     }
 
-    private Token scan(int offset) {
-        if (--remaining < 0) throw source.error(offset, "Parser work limit exceeded");
+    private record Trivia(int end, boolean newline) {}
+
+    void skipTrivia() {
+        reset(trivia(cursor).end);
+    }
+
+    void leadingBlockComments(BiConsumer<Integer, Integer> visitor) {
+        trivia(0, visitor);
+    }
+
+    private Trivia trivia(int offset) {
+        return trivia(offset, null);
+    }
+
+    private Trivia trivia(int offset, BiConsumer<Integer, Integer> visitor) {
         int i = offset;
         boolean newline = false;
         String comment = null;
@@ -123,6 +137,7 @@ final class EcmaScanner {
                 i += 2;
                 while (i < text.length() && !text.startsWith("*/", i)) newline |= SourceText.lineBreak(ch(i++));
                 if (i == text.length()) throw source.error(start, "Unterminated block comment");
+                if (visitor != null) visitor.accept(start + 2, i);
                 if (documentation != null) {
                     comment = i > start + 3 && text.startsWith("/**", start) ? text.substring(start + 3, i) : null;
                 }
@@ -130,6 +145,14 @@ final class EcmaScanner {
             } else break;
         }
         if (comment != null) documentation.put(i, comment);
+        return new Trivia(i, newline);
+    }
+
+    private Token scan(int offset) {
+        if (--remaining < 0) throw source.error(offset, "Parser work limit exceeded");
+        Trivia before = trivia(offset);
+        int i = before.end;
+        boolean newline = before.newline;
         if (i == text.length()) return new Token(Kind.END, "", i, i, newline);
         int begin = i;
         char c = ch(i);

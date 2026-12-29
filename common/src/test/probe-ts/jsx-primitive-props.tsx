@@ -4,6 +4,7 @@ const label = <label text="ok" width={{ base: "fill", profiles: { 2: "50%" } }} 
 const row = <row gap={4} onClick={() => {}}>{label}</row>;
 const Component = (props: { title: string }) => <label text={props.title} />;
 const custom = <Component title="ok" />;
+const keyed = <Component key="a" title="ok" />;
 const grouped = <Fragment>{row}{custom}</Fragment>;
 const emptyColumn = <column>{undefined}</column>;
 const optionalLabel = <label>A{false}</label>;
@@ -19,6 +20,25 @@ jsx("label", { text: "ok" });
 jsxs("row", { children: [label, row] });
 jsx(Component, { title: "ok" });
 jsx(Fragment, { children: grouped });
+
+// @ts-expect-error Fragment is a tag token, not a callable function
+Fragment({ children: label });
+// @ts-expect-error only the runtime Fragment is a valid symbol tag
+jsx(Symbol("other"), {});
+// @ts-expect-error labels only accept text
+const badLabel = <label><item item="minecraft:stone" /></label>;
+// @ts-expect-error buttons only accept text
+const badButton = <button><image resource="nekojs:icon" /></button>;
+// @ts-expect-error an item needs its resource ID
+jsx("item", null);
+// @ts-expect-error an item needs its resource ID
+jsxs("item", null);
+// @ts-expect-error an item needs its resource ID
+UI.element("item", null);
+// @ts-expect-error required component props cannot be null
+UI.element(Component, null);
+jsx("item", { item: "minecraft:stone" });
+jsx("label", null);
 
 // @ts-expect-error row has no text prop
 UI.element("row", { text: "bad" });

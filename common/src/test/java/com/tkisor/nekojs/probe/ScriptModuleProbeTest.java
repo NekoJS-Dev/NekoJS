@@ -110,6 +110,12 @@ class ScriptModuleProbeTest {
                     return a + b
                 """).build());
         registrar.register(ScriptModule.builder("example:greetings").source("greetings.ts", """
+                import type { Point as GlobalPoint } from "example:geometry"
+                import type { Parent as UnusedBase } from "example:overlay"
+                declare global {
+                    interface NekoProbeFixture { point: GlobalPoint; box: LocalBox }
+                }
+                type LocalBox = { size: number }
                 throw new Error("Guest code must not run during Probe");
                 export function greet(name: string, suffix?: string): string {
                     return "hello " + name + (suffix ?? "");
@@ -158,6 +164,9 @@ class ScriptModuleProbeTest {
         assertTrue(ts.contains("import type { Point as Corner } from 'example:geometry';"), ts);
         assertTrue(ts.contains("import type { Parent as Base } from 'example:overlay';"), ts);
         assertTrue(ts.contains("export function add(a: number, b: number): number;"), ts);
+        assertTrue(ts.contains("import type { Point as GlobalPoint } from 'example:geometry';"), ts);
+        assertFalse(ts.contains("UnusedBase"), ts);
+        assertTrue(ts.contains("interface NekoProbeFixture { point: GlobalPoint; box: LocalBox }"), ts);
         assertTrue(ts.contains("export function greet(name: string, suffix?: string): string;"), ts);
         assertTrue(ts.contains("export function prefix(marker: string | undefined, text: string): string;"), ts);
         assertFalse(ts.contains("export { default } from 'example:math'"), ts);

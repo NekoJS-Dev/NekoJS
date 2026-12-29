@@ -53,7 +53,7 @@ public record NekoEsmModuleAst(
     public List<NekoEsmStatement> staticDependencies() {
         List<NekoEsmStatement> dependencies = new ArrayList<>();
         for (NekoEsmStatement statement : statements) {
-            if (specifier(statement) != null) {
+            if (statement.specifier() != null) {
                 dependencies.add(statement);
             }
         }
@@ -63,18 +63,9 @@ public record NekoEsmModuleAst(
     public List<String> staticDependencySpecifiers() {
         Set<String> specifiers = new LinkedHashSet<>();
         for (NekoEsmStatement statement : staticDependencies()) {
-            specifiers.add(specifier(statement));
+            specifiers.add(statement.specifier());
         }
         return List.copyOf(specifiers);
     }
 
-    private String specifier(NekoEsmStatement statement) {
-        if (statement instanceof NekoEsmImportDecl importDecl) {
-            return importDecl.specifier();
-        }
-        if (statement instanceof NekoEsmExportDecl exportDecl) {
-            return exportDecl.specifier();
-        }
-        return null;
-    }
 }

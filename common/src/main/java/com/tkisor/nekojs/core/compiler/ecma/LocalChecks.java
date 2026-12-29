@@ -10,7 +10,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Set;
 
 import static com.tkisor.nekojs.core.compiler.ecma.Syntax.*;
 import static com.tkisor.nekojs.core.types.TypeRef.*;
@@ -25,6 +25,8 @@ final class LocalChecks {
     }
 
     private static final int MAX_FINDINGS = 20;
+    private static final Set<String> OBJECT_METHODS = Set.of("toString", "valueOf", "toLocaleString",
+            "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "constructor");
     private record Query(int at, Runnable evaluate) {}
     private final SourceText source;
     private final LocalTypes types = new LocalTypes();
@@ -40,17 +42,24 @@ final class LocalChecks {
     void assign(Reference ref, Value value) {
         queries.add(new Query(ref.at(), () -> {
             var symbol = ref.scope().resolve(ref.name());
-            if (symbol != null && symbol.annotation != null) check(new Use(symbol.owner, symbol.annotation), value);
+            if (symbol != null && symbol.annotation != null) check(new Use(symbol.annotationScope, symbol.annotation), value);
         }));
     }
 
-    void call(Reference ref, List<Value> args) {
+    void call(Reference ref, List<TypeRef> typeArguments, List<Value> args) {
         queries.add(new Query(ref.at(), () -> {
             var symbol = ref.scope().resolve(ref.name());
             if (symbol == null || symbol.overloaded || symbol.signature == null) return;
             var signature = symbol.signature;
+            Map<String, Use> parameters = Map.of();
+            if (!typeArguments.isEmpty()) {
+                parameters = new HashMap<>();
+                for (int i = 0; i < Math.min(signature.generics().size(), typeArguments.size()); i++) {
+                    parameters.put(signature.generics().get(i), new Use(ref.scope(), typeArguments.get(i)));
+                }
+            }
             for (int i = 0; i < Math.min(signature.parameters().size(), args.size()); i++) {
-                check(new Use(signature.owner(), signature.parameters().get(i)), args.get(i));
+                check(new Use(signature.owner(), signature.parameters().get(i), parameters), args.get(i));
             }
         }));
     }
@@ -109,7 +118,7 @@ final class LocalChecks {
             return n.name().equals(actual) ? Verdict.MATCH : mismatch(type, value, n.name(), actual);
         }
         if (type instanceof Literal literal) {
-            return value instanceof Scalar s && Objects.equals(s.value(), literal.value())
+            return value instanceof Scalar s && LocalTypes.sameLiteral(s.value(), literal.value())
                     ? Verdict.MATCH : mismatch(type, value, String.valueOf(literal.value()), actual);
         }
         if (type instanceof Enumeration enumeration) {
@@ -138,7 +147,7 @@ final class LocalChecks {
             var key = field.declaration();
             Value supplied = known.get(key.name());
             if (supplied == null) {
-                if (!key.optional() && !open) return new Verdict(true, value.at(), key.at(), "Missing required field '" + key.name() + "'");
+                if (!key.optional() && !open && !OBJECT_METHODS.contains(key.name())) return new Verdict(true, value.at(), key.at(), "Missing required field '" + key.name() + "'");
                 continue;
             }
             Verdict verdict = compare(field.type(), supplied, depth + 1);

@@ -132,7 +132,7 @@ final class PythonModuleApi {
                 constructor = new Signature(method.parameters(), instance);
                 instanceFields(def, method.parameters(), members);
             } else {
-                String name = PythonLowerer.jsMethodName(def.name());
+                String name = def.name();
                 ModuleType type = property ? method.returns() : new Function(method);
                 members.put(name, new Member(name, type, false, property, isStatic || isClass));
             }

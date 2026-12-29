@@ -19,8 +19,9 @@ import java.util.List;
 public final class NekoSourceMapBuilder {
     private NekoSourceMapBuilder() {}
 
-    /// Native JS gets an exact mapping per UTF-16 column. A plugin without a map gets line starts
-    /// only, clamped to the original file. Stream VLQs without allocating per-character objects.
+    /// An unchanged line has two v3 points and one exact range between them. The final
+    /// point clamps queries beyond the line. Transformed plugin output without a map
+    /// uses only line starts, clamped to the original file.
     public static String identity(Path file, String source, String generated) {
         String authored = source == null ? "" : source;
         String text = generated == null ? "" : generated;
@@ -28,10 +29,11 @@ public final class NekoSourceMapBuilder {
         int[] starts = lineStartOffsets(text);
         int[] original = exact ? starts : lineStartOffsets(authored);
         int last = original.length - 1;
-        if (last > 0 && original[last] == authored.length()) last--;
+        if (!exact && last > 0 && original[last] == authored.length()) last--;
         int previousLine = 0;
         int previousColumn = 0;
         StringBuilder mappings = new StringBuilder();
+        var ranges = new SourceMapRanges.Writer();
         for (int line = 0; line < starts.length; line++) {
             if (line != 0) mappings.append(';');
             int target = Math.min(line, last);
@@ -42,11 +44,16 @@ public final class NekoSourceMapBuilder {
             if (exact) {
                 int end = line + 1 < starts.length ? starts[line + 1] - 1 : text.length();
                 previousColumn = end - starts[line];
-                // Each following segment advances generated and original columns by one.
-                mappings.repeat(",CAAC", previousColumn);
+                if (previousColumn > 0) {
+                    if (previousColumn > 1) ranges.mark(line, 0);
+                    mappings.append(',');
+                    SourceMapVlq.encode(mappings, previousColumn);
+                    mappings.append("AA");
+                    SourceMapVlq.encode(mappings, previousColumn);
+                }
             }
         }
-        return buildV3Json(displayName(file), authored, mappings.toString(), false);
+        return buildV3Json(displayName(file), authored, mappings.toString(), false, ranges.encoded());
     }
 
     /// Builds a single-source v3 map from zero-based `{generatedLine, originalLine[, originalColumn]}`
@@ -60,18 +67,15 @@ public final class NekoSourceMapBuilder {
                 }
             }
         }
-        String encoded = encodeSegments(segments, totalLines);
+        String encoded = encodeSegments(segments, totalLines, new SourceMapRanges.Writer());
         return buildV3Json(file, source == null ? "" : source, encoded, true);
     }
 
-    /** Replacement span mapping a range in the prepared code to its range in the rewritten code. */
+    /// Replacement span mapping prepared code to its range in the rewritten code.
     public record RewriteSpan(int originalStart, int originalEnd, int generatedStart, int generatedEnd) {}
 
-    /**
-     * Rebases an existing v3 source map over text replacements, keeping authored sources/content intact
-     * and shifting generated coordinates across each {@link RewriteSpan}. Returns {@code null} when the
-     * input map has no decodable mappings or cannot be parsed.
-     */
+    /// Rebase a v3 source map over [RewriteSpan] replacements, preserving source content.
+    /// Returns null for missing or unreadable mappings.
     public static String composeRewritten(String sourceMapJson, String originalCode, String generatedSource,
                                           List<RewriteSpan> rewriteSpans) {
         if (sourceMapJson == null || sourceMapJson.isBlank()) {
@@ -79,7 +83,9 @@ public final class NekoSourceMapBuilder {
         }
         try {
             JsonObject root = JsonParser.parseString(sourceMapJson).getAsJsonObject();
-            List<Segment> original = decodeSegments(root.get("mappings").getAsString());
+            var encodedRanges = root.remove("rangeMappings");
+            String ranges = encodedRanges != null && encodedRanges.isJsonPrimitive() ? encodedRanges.getAsString() : null;
+            List<Segment> original = decodeSegments(root.get("mappings").getAsString(), new SourceMapRanges.Reader(ranges));
             if (original.isEmpty()) {
                 return null;
             }
@@ -105,19 +111,34 @@ public final class NekoSourceMapBuilder {
                 Position generated = positionOf(generatedLineStarts, generatedLength, offset + delta);
                 composed.add(segment.withGenerated(generated.line(), generated.column()));
             }
-            for (RewriteSpan span : spans) {
+            for (int i = 0; i < spans.size(); i++) {
+                RewriteSpan span = spans.get(i);
+                // Resume a range cut in two by an insertion, deletion or replacement.
+                // An existing explicit point at the end was already copied above.
+                if (i + 1 == spans.size() || spans.get(i + 1).originalStart() > span.originalEnd()) {
+                    Position after = positionOf(originalLineStarts, originalLength, span.originalEnd());
+                    Segment tail = anchorAtOrBefore(original, after);
+                    if (tail != null && tail.range() && tail.generatedColumn() < after.column()) {
+                        Position resume = positionOf(generatedLineStarts, generatedLength, span.generatedEnd());
+                        composed.add(tail.project(after, true).withGenerated(resume.line(), resume.column()));
+                    }
+                }
                 if (span.generatedStart() == span.generatedEnd()) continue;
-                Segment anchor = anchorAtOrBefore(original,
-                        positionOf(originalLineStarts, originalLength, span.originalStart()));
+                Position before = positionOf(originalLineStarts, originalLength, span.originalStart());
+                Segment anchor = anchorAtOrBefore(original, before);
                 Position start = positionOf(generatedLineStarts, generatedLength, span.generatedStart());
                 if (anchor == null) anchor = new Segment(0, 0, -1, -1, -1, -1);
+                else anchor = anchor.project(before, false);
                 composed.add(anchor.withGenerated(start.line(), start.column()));
                 for (int line = start.line() + 1; line < generatedLineStarts.length
                         && generatedLineStarts[line] < span.generatedEnd(); line++) {
                     composed.add(anchor.withGenerated(line, 0));
                 }
             }
-            root.addProperty("mappings", encodeSegments(composed, generatedLineStarts.length));
+            var outputRanges = new SourceMapRanges.Writer();
+            root.addProperty("mappings", encodeSegments(composed, generatedLineStarts.length, outputRanges));
+            String encoded = outputRanges.encoded();
+            if (encoded != null) root.addProperty("rangeMappings", encoded);
             return root.toString();
         } catch (RuntimeException ignored) {
             return null;
@@ -130,6 +151,11 @@ public final class NekoSourceMapBuilder {
     }
 
     static String buildV3Json(String fileName, String sourceContent, String mappings, boolean includeSourceRoot) {
+        return buildV3Json(fileName, sourceContent, mappings, includeSourceRoot, null);
+    }
+
+    private static String buildV3Json(String fileName, String sourceContent, String mappings,
+                                      boolean includeSourceRoot, String ranges) {
         // This fixed layout has no intermediate JSON tree. Reserve room for the
         // source and VLQs but avoid excessive speculative allocation for large files.
         int size = (int) Math.min(1 << 22, 256L + sourceContent.length() + mappings.length());
@@ -140,14 +166,16 @@ public final class NekoSourceMapBuilder {
             json.name("sources").beginArray().value(fileName).endArray()
                     .name("sourcesContent").beginArray().value(sourceContent).endArray()
                     .name("names").beginArray().endArray()
-                    .name("mappings").value(mappings).endObject();
+                    .name("mappings").value(mappings);
+            if (ranges != null) json.name("rangeMappings").value(ranges);
+            json.endObject();
         } catch (IOException failure) {
             throw new UncheckedIOException(failure);
         }
         return buffer.toString();
     }
 
-    private static List<Segment> decodeSegments(String mappings) {
+    private static List<Segment> decodeSegments(String mappings, SourceMapRanges.Reader ranges) {
         List<Segment> result = new ArrayList<>();
         if (mappings == null || mappings.isEmpty()) {
             return result;
@@ -166,6 +194,7 @@ public final class NekoSourceMapBuilder {
             while (end < length && mappings.charAt(end) != ',' && mappings.charAt(end) != ';') {
                 end++;
             }
+            boolean range = end > start && ranges.nextSegment();
             int count = SourceMapVlq.decodeSegment(mappings, start, end, values);
             if (count > 0) {
                 generatedColumn += values[0];
@@ -177,7 +206,7 @@ public final class NekoSourceMapBuilder {
                     originalColumn += values[3];
                     if (count >= 5) nameIndex += values[4];
                     result.add(new Segment(line, generatedColumn, sourceIndex, originalLine, originalColumn,
-                            count >= 5 ? nameIndex : -1));
+                            count >= 5 ? nameIndex : -1, range));
                 }
             }
             if (end == length) {
@@ -185,6 +214,7 @@ public final class NekoSourceMapBuilder {
             }
             if (mappings.charAt(end) == ';') {
                 line++;
+                ranges.nextLine();
                 generatedColumn = 0;
             }
             start = end + 1;
@@ -192,7 +222,7 @@ public final class NekoSourceMapBuilder {
         return result;
     }
 
-    private static String encodeSegments(List<Segment> segments, int minLineCount) {
+    private static String encodeSegments(List<Segment> segments, int minLineCount, SourceMapRanges.Writer ranges) {
         segments.sort(Comparator.comparingInt(Segment::generatedLine)
                 .thenComparingInt(Segment::generatedColumn)
                 .thenComparingInt(Segment::sourceIndex)
@@ -206,7 +236,7 @@ public final class NekoSourceMapBuilder {
         int previousOriginalLine = 0;
         int previousOriginalColumn = 0;
         int previousName = 0;
-        boolean firstInLine = true;
+        int segmentIndex = 0;
         Segment previous = null;
 
         for (Segment segment : segments) {
@@ -216,22 +246,21 @@ public final class NekoSourceMapBuilder {
                     && previous.sourceIndex() == segment.sourceIndex()
                     && previous.originalLine() == segment.originalLine()
                     && previous.originalColumn() == segment.originalColumn()
-                    && previous.nameIndex() == segment.nameIndex()) {
+                    && previous.nameIndex() == segment.nameIndex() && previous.range() == segment.range()) {
                 continue;
             }
             while (currentLine < segment.generatedLine()) {
                 out.append(';');
                 currentLine++;
                 previousGeneratedColumn = 0;
-                firstInLine = true;
+                segmentIndex = 0;
             }
-            if (!firstInLine) {
-                out.append(',');
-            }
+            if (segmentIndex > 0) out.append(',');
+            if (segment.range()) ranges.mark(currentLine, segmentIndex);
+            segmentIndex++;
             SourceMapVlq.encode(out, segment.generatedColumn() - previousGeneratedColumn);
             if (segment.sourceIndex() < 0) {
                 previousGeneratedColumn = segment.generatedColumn();
-                firstInLine = false;
                 previous = segment;
                 continue;
             }
@@ -247,7 +276,6 @@ public final class NekoSourceMapBuilder {
             previousSource = segment.sourceIndex();
             previousOriginalLine = segment.originalLine();
             previousOriginalColumn = segment.originalColumn();
-            firstInLine = false;
             previous = segment;
         }
         while (currentLine + 1 < minLineCount) {
@@ -289,9 +317,19 @@ public final class NekoSourceMapBuilder {
     }
 
     private record Segment(int generatedLine, int generatedColumn, int sourceIndex,
-                           int originalLine, int originalColumn, int nameIndex) {
+                           int originalLine, int originalColumn, int nameIndex, boolean range) {
+        Segment(int generatedLine, int generatedColumn, int sourceIndex, int originalLine, int originalColumn, int nameIndex) {
+            this(generatedLine, generatedColumn, sourceIndex, originalLine, originalColumn, nameIndex, false);
+        }
+
+        Segment project(Position position, boolean continueRange) {
+            int advance = range ? position.column() - generatedColumn : 0;
+            return new Segment(position.line(), position.column(), sourceIndex, originalLine, originalColumn + advance,
+                    nameIndex, range && continueRange);
+        }
+
         Segment withGenerated(int line, int column) {
-            return new Segment(line, column, sourceIndex, originalLine, originalColumn, nameIndex);
+            return new Segment(line, column, sourceIndex, originalLine, originalColumn, nameIndex, range);
         }
     }
 

@@ -122,7 +122,7 @@ public final class ScriptSourcePreflight {
         private boolean parsed;
         private ValNode.Block ast;
         private RuntimeException failure;
-        private GlobalBindingMemberValidator.SourceFacts bindingFacts;
+        private PreflightBindings bindingFacts;
 
         ParsedSource(String source) {
             this.source = source;
@@ -142,9 +142,9 @@ public final class ScriptSourcePreflight {
             return ast;
         }
 
-        synchronized GlobalBindingMemberValidator.SourceFacts bindingFacts(ValNode.Block ast) {
+        synchronized PreflightBindings bindingFacts(ValNode.Block ast) {
             if (bindingFacts == null) {
-                bindingFacts = GlobalBindingMemberValidator.sourceFacts(ast, source);
+                bindingFacts = new PreflightBindings(ast);
             }
             return bindingFacts;
         }

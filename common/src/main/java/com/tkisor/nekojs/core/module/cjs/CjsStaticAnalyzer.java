@@ -24,6 +24,7 @@ public final class CjsStaticAnalyzer {
         List<NekoEsmToken> tokens = new NekoEsmLexer(source).tokenize();
 
         Set<String> dependencies = new LinkedHashSet<>();
+        Set<String> names = new LinkedHashSet<>();
         boolean assignsModuleExports = false;
         boolean assignsExportsMember = false;
         boolean hasEsmInteropMarker = false;
@@ -64,17 +65,25 @@ public final class CjsStaticAnalyzer {
                     }
                 } else if (isAssignmentOperator(after)) {
                     assignsModuleExports = true;
+                    if (text(tokens, i + 4, "{")) objectKeys(tokens, i + 5, names);
                 }
                 continue;
             }
 
             if (t.text("exports")) {
+                if (isMemberAccess(tokens, i) && !(i >= 2 && tokens.get(i - 2).identifier("module"))) continue;
+                if (text(tokens, i + 1, "[") && text(tokens, i + 3, "]") && text(tokens, i + 4, "=")
+                        && tokens.get(i + 2).kind() == NekoEsmTokenKind.STRING) {
+                    names.add(tokens.get(i + 2).value());
+                    assignsExportsMember = true;
+                }
                 NekoEsmToken dot = peek(tokens, i + 1);
                 NekoEsmToken member = peek(tokens, i + 2);
                 if (dot == null || !dot.text(".") || member == null || member.kind() != NekoEsmTokenKind.IDENTIFIER) {
                     continue;
                 }
                 assignsExportsMember = true;
+                if (text(tokens, i + 3, "=") && !text(tokens, i + 4, "=")) names.add(member.value());
                 if (member.text("__esModule") && isTrueAssignment(tokens, i + 3)) {
                     hasEsmInteropMarker = true;
                 }
@@ -83,10 +92,36 @@ public final class CjsStaticAnalyzer {
 
         return new CjsModuleRecord(
                 shadowedRequire ? List.of() : List.copyOf(dependencies),
-                assignsModuleExports,
+                names, assignsModuleExports,
                 assignsExportsMember,
                 hasEsmInteropMarker,
                 shadowedRequire);
+    }
+
+    private static boolean text(List<NekoEsmToken> tokens, int i, String expected) {
+        return i < tokens.size() && tokens.get(i).text(expected);
+    }
+
+    /// Collect only top-level keys of a literal assigned to module.exports. A computed
+    /// or spread key is left to the runtime value and any explicitly requested imports.
+    private static void objectKeys(List<NekoEsmToken> tokens, int first, Set<String> names) {
+        int depth = 0;
+        for (int i = first; i < tokens.size(); i++) {
+            var token = tokens.get(i);
+            if (depth == 0 && (i == first || tokens.get(i - 1).text(","))) {
+                if ((token.text("get") || token.text("set") || token.text("async")) && text(tokens, i + 2, "(")) {
+                    token = tokens.get(++i);
+                }
+                if (token.kind() == NekoEsmTokenKind.IDENTIFIER || token.kind() == NekoEsmTokenKind.STRING) {
+                    names.add(token.value());
+                }
+            }
+            switch (token.text()) {
+                case "(", "[", "{" -> depth++;
+                case ")", "]", "}" -> { if (depth-- == 0) return; }
+                default -> {}
+            }
+        }
     }
 
     /** The previous token is {@code .} or {@code ?.}, so this is member access, not a module require reference. */
